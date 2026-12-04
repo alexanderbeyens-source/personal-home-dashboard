@@ -77,7 +77,8 @@ describe("protected API routes", () => {
     for (const route of [
       "/api/weather",
       "/api/economy",
-      "/api/briefing",
+      "/api/newsletter",
+      "/api/newsletter?date=2026-12-04",
       "/api/sports/nba/players",
       "/api/sports/belgian-football",
       "/api/news?view=briefing",

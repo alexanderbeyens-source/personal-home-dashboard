@@ -243,63 +243,50 @@ export interface EconomicData {
   warnings: { source: string; message: string; stale: boolean }[];
 }
 
-export interface BriefingStory {
-  id: string;
+export interface NewsletterSource {
+  name: string;
+  url: string;
+}
+
+export interface NewsletterItem {
   title: string;
-  summary: string | null;
-  whySelected: string | null;
-  source: string;
-  sourceKind: NewsArticle["sourceKind"];
-  category: string;
-  language: string;
+  verification: string | null;
+  body: string | null;
+  bullets: string[];
+  why: string | null;
+  sources: NewsletterSource[];
+}
+
+export interface NewsletterSection {
+  title: string;
+  paragraphs: string[];
+  items: NewsletterItem[];
+  table: { columns: string[]; rows: string[][] } | null;
+  tableTitle: string | null;
+  bullets: string[];
+  sources: NewsletterSource[];
+}
+
+export interface Newsletter {
+  version: 1;
+  date: string;
+  title: string;
+  edition: "weekdag" | "maandag" | "vrijdag" | "weekend" | "update" | null;
   publishedAt: string | null;
-  link: string;
-  coverage: { source: string; link: string }[];
-  sportGroup: NewsArticle["sportGroup"] | null;
+  docUrl: string | null;
+  summary: string[];
+  sections: NewsletterSection[];
+  watchlist: { when: string | null; what: string }[];
+  notIncluded: string | null;
+  editorialNotes: string | null;
 }
 
-export interface BriefingMatch extends ScoreEvent {
-  link: string;
-  label: "Live" | "Uitslag" | "Gepland";
-  source: "ESPN";
-}
-
-export interface DailyBriefing {
-  generatedAt: string;
+export interface NewsletterResponse {
+  newsletter: Newsletter;
+  today: string;
+  isToday: boolean;
   stale: boolean;
-  topStories: BriefingStory[];
-  sections: {
-    belgiumInternational: BriefingStory[];
-    technology: BriefingStory[];
-  };
-  economy: {
-    stories: BriefingStory[];
-    referenceRates: FinanceData | null;
-    referenceLabel: string;
-    indicatorDevelopments: {
-      id: string;
-      title: string;
-      summary: string;
-      source: string;
-      sourceUrl: string;
-      period: string;
-    }[];
-  };
-  sports: {
-    nba: {
-      matches: BriefingMatch[];
-      featuredPlayers: { name: string; team: string; url: string }[];
-      headlines: BriefingStory[];
-    };
-    premierLeague: { matches: BriefingMatch[]; headlines: BriefingStory[] };
-    belgianFootball: BriefingStory[];
-  };
-  today: {
-    agendaStatus: "not-configured" | "available" | "unavailable";
-    agendaEvents: CalendarEvent[];
-    weather: WeatherData | null;
-  };
-  warnings: { source: string; message: string; stale: boolean }[];
+  updatedAt: string;
 }
 
 export interface Project {
