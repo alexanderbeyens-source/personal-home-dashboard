@@ -16,6 +16,7 @@ import { createImieHistoryService } from "./imie-history.js";
 import { calendarsFromEnv, createCalendarService, isCalendarConfigured } from "./calendar.js";
 import { logFetchFailure, upstreamError } from "./fetch-errors.js";
 import { createSportsService } from "./sports.js";
+import { createFplService, fplConfigFromEnv } from "./fpl.js";
 import { buildConnectUrl, createConnectState, createSmartcarService, createStateVerifier, smartcarConfigFromEnv } from "./smartcar.js";
 import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
 import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js";
@@ -545,6 +546,12 @@ const sportsService = createSportsService({
   onError: (key, error) => logFetchFailure("Sport source", key, error),
   loadExtraNews: (sourceId) => newsService.loadSource(sourceId),
 });
+// Fantasy Premier League: public, unofficial API without login; only the team id goes out.
+const fplService = createFplService({
+  fetchJson,
+  onError: (key, error) => logFetchFailure("FPL source", key.split(":")[0], error),
+});
+
 const economicsService = createEconomicsService({
   loaders: createEconomicLoaders({ fetchJson, fetchText }),
 });
@@ -706,6 +713,13 @@ async function routeApiUncached(url) {
       news: result.articles.slice(0, 2),
       warnings: result.warnings.map((warning) => warning.message),
     };
+  }
+
+  if (url.pathname === "/api/fpl" || url.pathname === "/api/fpl/details") {
+    const config = fplConfigFromEnv(process.env);
+    if (!config) requireConfig(["FPL_TEAM_ID"]);
+    const options = { refresh: url.searchParams.get("refresh") === "1" };
+    return url.pathname === "/api/fpl" ? fplService.summary(config, options) : fplService.details(config, options);
   }
 
   if (url.pathname === "/api/duolingo") {

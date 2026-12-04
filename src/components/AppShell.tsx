@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/briefing", label: "Briefing" },
   { href: "/news", label: "Nieuws" },
   { href: "/sport", label: "Sport" },
+  { href: "/fpl", label: "FPL" },
   { href: "/economie", label: "Economie" },
   { href: "/weer", label: "Weer" },
 ] as const;

@@ -528,3 +528,61 @@ export interface VehicleData {
   /** Time of the last successful request to Smartcar. */
   updatedAt: string;
 }
+
+export interface FplPlayerStatus {
+  status: string;
+  statusLabel: string;
+  chance: number | null;
+  news: string | null;
+}
+
+export interface FplTeamFixture {
+  event: number;
+  kickoff: string | null;
+  home: boolean;
+  opponent: string;
+  difficulty: number;
+}
+
+export interface FplSummary {
+  team: { name: string | null; totalPoints: number | null; overallRank: number | null; rankChange: "up" | "down" | "same" | null };
+  gameweek: {
+    current: { id: number; name: string; points: number | null; live: boolean; finished: boolean } | null;
+    next: { id: number; name: string; deadline: string } | null;
+  };
+  mainLeague: { id: number; name: string; rank: number | null; lastRank: number | null; rankChange: "up" | "down" | "same" | null } | null;
+  injuredStarters: ({ id: number; name: string } & FplPlayerStatus)[];
+  warnings: string[];
+  stale: boolean;
+  updatedAt: string;
+}
+
+export interface FplDetails extends FplSummary {
+  lineup: {
+    gameweek: number;
+    label: string;
+    activeChip: string | null;
+    players: ({
+      id: number;
+      name: string;
+      position: string;
+      team: string;
+      bench: boolean;
+      isCaptain: boolean;
+      isViceCaptain: boolean;
+      nextFixtures: FplTeamFixture[];
+    } & FplPlayerStatus)[];
+  } | null;
+  captains: { id: number; name: string; score: number; form: number; chance: number; reason: string }[];
+  captainGameweek: number | null;
+  injuries: ({ id: number; name: string; team: string; bench: boolean } & FplPlayerStatus)[];
+  leagues: {
+    id: number;
+    name: string;
+    isMain: boolean;
+    rank: number | null;
+    available: boolean;
+    standings: { rank: number; lastRank: number | null; entryName: string; playerName: string; total: number; eventTotal: number; isMe: boolean }[];
+  }[];
+  fixtures: { gameweeks: number[]; teams: { id: number; name: string; shortName: string; cells: FplTeamFixture[][] }[] };
+}
