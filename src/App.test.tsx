@@ -593,3 +593,56 @@ describe("Agenda configuration errors", () => {
     expect(within(panel).queryByText(/tijdelijk niet beschikbaar/)).toBeNull();
   });
 });
+
+describe("Bakken", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/bakken");
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("toont de tab, plant terug vanaf het doelmoment en bewaart afgevinkte stappen na herladen", async () => {
+    mockApi();
+    const { unmount } = render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Bakken", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Bakken" }).getAttribute("aria-current")).toBe("page");
+    // Calculator met de standaardwaarden uit het scenario: 1000 g bloem, 75%, 2%, 20% starter.
+    const calculator = screen.getByRole("heading", { name: "Calculator" }).closest("section") as HTMLElement;
+    expect(within(calculator).getByText("900 g")).toBeTruthy();
+    expect(within(calculator).getByText("650 g")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    const steps = await screen.findAllByRole("checkbox", { name: /afvinken/ });
+    expect(steps).toHaveLength(8);
+    expect(screen.getByText("Bulkrijs")).toBeTruthy();
+    expect(screen.getByText("6 u 30")).toBeTruthy();
+
+    fireEvent.click(steps[0]);
+    expect((screen.getAllByRole("checkbox", { name: /afvinken/ })[0] as HTMLInputElement).checked).toBe(true);
+    expect(window.localStorage.getItem("northstar.bake-plan")).toContain("\"doneAt\":");
+
+    unmount();
+    render(<App />);
+    const restored = await screen.findAllByRole("checkbox", { name: /afvinken/ });
+    expect((restored[0] as HTMLInputElement).checked).toBe(true);
+    expect((restored[1] as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("weigert een doelmoment dat te vroeg is en stelt het vroegst mogelijke moment voor", async () => {
+    mockApi();
+    render(<App />);
+    const input = await screen.findByLabelText(/Brood klaar op/);
+    const soon = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    fireEvent.change(input, { target: { value: `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}T${pad(soon.getHours())}:${pad(soon.getMinutes())}` } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("niet haalbaar");
+    fireEvent.click(screen.getByRole("button", { name: /^Plan voor / }));
+    expect(await screen.findAllByRole("checkbox", { name: /afvinken/ })).toHaveLength(8);
+  });
+});

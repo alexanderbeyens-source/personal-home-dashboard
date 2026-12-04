@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Brand, currentPath, type AuthUser, type PageProps } from "./components/AppShell";
 import { Icon } from "./components/Icon";
 import { AgendaPage } from "./pages/AgendaPage";
+import { BakingPage } from "./pages/BakingPage";
 import { BriefingPage } from "./pages/BriefingPage";
 import { HealthPage } from "./pages/HealthPage";
 import { TasksPage } from "./pages/TasksPage";
@@ -39,6 +40,7 @@ function Page(props: PageProps) {
   if (path === "/sport" || path.startsWith("/sport/")) return <SportPage {...props} />;
   if (path === "/economie") return <EconomyPage {...props} />;
   if (path === "/weer") return <WeatherPage {...props} />;
+  if (path === "/bakken") return <BakingPage {...props} />;
   return <Dashboard {...props} />;
 }
 
