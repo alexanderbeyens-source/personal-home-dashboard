@@ -295,7 +295,7 @@ describe("protected API routes", () => {
     const server = await startServer();
     child = server.child;
     const csp = (await fetch(server.baseUrl)).headers.get("content-security-policy");
-    expect(csp).toContain("img-src 'self' https://a.espncdn.com https://covers.openlibrary.org data:");
+    expect(csp).toContain("img-src 'self' https://a.espncdn.com https://covers.openlibrary.org https://archive.org https://*.archive.org data:");
   });
 
   it("logs why a calendar failed without logging its secret link", async () => {

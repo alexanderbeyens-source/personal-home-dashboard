@@ -20,7 +20,7 @@ import { createFplService, fplConfigFromEnv } from "./fpl.js";
 import { buildConnectUrl, createConnectState, createSmartcarService, createStateVerifier, smartcarConfigFromEnv } from "./smartcar.js";
 import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
 import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js";
-import { booksConfigFromEnv, createBookSearch, createBooksService } from "./books.js";
+import { booksConfigFromEnv, createBookLookup, createBookSearch, createBooksService } from "./books.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
 
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -146,7 +146,7 @@ function applySecurityHeaders(response) {
       "script-src 'self'",
       "style-src 'self' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' https://a.espncdn.com https://covers.openlibrary.org data:",
+      "img-src 'self' https://a.espncdn.com https://covers.openlibrary.org https://archive.org https://*.archive.org data:",
       "connect-src 'self'",
     ].join("; "),
   );
@@ -450,9 +450,13 @@ async function githubBooksRequest(method, body) {
   return { status: response.status, json };
 }
 
-const booksService = createBooksService({ github: githubBooksRequest });
-// Open Library search (free, no key): only the search text goes out.
+// Open Library (free, no key): only search text, titles and authors go out.
 const bookSearch = createBookSearch({ fetchJson });
+const booksService = createBooksService({
+  github: githubBooksRequest,
+  lookup: createBookLookup({ fetchJson }),
+  onError: (error) => logFetchFailure("Books", "open-library-lookup", error),
+});
 
 function requireBooksConfig() {
   if (!booksConfigFromEnv(process.env)) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);

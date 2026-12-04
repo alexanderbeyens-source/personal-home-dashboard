@@ -4,23 +4,28 @@ import { Panel, ResourceState } from "../components/Panel";
 import { LOCALE } from "../format";
 import { useLiveResource } from "../hooks/useLiveResource";
 import {
+  GENRES,
   NO_FILTERS,
   OPERATION_PATHS,
   STATUS_LABELS,
   applyLocally,
   bookStats,
+  communityScore,
   daysBetween,
   filterBooks,
   filterOptions,
   findDuplicate,
   formatScore,
+  goodreadsUrl,
   groupBooks,
+  hasFilters,
   loadPending,
   operationBody,
   parseScoreInput,
   pendingBookIds,
   readingProfile,
   savePending,
+  scoreDifference,
   type BookFilters,
   type BookOperation,
   type PendingChange,
@@ -136,7 +141,16 @@ function useBooks(csrfToken: string) {
     setPending((current) => current.filter((entry) => entry.key !== key));
   }
 
-  return { resource, books, today, pending, busy, mutate, retryAll, discard, stale: base?.stale ?? false };
+  // While the server looks up covers and genres in the background, check again shortly.
+  const enriching = base?.enriching === true;
+  const { refresh } = resource;
+  useEffect(() => {
+    if (!enriching) return undefined;
+    const timer = window.setTimeout(() => void refresh(), 8000);
+    return () => window.clearTimeout(timer);
+  }, [enriching, refresh]);
+
+  return { resource, books, today, pending, busy, mutate, retryAll, discard, stale: base?.stale ?? false, enriching };
 }
 
 // ---------- Toevoegen ----------
@@ -190,7 +204,7 @@ function AddBook({ books, onAdd }: { books: Book[]; onAdd: (book: Omit<BookSearc
         <ul className="book-results" aria-label="Zoekresultaten">
           {results.map((result, index) => (
             <li key={`${result.title}-${index}`}>
-              <Cover url={result.coverUrl} />
+              <Cover book={result} />
               <div className="book-main">
                 <strong>{result.title}</strong>
                 <span>{result.author || "Auteur onbekend"}{result.year ? ` · ${result.year}` : ""}</span>
@@ -224,10 +238,61 @@ function AddBook({ books, onAdd }: { books: Book[]; onAdd: (book: Omit<BookSearc
 
 // ---------- Boek ----------
 
-function Cover({ url, size = "small" }: { url: string | null; size?: "small" | "large" }) {
-  return url
-    ? <img className={`book-cover is-${size}`} src={url} alt="" loading="lazy" />
-    : <span className={`book-cover is-${size} is-empty`} aria-hidden="true" />;
+const PAGE_SIZE = 10;
+const scoreFormat = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const formatDifference = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : "±"}${scoreFormat.format(Math.abs(value))}`;
+
+function Cover({ book, size = "small" }: { book: { coverUrl: string | null; title: string }; size?: "small" | "large" }) {
+  const [failed, setFailed] = useState(false);
+  if (!book.coverUrl || failed) {
+    return <span className={`book-cover is-${size} is-empty`} aria-hidden="true">{book.title.slice(0, 1).toUpperCase()}</span>;
+  }
+  return <img className={`book-cover is-${size}`} src={book.coverUrl} alt="" loading="lazy" onError={() => setFailed(true)} />;
+}
+
+/** Your score next to the Open Library score (1–5 stars, shown on 10), with the difference. */
+function ScoreBadge({ book }: { book: Book }) {
+  const community = communityScore(book);
+  const difference = scoreDifference(book);
+  if (book.score === null && community === null) return null;
+  return (
+    <div className="book-scores">
+      {book.score !== null
+        ? <span className="book-score" aria-label={`Score ${formatScore(book.score)}`}>{formatScore(book.score)}</span>
+        : <span className="book-score is-empty" aria-label="Nog geen score">–</span>}
+      {community !== null && (
+        <small className="book-community" title={`Open Library: ${scoreFormat.format(community)} op 10 (${book.rating?.count} beoordelingen)`}>
+          OL {scoreFormat.format(community)}
+          {difference !== null && <span className={`book-diff${difference > 0 ? " is-up" : difference < 0 ? " is-down" : ""}`}> {formatDifference(difference)}</span>}
+        </small>
+      )}
+    </div>
+  );
+}
+
+function ScoreComparison({ book }: { book: Book }) {
+  const community = communityScore(book);
+  const difference = scoreDifference(book);
+  return (
+    <div className="book-compare" role="group" aria-label="Jouw score en de algemene score">
+      <div className="book-compare-row">
+        <span>Jij</span>
+        <span className="book-bar" aria-hidden="true"><i style={{ width: `${(book.score ?? 0) * 10}%` }} /></span>
+        <b>{book.score !== null ? scoreFormat.format(book.score) : "–"}</b>
+      </div>
+      <div className="book-compare-row is-community">
+        <span>Open Library</span>
+        <span className="book-bar" aria-hidden="true"><i style={{ width: `${(community ?? 0) * 10}%` }} /></span>
+        <b>{community !== null ? scoreFormat.format(community) : "–"}</b>
+      </div>
+      <p className="book-compare-note">
+        {community === null
+          ? "Open Library heeft nog geen beoordelingen voor dit boek."
+          : `${book.rating?.count.toLocaleString(LOCALE)} ${book.rating?.count === 1 ? "beoordeling" : "beoordelingen"} op Open Library (${scoreFormat.format(book.rating?.average ?? 0)} van 5 sterren).`}
+        {difference !== null && ` Jij scoort ${difference > 0 ? `${scoreFormat.format(difference)} hoger` : difference < 0 ? `${scoreFormat.format(-difference)} lager` : "gelijk"}.`}
+      </p>
+    </div>
+  );
 }
 
 function FinishForm({ book, onFinish, onCancel }: { book: Book; onFinish: (score: number | null) => void; onCancel: () => void }) {
@@ -274,6 +339,8 @@ function BookEditor({ book, onSave, onDelete, onClose }: {
     score: book.score !== null ? formatScore(book.score) : "",
     startDate: book.startDate ?? "",
     endDate: book.endDate ?? "",
+    genre: book.genre ?? "",
+    year: book.year !== null ? String(book.year) : "",
     tags: book.tags.join(", "),
     language: book.language ?? "",
     notes: book.notes ?? "",
@@ -296,6 +363,7 @@ function BookEditor({ book, onSave, onDelete, onClose }: {
     if (parsed.score !== null && !scored) return setError("Een score kan alleen bij gelezen of gestopt.");
     // BR-BOEK-03
     if (form.startDate && form.endDate && form.endDate < form.startDate) return setError("De einddatum mag niet voor de startdatum liggen.");
+    if (form.year.trim() && !/^-?\d{1,4}$/.test(form.year.trim())) return setError("Publicatiejaar is een jaartal, bv. 2019.");
     onSave({
       title: form.title.trim(),
       author: form.author.trim(),
@@ -303,6 +371,8 @@ function BookEditor({ book, onSave, onDelete, onClose }: {
       score: scored ? parsed.score : null,
       startDate: form.startDate || null,
       endDate: form.endDate || null,
+      genre: form.genre || null,
+      year: form.year.trim() ? Number(form.year.trim()) : null,
       tags: form.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean),
       language: (form.language || null) as BookLanguage | null,
       notes: form.notes.trim() || null,
@@ -324,13 +394,21 @@ function BookEditor({ book, onSave, onDelete, onClose }: {
       <label>Score (0–10)<input inputMode="decimal" value={form.score} disabled={form.status !== "gelezen" && form.status !== "gestopt"} onChange={set("score")} /></label>
       <label>Startdatum<input type="date" value={form.startDate} onChange={set("startDate")} /></label>
       <label>Einddatum<input type="date" value={form.endDate} onChange={set("endDate")} /></label>
-      <label>Genres / tags<input value={form.tags} placeholder="sci-fi, thriller" onChange={set("tags")} /></label>
+      <label>
+        Genre
+        <select value={form.genre} onChange={set("genre")}>
+          <option value="">Onbekend</option>
+          {GENRES.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
+        </select>
+      </label>
+      <label>Publicatiejaar<input inputMode="numeric" value={form.year} maxLength={5} placeholder="bv. 2019" onChange={set("year")} /></label>
       <label>
         Taal
         <select value={form.language} onChange={set("language")}>
           {LANGUAGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       </label>
+      <label>Tags<input value={form.tags} placeholder="klassieker, tip van Jan" onChange={set("tags")} /></label>
       <label>Aanbevolen door<input value={form.recommendedBy} maxLength={100} onChange={set("recommendedBy")} /></label>
       <label>ISBN<input value={form.isbn} maxLength={17} onChange={set("isbn")} /></label>
       <label className="book-wide">Notities<textarea value={form.notes} maxLength={4000} rows={4} onChange={set("notes")} /></label>
@@ -353,7 +431,7 @@ function BookEditor({ book, onSave, onDelete, onClose }: {
   );
 }
 
-function BookRow({ book, today, unsaved, onStart, onFinish, onSave, onDelete }: {
+interface RowProps {
   book: Book;
   today: string;
   unsaved: boolean;
@@ -361,42 +439,71 @@ function BookRow({ book, today, unsaved, onStart, onFinish, onSave, onDelete }: 
   onFinish: (score: number | null) => void;
   onSave: (changes: Partial<Book>) => void;
   onDelete: () => void;
-}) {
-  const [mode, setMode] = useState<"view" | "finish" | "edit">("view");
+}
+
+function bookMeta(book: Book, today: string) {
   const meta: string[] = [];
   if (book.status === "bezig" && book.startDate) {
     const days = daysBetween(book.startDate, today);
     meta.push(days <= 0 ? "vandaag begonnen" : `${days} ${days === 1 ? "dag" : "dagen"} bezig`);
   }
-  if ((book.status === "gelezen" || book.status === "gestopt") && book.endDate) meta.push(formatDate(book.endDate));
-  if (book.tags.length) meta.push(book.tags.join(", "));
+  if (book.genre) meta.push(book.genre);
+  if (book.year !== null) meta.push(String(book.year));
+  return meta;
+}
+
+function BookRow({ book, today, unsaved, onStart, onFinish, onSave, onDelete }: RowProps) {
+  const [mode, setMode] = useState<"view" | "finish" | "edit">("view");
+  const [open, setOpen] = useState(false);
+  const meta = bookMeta(book, today);
+  const isReading = book.status === "bezig";
+  const expanded = isReading || open || mode !== "view";
+  const detailsId = `book-details-${book.id}`;
   return (
-    <li className={`book-row${unsaved ? " is-unsaved" : ""}`}>
+    <li className={`book-row${isReading ? " is-reading" : ""}${unsaved ? " is-unsaved" : ""}${expanded ? " is-open" : ""}`}>
       <div className="book-line">
-        <Cover url={book.coverUrl} />
+        <Cover book={book} size={isReading ? "large" : "small"} />
         <div className="book-main">
-          <strong>{book.title}</strong>
+          {isReading
+            ? <strong>{book.title}</strong>
+            : (
+              <button type="button" className="book-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setOpen((value) => !value)}>
+                <strong>{book.title}</strong>
+              </button>
+            )}
           <span>{book.author}</span>
-          {meta.length > 0 && <small>{meta.join(" · ")}</small>}
+          {meta.length > 0 && <small className="book-meta">{meta.map((item) => <span key={item}>{item}</span>)}</small>}
+          {(book.status === "gelezen" || book.status === "gestopt") && book.endDate && (
+            <small className="book-date">{book.status === "gelezen" ? "Gelezen" : "Gestopt"} op <span>{formatDate(book.endDate)}</span></small>
+          )}
           {unsaved && <small className="book-unsaved">niet opgeslagen</small>}
         </div>
-        {book.score !== null && <span className="book-score" aria-label={`Score ${formatScore(book.score)}`}>{formatScore(book.score)}</span>}
+        <ScoreBadge book={book} />
+        {book.status === "wil-lezen" && mode === "view" && <button className="button-ghost book-quick" type="button" onClick={onStart}>Begonnen</button>}
       </div>
-      {mode === "view" && (
-        <div className="book-actions">
-          {(book.status === "wil-lezen" || book.status === "gestopt") && <button className="button-ghost" type="button" onClick={onStart}>Begonnen</button>}
-          {book.status === "bezig" && <button className="button-ghost" type="button" onClick={() => setMode("finish")}>Uitgelezen</button>}
-          <button className="button-ghost" type="button" onClick={() => setMode("edit")} aria-label={`${book.title} bewerken`}>Bewerken</button>
+      {expanded && (
+        <div className="book-details" id={detailsId}>
+          {(book.status === "gelezen" || book.status === "gestopt") && mode === "view" && <ScoreComparison book={book} />}
+          {book.notes && mode === "view" && <p className="book-notes">{book.notes}</p>}
+          {mode === "view" && (
+            <div className="book-actions">
+              {book.status === "gestopt" && <button className="button-ghost" type="button" onClick={onStart}>Begonnen</button>}
+              {isReading && <button className="button-primary" type="button" onClick={() => setMode("finish")}>Uitgelezen</button>}
+              <button className="button-ghost" type="button" onClick={() => setMode("edit")} aria-label={`${book.title} bewerken`}>Bewerken</button>
+              <a className="button-ghost book-link" href={goodreadsUrl(book)} target="_blank" rel="noopener noreferrer">Goodreads ↗</a>
+              {book.workKey && <a className="button-ghost book-link" href={`https://openlibrary.org${book.workKey}`} target="_blank" rel="noopener noreferrer">Open Library ↗</a>}
+            </div>
+          )}
+          {mode === "finish" && <FinishForm book={book} onCancel={() => setMode("view")} onFinish={(score) => { onFinish(score); setMode("view"); }} />}
+          {mode === "edit" && (
+            <BookEditor
+              book={book}
+              onClose={() => setMode("view")}
+              onSave={(changes) => { onSave(changes); setMode("view"); }}
+              onDelete={() => { onDelete(); setMode("view"); }}
+            />
+          )}
         </div>
-      )}
-      {mode === "finish" && <FinishForm book={book} onCancel={() => setMode("view")} onFinish={(score) => { onFinish(score); setMode("view"); }} />}
-      {mode === "edit" && (
-        <BookEditor
-          book={book}
-          onClose={() => setMode("view")}
-          onSave={(changes) => { onSave(changes); setMode("view"); }}
-          onDelete={() => { onDelete(); setMode("view"); }}
-        />
       )}
     </li>
   );
@@ -404,21 +511,50 @@ function BookRow({ book, today, unsaved, onStart, onFinish, onSave, onDelete }: 
 
 // ---------- Pagina ----------
 
+type TabId = "reading" | "wanted" | "read" | "stopped";
+
+const TAB_EMPTY: Record<TabId, string> = {
+  reading: "Je leest nu niets. Kies een boek uit Wil lezen.",
+  wanted: "Nog geen boeken op je verlanglijst. Zoek er een via Boek toevoegen.",
+  read: "Nog geen gelezen boeken.",
+  stopped: "Geen gestopte boeken.",
+};
+
 export function BooksPage(props: PageProps) {
-  const { resource, books, today, pending, busy, mutate, retryAll, discard, stale } = useBooks(props.csrfToken);
+  const { resource, books, today, pending, busy, mutate, retryAll, discard, stale, enriching } = useBooks(props.csrfToken);
   const [filters, setFilters] = useState<BookFilters>(NO_FILTERS);
+  const [showFilters, setShowFilters] = useState(false);
   const [sort, setSort] = useState<ReadSort>("score");
+  const [tab, setTab] = useState<TabId | null>(null);
+  const [visible, setVisible] = useState(PAGE_SIZE);
   const [copied, setCopied] = useState<string | null>(null);
 
   const all = useMemo(() => books ?? [], [books]);
   const options = useMemo(() => filterOptions(all), [all]);
   const groups = useMemo(() => groupBooks(filterBooks(all, filters), sort), [all, filters, sort]);
+  const totals = useMemo(() => groupBooks(all, sort), [all, sort]);
   const stats = useMemo(() => bookStats(all), [all]);
   const unsavedIds = pendingBookIds(pending.filter((change) => change.error !== null || !busy.has(change.key)));
   const failed = pending.filter((change) => change.error !== null);
-  const filtered = filters.tag || filters.language || filters.year;
+  const filtered = hasFilters(filters);
 
-  const rowProps = (book: Book) => ({
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "reading", label: "Bezig" },
+    { id: "wanted", label: "Wil lezen" },
+    { id: "read", label: "Gelezen" },
+    ...(totals.stopped.length ? [{ id: "stopped" as const, label: "Gestopt" }] : []),
+  ];
+  // Opens on what you are reading; with nothing in progress, on your wish list or read books.
+  const activeTab: TabId = tab ?? (totals.reading.length ? "reading" : totals.wanted.length ? "wanted" : "read");
+  const items = groups[activeTab];
+  const sortable = activeTab === "read" || activeTab === "stopped";
+
+  function selectTab(id: TabId) {
+    setTab(id);
+    setVisible(PAGE_SIZE);
+  }
+
+  const rowProps = (book: Book): RowProps => ({
     book,
     today,
     unsaved: unsavedIds.has(book.id),
@@ -427,13 +563,6 @@ export function BooksPage(props: PageProps) {
     onSave: (changes: Partial<Book>) => mutate({ type: "update", id: book.id, changes }, `Gewijzigd: ${book.title}`),
     onDelete: () => mutate({ type: "delete", id: book.id }, `Verwijderd: ${book.title}`),
   });
-
-  const sections: { id: string; title: string; items: Book[]; empty: string }[] = [
-    { id: "reading", title: "Bezig", items: groups.reading, empty: "Je leest nu niets." },
-    { id: "wanted", title: "Wil lezen", items: groups.wanted, empty: "Nog geen boeken op je verlanglijst." },
-    { id: "read", title: "Gelezen", items: groups.read, empty: "Nog geen gelezen boeken." },
-    ...(groups.stopped.length ? [{ id: "stopped", title: "Gestopt", items: groups.stopped, empty: "" }] : []),
-  ];
 
   async function copyProfile() {
     const text = readingProfile(all);
@@ -462,32 +591,71 @@ export function BooksPage(props: PageProps) {
         </div>
       )}
       <div className="page-grid">
-        {books && (
-          <Panel title="Boek toevoegen" icon="news" className="span-12" resource={resource} stale={stale}>
-            <AddBook books={all} onAdd={(book, confirmDuplicate) => mutate({ type: "add", book: { id: newId(), title: book.title, author: book.author, coverUrl: book.coverUrl, isbn: book.isbn, status: "wil-lezen" }, confirmDuplicate }, `Toegevoegd: ${book.title}`)} />
-          </Panel>
-        )}
-
         <Panel title="Leeslijst" icon="check" className="span-8" resource={resource} stale={stale}>
           {books ? (
             <>
-              <div className="book-filters">
-                <label>Genre<select value={filters.tag} onChange={(event) => setFilters({ ...filters, tag: event.target.value })}><option value="">Alle</option>{options.tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}</select></label>
-                <label>Taal<select value={filters.language} onChange={(event) => setFilters({ ...filters, language: event.target.value })}><option value="">Alle</option>{options.languages.map((language) => <option key={language} value={language}>{language}</option>)}</select></label>
-                <label>Jaar<select value={filters.year} onChange={(event) => setFilters({ ...filters, year: event.target.value })}><option value="">Alle</option>{options.years.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
-                <label>Gelezen sorteren<select value={sort} onChange={(event) => setSort(event.target.value as ReadSort)}><option value="score">Op score</option><option value="endDate">Op einddatum</option><option value="title">Op titel</option></select></label>
+              <div className="book-tabs" role="tablist" aria-label="Leeslijst">
+                {tabs.map((entry) => (
+                  <button
+                    key={entry.id}
+                    id={`books-tab-${entry.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === entry.id}
+                    aria-controls="books-tabpanel"
+                    className={activeTab === entry.id ? "is-active" : undefined}
+                    onClick={() => selectTab(entry.id)}
+                  >
+                    {entry.label} <span>{filtered ? `${groups[entry.id].length}/${totals[entry.id].length}` : totals[entry.id].length}</span>
+                  </button>
+                ))}
               </div>
+
+              <div className="book-toolbar">
+                <label className="book-search">
+                  <span className="visually-hidden">Zoek in je leeslijst</span>
+                  <input type="search" value={filters.query} placeholder="Zoek op titel of auteur" onChange={(event) => { setFilters({ ...filters, query: event.target.value }); setVisible(PAGE_SIZE); }} />
+                </label>
+                {sortable && (
+                  <label className="book-sort">
+                    <span className="visually-hidden">Sorteren</span>
+                    <select value={sort} onChange={(event) => setSort(event.target.value as ReadSort)} aria-label="Sorteren">
+                      <option value="score">Hoogste score</option>
+                      <option value="endDate">Laatst gelezen</option>
+                      <option value="title">Titel A–Z</option>
+                      <option value="difference">Meer dan Open Library</option>
+                    </select>
+                  </label>
+                )}
+                <button className={`button-ghost book-filter-toggle${showFilters || filters.genre || filters.language || filters.year ? " is-active" : ""}`} type="button" aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}>
+                  Filters
+                </button>
+              </div>
+              {showFilters && (
+                <div className="book-filters">
+                  <label>Genre<select value={filters.genre} onChange={(event) => setFilters({ ...filters, genre: event.target.value })}><option value="">Alle</option>{options.genres.map((genre) => <option key={genre} value={genre}>{genre}</option>)}</select></label>
+                  <label>Taal<select value={filters.language} onChange={(event) => setFilters({ ...filters, language: event.target.value })}><option value="">Alle</option>{options.languages.map((language) => <option key={language} value={language}>{language}</option>)}</select></label>
+                  <label>Gelezen in<select value={filters.year} onChange={(event) => setFilters({ ...filters, year: event.target.value })}><option value="">Alle jaren</option>{options.years.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
+                </div>
+              )}
               {filtered && <button className="button-ghost book-clear" type="button" onClick={() => setFilters(NO_FILTERS)}>Filters wissen</button>}
-              {sections.map((section) => (
-                <section key={section.id} className="book-section" aria-labelledby={`books-${section.id}`}>
-                  <h3 id={`books-${section.id}`} className="book-section-title">{section.title} <span>{section.items.length}</span></h3>
-                  {section.items.length ? (
-                    <ul className="book-list">{section.items.map((book) => <BookRow key={book.id} {...rowProps(book)} />)}</ul>
-                  ) : (
-                    <p className="empty-state">{filtered ? "Geen boeken met deze filters." : section.empty}</p>
-                  )}
-                </section>
-              ))}
+              {enriching && <p className="book-ok" role="status">Covers, genres, jaartallen en scores worden opgezocht bij Open Library…</p>}
+
+              <section id="books-tabpanel" role="tabpanel" aria-labelledby={`books-tab-${activeTab}`} className="book-section">
+                <h3 className="visually-hidden">{tabs.find((entry) => entry.id === activeTab)?.label}</h3>
+                {items.length ? (
+                  <>
+                    <ul className="book-list">{items.slice(0, visible).map((book) => <BookRow key={book.id} {...rowProps(book)} />)}</ul>
+                    {items.length > visible && (
+                      <button className="button-secondary is-block book-more" type="button" onClick={() => setVisible((value) => value + PAGE_SIZE)}>
+                        Toon meer ({items.length - visible})
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="empty-state">{filtered ? "Geen boeken met deze filters." : TAB_EMPTY[activeTab]}</p>
+                )}
+              </section>
             </>
           ) : resource.notConfigured ? (
             <p className="empty-state">Er is nog geen data-repository gekoppeld. Maak de private repo northstar-data aan en zet GITHUB_DATA_TOKEN en GITHUB_DATA_REPO op de server.</p>
@@ -497,32 +665,44 @@ export function BooksPage(props: PageProps) {
         </Panel>
 
         {books && (
-          <Panel title="Statistieken" icon="chart" className="span-4" resource={resource} stale={stale}>
-            <dl className="book-stats">
-              <div><dt>Gelezen</dt><dd>{stats.readCount}</dd></div>
-              <div><dt>Gemiddelde score</dt><dd>{stats.averageScore !== null ? formatScore(stats.averageScore) : "–"}</dd></div>
-            </dl>
-            {stats.perYear.length > 0 && (
-              <>
-                <h3 className="book-section-title">Per jaar</h3>
-                <ul className="book-mini">{stats.perYear.map((entry) => <li key={entry.year}><span>{entry.year}</span><span>{entry.count}</span></li>)}</ul>
-              </>
-            )}
-            {stats.favoriteGenres.length > 0 && (
-              <>
-                <h3 className="book-section-title">Favoriete genres</h3>
-                <ul className="book-mini">{stats.favoriteGenres.map((entry) => <li key={entry.tag}><span>{entry.tag}</span><span>{entry.count}</span></li>)}</ul>
-              </>
-            )}
-            {stats.top5.length > 0 && (
-              <>
-                <h3 className="book-section-title">Top 5</h3>
-                <ol className="book-mini is-ranked">{stats.top5.map((book) => <li key={book.id}><span>{book.title}</span><span>{formatScore(book.score ?? 0)}</span></li>)}</ol>
-              </>
-            )}
-            <button className="button-secondary is-block" type="button" onClick={() => void copyProfile()}>Leesprofiel kopiëren</button>
-            {copied && <p className="book-ok" role="status">{copied}</p>}
-          </Panel>
+          <div className="span-4 side-stack">
+            <Panel title="Boek toevoegen" icon="news" resource={resource} stale={stale}>
+              <AddBook books={all} onAdd={(book, confirmDuplicate) => mutate({ type: "add", book: { id: newId(), title: book.title, author: book.author, coverUrl: book.coverUrl, isbn: book.isbn, status: "wil-lezen" }, confirmDuplicate }, `Toegevoegd: ${book.title}`)} />
+            </Panel>
+            <Panel title="Statistieken" icon="chart" resource={resource} stale={stale}>
+              <dl className="book-stats">
+                <div><dt>Gelezen</dt><dd>{stats.readCount}</dd></div>
+                <div><dt>Gemiddelde score</dt><dd>{stats.averageScore !== null ? formatScore(stats.averageScore) : "–"}</dd></div>
+                {stats.averageDifference !== null && (
+                  <div className="book-wide">
+                    <dt>Jij tegenover Open Library</dt>
+                    <dd>{formatDifference(stats.averageDifference)}</dd>
+                    <small>gemiddeld over {stats.compared} {stats.compared === 1 ? "boek" : "boeken"}</small>
+                  </div>
+                )}
+              </dl>
+              {stats.perYear.length > 0 && (
+                <>
+                  <h3 className="book-section-title">Per jaar</h3>
+                  <ul className="book-mini">{stats.perYear.map((entry) => <li key={entry.year}><span>{entry.year}</span><span>{entry.count}</span></li>)}</ul>
+                </>
+              )}
+              {stats.favoriteGenres.length > 0 && (
+                <>
+                  <h3 className="book-section-title">Favoriete genres</h3>
+                  <ul className="book-mini">{stats.favoriteGenres.map((entry) => <li key={entry.genre}><span>{entry.genre}</span><span>{entry.count}</span></li>)}</ul>
+                </>
+              )}
+              {stats.top5.length > 0 && (
+                <>
+                  <h3 className="book-section-title">Top 5</h3>
+                  <ol className="book-mini is-ranked">{stats.top5.map((book) => <li key={book.id}><span>{book.title}</span><span>{formatScore(book.score ?? 0)}</span></li>)}</ol>
+                </>
+              )}
+              <button className="button-secondary is-block" type="button" onClick={() => void copyProfile()}>Leesprofiel kopiëren</button>
+              {copied && <p className="book-ok" role="status">{copied}</p>}
+            </Panel>
+          </div>
         )}
       </div>
     </AppShell>

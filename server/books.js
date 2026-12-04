@@ -12,10 +12,36 @@ export const LANGUAGES = ["NL", "EN", "andere"];
 export const SCORE_ERROR = "Score tussen 0 en 10, één decimaal";
 const SCORED_STATUSES = new Set(["gelezen", "gestopt"]);
 const MAX_ATTEMPTS = 3;
+const ENRICH_BATCH = 20;
+const ENRICH_CONCURRENCY = 4;
+const ENRICH_COOLDOWN_MS = 2 * 60 * 1000;
 const COVER_URL = /^https:\/\/covers\.openlibrary\.org\/[A-Za-z0-9/_.-]{1,180}$/;
 const ISBN = /^[0-9Xx-]{10,17}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WORK_KEY = /^\/works\/OL\d{1,12}W$/;
+
+/** Fixed genre list; a book has at most one genre (tags stay free). */
+export const GENRES = [
+  "Thriller",
+  "Misdaad",
+  "Sciencefiction",
+  "Fantasy",
+  "Horror",
+  "Historische roman",
+  "Romantiek",
+  "Literaire fictie",
+  "Biografie",
+  "Geschiedenis",
+  "Politiek en samenleving",
+  "Psychologie",
+  "Filosofie",
+  "Wetenschap",
+  "Gezondheid",
+  "Zelfhulp",
+  "Economie en business",
+  "Non-fictie",
+];
 
 // Startdata from the spec. Authors are only filled in where they are certain; the rest is
 // "onbekend" so the owner can correct it in the app instead of seeing a guess.
@@ -107,6 +133,15 @@ export function parseScore(value) {
   return Math.round(tenths) / 10;
 }
 
+/** Community rating from Open Library: average 1–5 and the number of ratings. Filled by the server only. */
+function parseRating(value) {
+  if (!value || typeof value !== "object") return null;
+  const { average, count } = value;
+  if (typeof average !== "number" || !Number.isFinite(average) || average < 0 || average > 5) return null;
+  if (!Number.isInteger(count) || count < 1) return null;
+  return { average: Math.round(average * 100) / 100, count };
+}
+
 /** Validates and normalises a complete book. Throws a 400 error with a Dutch message. */
 export function validateBook(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw badRequest("Ongeldig boek.");
@@ -135,6 +170,11 @@ export function validateBook(input) {
   const isbn = text(input.isbn, "ISBN", 17);
   if (isbn && !ISBN.test(isbn)) throw badRequest("Ongeldig ISBN.");
 
+  const year = input.year === undefined || input.year === null || input.year === "" ? null : input.year;
+  if (year !== null && (!Number.isInteger(year) || year < -3000 || year > new Date().getUTCFullYear() + 2)) throw badRequest("Ongeldig publicatiejaar.");
+  const genre = input.genre === undefined || input.genre === null || input.genre === "" ? null : input.genre;
+  if (genre !== null && !GENRES.includes(genre)) throw badRequest("Ongeldig genre.");
+
   return {
     id: input.id.toLowerCase(),
     title: text(input.title, "Titel", 200, { required: true }),
@@ -149,7 +189,12 @@ export function validateBook(input) {
     recommendedBy: text(input.recommendedBy, "Aanbevolen door", 100),
     coverUrl,
     isbn,
+    year,
+    genre,
+    rating: parseRating(input.rating),
+    workKey: typeof input.workKey === "string" && WORK_KEY.test(input.workKey) ? input.workKey : null,
     addedAt: typeof input.addedAt === "string" && isRealDate(input.addedAt) ? input.addedAt : null,
+    enrichedAt: typeof input.enrichedAt === "string" && isRealDate(input.enrichedAt) ? input.enrichedAt : null,
   };
 }
 
@@ -169,7 +214,9 @@ function notFound() {
   return error;
 }
 
-const EDITABLE = ["title", "author", "status", "score", "startDate", "endDate", "tags", "language", "notes", "recommendedBy", "coverUrl", "isbn"];
+const EDITABLE = ["title", "author", "status", "score", "startDate", "endDate", "tags", "language", "notes", "recommendedBy", "coverUrl", "isbn", "year", "genre"];
+// Fields the Open Library lookup fills only when they are still empty; the owner's own input wins.
+const ENRICH_FILL = ["coverUrl", "year", "genre", "isbn"];
 
 /**
  * Applies one operation to the list and returns { books, message }. message is null when
@@ -183,7 +230,7 @@ export function applyOperation(books, operation, today) {
 
   switch (operation?.type) {
     case "add": {
-      const book = validateBook({ ...operation.book, addedAt: today });
+      const book = validateBook({ ...operation.book, rating: null, workKey: null, enrichedAt: null, addedAt: today });
       if (books.some((entry) => entry.id === book.id)) return { books, message: null }; // already saved
       const duplicate = findDuplicate(books, book);
       if (duplicate && operation.confirmDuplicate !== true) {
@@ -219,6 +266,25 @@ export function applyOperation(books, operation, today) {
     case "delete": {
       if (!current) return { books, message: null }; // already deleted
       return { books: books.filter((_, position) => position !== index), message: `Verwijderd via Northstar: ${current.title}` };
+    }
+    case "enrich": {
+      // Internal only (not reachable through the API): results of the Open Library lookup.
+      const updates = operation.updates && typeof operation.updates === "object" ? operation.updates : {};
+      let changed = 0;
+      const next = books.map((book) => {
+        const found = updates[book.id];
+        if (!found || book.enrichedAt) return book;
+        const patch = { rating: found.rating ?? null, workKey: found.workKey ?? null, enrichedAt: today };
+        for (const key of ENRICH_FILL) if ((book[key] === null || book[key] === undefined) && found[key] !== null && found[key] !== undefined) patch[key] = found[key];
+        changed += 1;
+        try {
+          return validateBook({ ...book, ...patch });
+        } catch {
+          return validateBook({ ...book, enrichedAt: today });
+        }
+      });
+      if (!changed) return { books, message: null };
+      return { books: next, message: `Aangevuld via Open Library: ${changed} ${changed === 1 ? "boek" : "boeken"}` };
     }
     default:
       throw badRequest("Onbekende bewerking.");
@@ -258,9 +324,47 @@ export function serializeBooks(books) {
 }
 
 // github(method, body?) must return { status, json } for the configured file.
-export function createBooksService({ github, now = () => Date.now(), uuid = randomUUID, ttlMs = 60 * 1000 }) {
+export function createBooksService({ github, now = () => Date.now(), uuid = randomUUID, ttlMs = 60 * 1000, lookup = null, onError = () => {} }) {
   let cache = null;
   let inFlight = null;
+  let enriching = null;
+  let lastEnrichAt = -Infinity;
+
+  /**
+   * Books that were never looked up get cover, publication year, genre, ISBN and the Open Library
+   * rating in the background, at most 20 per run, saved as one commit. A book that is not found is
+   * marked as looked up so it is not searched again; a failed request is retried on a later run.
+   */
+  function scheduleEnrichment(books) {
+    if (!lookup || enriching || now() - lastEnrichAt < ENRICH_COOLDOWN_MS) return;
+    const todo = books.filter((book) => !book.enrichedAt).slice(0, ENRICH_BATCH);
+    if (!todo.length) return;
+    lastEnrichAt = now();
+    enriching = (async () => {
+      const updates = {};
+      for (let index = 0; index < todo.length; index += ENRICH_CONCURRENCY) {
+        const results = await Promise.all(todo.slice(index, index + ENRICH_CONCURRENCY).map(async (book) => {
+          try {
+            return [book.id, (await lookup(book)) ?? {}];
+          } catch (error) {
+            onError(error);
+            return null;
+          }
+        }));
+        for (const result of results) if (result) updates[result[0]] = result[1];
+      }
+      if (Object.keys(updates).length) await commit({ type: "enrich", updates });
+    })()
+      .catch(onError)
+      .finally(() => {
+        enriching = null;
+      });
+  }
+
+  function withStatus(value) {
+    scheduleEnrichment(value.books);
+    return { ...value, enriching: enriching !== null };
+  }
 
   function upstream(status) {
     const error = new Error("GitHub returned an error status.");
@@ -313,7 +417,11 @@ export function createBooksService({ github, now = () => Date.now(), uuid = rand
     throw error;
   }
 
-  async function get({ refresh = false } = {}) {
+  async function get(options = {}) {
+    return withStatus(await read(options));
+  }
+
+  async function read({ refresh = false } = {}) {
     if (!refresh && cache && cache.expiresAt > now()) return cache.value;
     if (inFlight) return inFlight;
     inFlight = (async () => {
@@ -332,7 +440,12 @@ export function createBooksService({ github, now = () => Date.now(), uuid = rand
     return inFlight;
   }
 
-  return { get, apply: commit };
+  return {
+    get,
+    apply: async (operation) => withStatus(await commit(operation)),
+    /** Resolves when a running background lookup has finished (for tests). */
+    idle: () => enriching ?? Promise.resolve(),
+  };
 }
 
 // ---------- Open Library search ----------
@@ -355,6 +468,73 @@ export function mapSearchResults(json) {
         coverUrl: coverId ? `https://covers.openlibrary.org/b/id/${coverId}-M.jpg` : null,
       };
     });
+}
+
+const LOOKUP_FIELDS = "key,title,author_name,first_publish_year,cover_i,subject,isbn,ratings_average,ratings_count";
+const FICTION = /(?<!non-?)fiction|novel|\broman(s)?\b|\bverhalen\b/;
+const GENRE_RULES = {
+  fiction: [
+    ["Sciencefiction", /science fiction|sci-fi|dystopi|time travel|space opera/],
+    ["Fantasy", /fantasy|magic|dragons/],
+    ["Horror", /horror|ghost stories/],
+    ["Thriller", /thriller|suspense/],
+    ["Misdaad", /detective|crime|mystery|murder/],
+    ["Historische roman", /historical fiction|historische roman/],
+    ["Romantiek", /romance|love stories/],
+  ],
+  nonfiction: [
+    ["Biografie", /biograph|memoir|autobiograph/],
+    ["Zelfhulp", /self-help|self-actualization|success|habit|personal development|conduct of life/],
+    ["Psychologie", /psycholog|addiction|neuroscience|behavior/],
+    ["Filosofie", /philosoph|ethics/],
+    ["Gezondheid", /health|medicine|nutrition/],
+    ["Economie en business", /economics|business|management|finance/],
+    ["Politiek en samenleving", /politic|social|sociology|civilization|world politics|totalitarian/],
+    ["Wetenschap", /science|physics|biology|statistics|technology|artificial intelligence/],
+    ["Geschiedenis", /history|world war|espionage|cold war/],
+  ],
+};
+
+/** Maps Open Library subjects to one genre from GENRES, or null when nothing fits. */
+export function genreFromSubjects(subjects) {
+  const list = Array.isArray(subjects) ? subjects.filter((subject) => typeof subject === "string").slice(0, 60).map((subject) => subject.toLowerCase()) : [];
+  if (!list.length) return null;
+  const text = list.join(" | ");
+  const fiction = FICTION.test(text);
+  for (const [genre, pattern] of GENRE_RULES[fiction ? "fiction" : "nonfiction"]) if (pattern.test(text)) return genre;
+  return fiction ? "Literaire fictie" : "Non-fictie";
+}
+
+const normalizeTitle = (value) => String(value ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+
+/** Maps the best matching Open Library work to the fields the lookup may fill. */
+export function mapLookup(json, title) {
+  const docs = Array.isArray(json?.docs) ? json.docs.filter((doc) => typeof doc?.title === "string") : [];
+  if (!docs.length) return null;
+  const wanted = normalizeTitle(title);
+  const doc = docs.find((entry) => normalizeTitle(entry.title) === wanted) ?? docs.find((entry) => normalizeTitle(entry.title).startsWith(wanted)) ?? docs[0];
+  const coverId = Number.isInteger(doc.cover_i) && doc.cover_i > 0 ? doc.cover_i : null;
+  const isbns = Array.isArray(doc.isbn) ? doc.isbn.filter((value) => typeof value === "string" && ISBN.test(value)) : [];
+  const count = Number.isInteger(doc.ratings_count) ? doc.ratings_count : 0;
+  return {
+    coverUrl: coverId ? `https://covers.openlibrary.org/b/id/${coverId}-M.jpg` : null,
+    year: Number.isInteger(doc.first_publish_year) ? doc.first_publish_year : null,
+    genre: genreFromSubjects(doc.subject),
+    isbn: isbns.find((value) => value.length === 13) ?? isbns[0] ?? null,
+    rating: count > 0 && typeof doc.ratings_average === "number" ? { average: Math.round(doc.ratings_average * 100) / 100, count } : null,
+    workKey: typeof doc.key === "string" && WORK_KEY.test(doc.key) ? doc.key : null,
+  };
+}
+
+/** Looks a book up by title (and author when known); falls back to the title alone. Only title and author go out. */
+export function createBookLookup({ fetchJson }) {
+  const url = (params) => `${OPEN_LIBRARY_SEARCH}?${new URLSearchParams({ ...params, limit: "5", fields: LOOKUP_FIELDS })}`;
+  return async function lookup(book) {
+    const author = book.author && book.author.trim().toLowerCase() !== "onbekend" ? book.author : null;
+    let found = mapLookup(await fetchJson(url(author ? { title: book.title, author } : { title: book.title })), book.title);
+    if (!found && author) found = mapLookup(await fetchJson(url({ q: book.title })), book.title);
+    return found;
+  };
 }
 
 export function createBookSearch({ fetchJson, now = () => Date.now(), ttlMs = 10 * 60 * 1000 }) {

@@ -4,9 +4,12 @@ import {
   SEED_BOOKS,
   applyOperation,
   booksConfigFromEnv,
+  createBookLookup,
   createBookSearch,
   createBooksService,
   findDuplicate,
+  genreFromSubjects,
+  mapLookup,
   mapSearchResults,
   parseScore,
   serializeBooks,
@@ -236,5 +239,91 @@ describe("Open Library", () => {
     const search = createBookSearch({ fetchJson: async () => ({}) });
     await expect(search("a")).rejects.toMatchObject({ status: 400 });
     expect(mapSearchResults({ docs: [{ title: "X", cover_i: -1, isbn: ["abc"] }] })).toEqual([{ title: "X", author: "", year: null, isbn: null, coverUrl: null }]);
+  });
+});
+
+describe("aanvullen via Open Library", () => {
+  it("vertaalt onderwerpen naar één genre uit de vaste lijst", () => {
+    expect(genreFromSubjects(["Fiction", "Science fiction", "Time travel"])).toBe("Sciencefiction");
+    expect(genreFromSubjects(["Fiction, thrillers, suspense", "Murder"])).toBe("Thriller");
+    expect(genreFromSubjects(["Habit", "Self-help techniques"])).toBe("Zelfhulp");
+    expect(genreFromSubjects(["Nonfiction", "Espionage, British", "Cold War", "History"])).toBe("Geschiedenis");
+    expect(genreFromSubjects(["Fiction", "Families"])).toBe("Literaire fictie");
+    expect(genreFromSubjects(["Statistics", "World health"])).toBe("Gezondheid");
+    expect(genreFromSubjects([])).toBeNull();
+  });
+
+  const doc = { key: "/works/OL123W", title: "Recursion", first_publish_year: 2019, cover_i: 42, subject: ["Fiction", "Science fiction"], isbn: ["1524759783", "9781524759780"], ratings_average: 3.987, ratings_count: 120 };
+
+  it("kiest het werk met dezelfde titel en neemt cover, jaar, genre, ISBN en score over", () => {
+    expect(mapLookup({ docs: [{ ...doc, title: "Recursion: a study guide", key: "/works/OL9W" }, doc] }, "Recursion")).toEqual({
+      coverUrl: "https://covers.openlibrary.org/b/id/42-M.jpg",
+      year: 2019,
+      genre: "Sciencefiction",
+      isbn: "9781524759780",
+      rating: { average: 3.99, count: 120 },
+      workKey: "/works/OL123W",
+    });
+    expect(mapLookup({ docs: [{ ...doc, ratings_count: 0 }] }, "Recursion").rating).toBeNull();
+    expect(mapLookup({ docs: [] }, "Recursion")).toBeNull();
+  });
+
+  it("zoekt op titel en auteur, valt terug op de titel alleen en stuurt 'onbekend' niet mee", async () => {
+    const urls = [];
+    const lookup = createBookLookup({ fetchJson: async (url) => { urls.push(new URL(url)); return { docs: urls.length === 1 ? [] : [doc] }; } });
+    expect(await lookup({ title: "Recursion", author: "Blake Crouch" })).toMatchObject({ year: 2019 });
+    expect(urls[0].searchParams.get("author")).toBe("Blake Crouch");
+    expect(urls[1].searchParams.get("q")).toBe("Recursion");
+    urls.length = 1;
+    await lookup({ title: "De goede zoon", author: "onbekend" });
+    expect(urls[1].searchParams.get("author")).toBeNull();
+  });
+
+  it("vult alleen lege velden aan en laat eigen invoer staan", () => {
+    const own = book({ title: "Recursion", genre: "Thriller", year: null, coverUrl: null });
+    const found = { coverUrl: "https://covers.openlibrary.org/b/id/42-M.jpg", year: 2019, genre: "Sciencefiction", isbn: null, rating: { average: 4, count: 10 }, workKey: "/works/OL123W" };
+    const { books, message } = applyOperation([own], { type: "enrich", updates: { [own.id]: found } }, TODAY);
+    expect(books[0]).toMatchObject({ genre: "Thriller", year: 2019, coverUrl: found.coverUrl, rating: found.rating, workKey: "/works/OL123W", enrichedAt: TODAY });
+    expect(message).toBe("Aangevuld via Open Library: 1 boek");
+    expect(applyOperation(books, { type: "enrich", updates: { [own.id]: found } }, TODAY).message).toBeNull();
+  });
+
+  it("vult op de achtergrond aan in één commit; een niet gevonden boek wordt niet opnieuw gezocht", async () => {
+    const recursion = book({ title: "Recursion" });
+    const unknown = book({ title: "Kijk wat ik heb gedaan", author: "onbekend" });
+    const { github, state, books } = fakeGithub([recursion, unknown]);
+    let time = NOW;
+    const lookups = [];
+    const service = createBooksService({ github, now: () => time, uuid, lookup: async (entry) => { lookups.push(entry.title); return entry.title === "Recursion" ? mapLookup({ docs: [doc] }, "Recursion") : null; } });
+    const first = await service.get();
+    expect(first.enriching).toBe(true);
+    await service.idle();
+    expect(state.puts).toHaveLength(1);
+    expect(state.puts[0].message).toBe("Aangevuld via Open Library: 2 boeken");
+    expect(books().find((entry) => entry.title === "Recursion")).toMatchObject({ year: 2019, genre: "Sciencefiction", rating: { average: 3.99, count: 120 } });
+    expect(books().find((entry) => entry.title === "Kijk wat ik heb gedaan")).toMatchObject({ year: null, enrichedAt: TODAY });
+
+    time += 10 * 60 * 1000;
+    const later = await service.get({ refresh: true });
+    expect(later.enriching).toBe(false);
+    expect(lookups).toEqual(["Recursion", "Kijk wat ik heb gedaan"]);
+  });
+
+  it("probeert een mislukte opzoeking later opnieuw en schrijft niets", async () => {
+    const { github, state } = fakeGithub([book({ title: "Recursion" })]);
+    const errors = [];
+    const service = createBooksService({ github, now: () => NOW, uuid, lookup: async () => { throw new Error("down"); }, onError: (error) => errors.push(error) });
+    await service.get();
+    await service.idle();
+    expect(state.puts).toHaveLength(0);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("accepteert genre en publicatiejaar bij bewerken, en weigert onbekende genres", () => {
+    const entry = book();
+    expect(applyOperation([entry], { type: "update", id: entry.id, changes: { genre: "Sciencefiction", year: 2016 } }, TODAY).books[0]).toMatchObject({ genre: "Sciencefiction", year: 2016 });
+    expect(() => applyOperation([entry], { type: "update", id: entry.id, changes: { genre: "Kookboek" } }, TODAY)).toThrow("Ongeldig genre.");
+    expect(() => applyOperation([entry], { type: "update", id: entry.id, changes: { rating: { average: 5, count: 1 } } }, TODAY).books[0].rating).not.toThrow();
+    expect(applyOperation([entry], { type: "update", id: entry.id, changes: { rating: { average: 5, count: 1 } } }, TODAY).books[0].rating).toBeNull();
   });
 });
