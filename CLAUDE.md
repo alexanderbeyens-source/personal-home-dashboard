@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Northstar is a single-user personal dashboard (weather, news, daily briefing, sports, economic indicators, optional calendar/Home Assistant/projects). React 19 + Vite frontend in `src/`, a dependency-light plain-Node (ESM, no framework) backend in `server/`. Deployed to Render Free as one web service (`render.yaml`). No database or persistent storage: all caches are in-memory.
+Northstar is a single-user personal dashboard (weather, news, daily newsletter, sports, economic indicators, optional calendar/Home Assistant/projects). React 19 + Vite frontend in `src/`, a dependency-light plain-Node (ESM, no framework) backend in `server/`. Deployed to Render Free as one web service (`render.yaml`). No database or persistent storage: all caches are in-memory.
 
 `docs/Northstar_2.0_Functionele_Analyse.md` (Dutch) is the functional spec / PRD. Its stated precedence: the user's latest explicit decision > current code/config > the spec > historical implementation reports. Ask the user before changes that affect cost, security, infrastructure, OAuth, data loss, or external account access.
 
@@ -45,13 +45,13 @@ A single `node:http` handler does everything, in this order:
 4. Other `/api/*` — GET only, per-IP rate limit, session required, then `routeApi(url)`. Returning `null` from a route means 404. Thrown errors with `status < 500` expose their message; ≥500 return a generic message and are logged via `logFetchFailure` (`server/fetch-errors.js`).
 5. Everything else — static files from `dist/` with SPA fallback to `index.html` (path-traversal guarded).
 
-`routeApi` wraps `routeApiUncached` with a per-path TTL cache + in-flight dedup (`sharedApiRouteTtl`); `?refresh=1` bypasses it. `/api/news` and `/api/briefing` skip this layer because their services cache internally. New API routes go as `if (url.pathname === ...)` branches in `routeApiUncached`; add a TTL entry if they should be shared-cached.
+`routeApi` wraps `routeApiUncached` with a per-path TTL cache + in-flight dedup (`sharedApiRouteTtl`); `?refresh=1` bypasses it. `/api/news` and `/api/newsletter` skip this layer because their services cache internally. New API routes go as `if (url.pathname === ...)` branches in `routeApiUncached`; add a TTL entry if they should be shared-cached.
 
 Domain logic lives in separate, unit-tested modules built as factories with injected dependencies (fetchers, `now`) so tests run without network:
 - `news.js` — `NEWS_SOURCES` registry (RSS/Atom/ESPN JSON), parsing, URL canonicalization, dedup, deterministic relevance score (72h decay, source type, feed position, keyword boosts), per-source isolation so one failing feed doesn't break others.
 - `economics.js` — `createEconomicLoaders` (Frankfurter, ECB, World Bank, Eurostat, IMIE issuer close + delayed Xetra quote) + `createEconomicsService` with per-source last-known-good caching (`ttlMs` may be a function of time).
 - `sports.js` — `createSportsService` for `/api/sport/<league>[/overview]`: ESPN standings, fixtures, news and NBA player game logs, each cached separately with last-known-good fallback.
-- `briefing.js` — `composeDailyBriefing` combines news, sports, economics, calendar, weather into an extractive, deterministic briefing (15-min cache). No LLM/AI API.
+- `newsletter.js` — reads the daily newsletter JSON (`nieuwsbrief/latest.json`, `nieuwsbrief/JJJJ-MM-DD.json`) that the owner's scheduled Claude task writes into the data repo; validates it, 5-min cache, last-good fallback. Read-only, no generation. Format: `docs/nieuwsbrief-formaat.md`.
 - `data.js` — ESPN sports mapping.
 
 Outbound fetches go through `fetchJson`/`fetchText`/`readLimitedBody` in `index.js` (timeouts and response size limits) — reuse them for new sources. Failures are logged only as a fixed classification (`kind=http status=503`, `kind=timeout`, `kind=network code=ENOTFOUND`, …) with a fixed label: never log `error.message`, `error.input` or URLs, because calendar links and tokens are secrets. Tag errors you throw with `upstreamError(message, { status | kind })`. Configuration errors use `code: "invalid_config"` plus a fixed `reason`; their message is fixed text and is shown to the owner.
@@ -59,7 +59,7 @@ Outbound fetches go through `fetchJson`/`fetchText`/`readLimitedBody` in `index.
 `server/security.test.js` spawns the real server on a random port with dummy auth env and asserts API routes are protected; keep it passing when touching request handling.
 
 ### Frontend (`src/`)
-- No router library: `App.tsx` checks `/api/auth/session`, shows the GitHub sign-in screen if unauthenticated, then picks a page from `src/pages/` by `window.location.pathname` (`/briefing`, `/news`, `/sport/<league>`, `/economie`, else `Dashboard`). Every page renders inside `AppShell` (header + nav); shared widgets live in `src/components/` (`briefing`, `sports`, `economy`), and nl-BE date/number formatting in `src/format.ts`.
+- No router library: `App.tsx` checks `/api/auth/session`, shows the GitHub sign-in screen if unauthenticated, then picks a page from `src/pages/` by `window.location.pathname` (`/nieuwsbrief` (alias `/briefing`), `/news`, `/sport/<league>`, `/economie`, else `Dashboard`). Every page renders inside `AppShell` (header + nav); shared widgets live in `src/components/` (`newsletter`, `sports`, `economy`), and nl-BE date/number formatting in `src/format.ts`.
 - Data fetching uses `useLiveResource<T>(url, refreshInterval, refreshUrl)` (`src/hooks/`), which handles polling, abort, in-flight dedup, and `loading`/`refreshing`/`error`/`updatedAt` state; render it via `Panel`/`ResourceState` (`src/components/Panel.tsx`).
 - API response shapes are in `src/types.ts` and must match what `server/` returns.
 - Styling is one token-based `src/styles.css` (orange accent `--accent`, no green/yellow for status; text colours ≥ 4.5:1 on panels; metadata ≥ 13 px).

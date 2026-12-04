@@ -5,7 +5,7 @@ import { AgendaPage } from "./pages/AgendaPage";
 import { BooksPage } from "./pages/BooksPage";
 import { BakingPage } from "./pages/BakingPage";
 import { FplPage } from "./pages/FplPage";
-import { BriefingPage } from "./pages/BriefingPage";
+import { NewsletterPage } from "./pages/NewsletterPage";
 import { HealthPage } from "./pages/HealthPage";
 import { TasksPage } from "./pages/TasksPage";
 import { Dashboard } from "./pages/Dashboard";
@@ -34,7 +34,7 @@ function AuthCard({ title, children }: { title: string; children: React.ReactNod
 
 function Page(props: PageProps) {
   const path = currentPath();
-  if (path === "/briefing") return <BriefingPage {...props} />;
+  if (path === "/nieuwsbrief" || path === "/briefing") return <NewsletterPage {...props} />;
   if (path === "/gezondheid") return <HealthPage {...props} />;
   if (path === "/taken") return <TasksPage {...props} />;
   if (path === "/agenda") return <AgendaPage {...props} />;

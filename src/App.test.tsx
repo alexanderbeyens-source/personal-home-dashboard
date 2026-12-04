@@ -57,20 +57,36 @@ describe("Dashboard optional integrations", () => {
   });
 });
 
-function story(index: number) {
+function newsletterResponse(overrides: { isToday?: boolean; date?: string } = {}) {
+  const date = overrides.date ?? "2026-12-04";
   return {
-    id: `story-${index}`,
-    title: `Kop ${index}`,
-    summary: `Samenvatting ${index}`,
-    whySelected: null,
-    source: "VRT NWS",
-    sourceKind: "journalism",
-    category: "belgium",
-    language: "nl",
-    publishedAt: "2026-11-24T08:00:00.000Z",
-    link: `https://example.com/${index}`,
-    coverage: [],
-    sportGroup: null,
+    newsletter: {
+      version: 1,
+      date,
+      title: "Dagelijkse nieuwsbrief",
+      edition: "vrijdag",
+      publishedAt: "2026-12-04T08:30:00.000Z",
+      docUrl: "https://claude.ai/artifact/abc",
+      summary: ["Punt **een**", "Punt twee", "Punt drie", "Punt vier"],
+      sections: [
+        {
+          title: "België en Vlaanderen",
+          paragraphs: [],
+          items: [{ title: "Kop 1", verification: "Bevestigd", body: "Tekst", bullets: [], why: "Daarom", sources: [{ name: "Bron", url: "https://example.com/1" }] }],
+          table: null,
+          tableTitle: null,
+          bullets: [],
+          sources: [],
+        },
+      ],
+      watchlist: [],
+      notIncluded: null,
+      editorialNotes: null,
+    },
+    today: "2026-12-04",
+    isToday: overrides.isToday ?? true,
+    stale: false,
+    updatedAt: "2026-12-04T09:00:00.000Z",
   };
 }
 
@@ -104,18 +120,41 @@ describe("Dashboard widgets", () => {
     vi.unstubAllGlobals();
   });
 
-  it("limits the briefing to three stories and links to the full briefing", async () => {
-    mockApi({
-      "/api/briefing": () => jsonResponse({ topStories: [1, 2, 3, 4, 5].map(story), stale: false, warnings: [] }),
-    });
+  it("shows the newsletter's three summary points and links to the full newsletter", async () => {
+    mockApi({ "/api/newsletter": () => jsonResponse(newsletterResponse()) });
     render(<App />);
 
-    const heading = await screen.findByRole("heading", { name: "Dagelijkse briefing" });
+    const heading = await screen.findByRole("heading", { name: "Dagelijkse nieuwsbrief" });
     const panel = heading.closest("section") as HTMLElement;
-    await within(panel).findByText("Kop 1");
-    expect(within(panel).getByText("Kop 3")).toBeTruthy();
-    expect(within(panel).queryByText("Kop 4")).toBeNull();
-    expect(within(panel).getByRole("link", { name: /Volledige briefing/ }).getAttribute("href")).toBe("/briefing");
+    await within(panel).findByText("een");
+    expect(within(panel).getByText("een").tagName).toBe("STRONG");
+    expect(within(panel).getByText("Punt drie")).toBeTruthy();
+    expect(within(panel).queryByText("Punt vier")).toBeNull();
+    expect(within(panel).getByText("Kop 1")).toBeTruthy();
+    expect(within(panel).queryByText(/nog niet verschenen/)).toBeNull();
+    expect(within(panel).getByRole("link", { name: /Volledige nieuwsbrief/ }).getAttribute("href")).toBe("/nieuwsbrief");
+    expect(within(panel).getByRole("link", { name: /Open in Claude/ }).getAttribute("href")).toBe("https://claude.ai/artifact/abc");
+  });
+
+  it("says when today's newsletter has not appeared yet", async () => {
+    mockApi({ "/api/newsletter": () => jsonResponse(newsletterResponse({ isToday: false, date: "2026-12-03" })) });
+    render(<App />);
+
+    const heading = await screen.findByRole("heading", { name: "Dagelijkse nieuwsbrief" });
+    const panel = heading.closest("section") as HTMLElement;
+    expect(await within(panel).findByText(/De nieuwsbrief van vandaag is nog niet verschenen/)).toBeTruthy();
+    expect(within(panel).getByText(/Editie van donderdag 3 december/)).toBeTruthy();
+  });
+
+  it("renders the full newsletter page with sources", async () => {
+    window.history.replaceState(null, "", "/nieuwsbrief");
+    mockApi({ "/api/newsletter": () => jsonResponse(newsletterResponse()) });
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Kop 1" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Bron" }).getAttribute("href")).toBe("https://example.com/1");
+    expect(screen.getByText("Punt vier")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Vorige dag/ }).getAttribute("href")).toBe("/nieuwsbrief?datum=2026-12-03");
   });
 
   it("switches sports competitions with tabs and remembers the choice", async () => {

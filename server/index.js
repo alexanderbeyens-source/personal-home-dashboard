@@ -6,7 +6,6 @@ import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import { Auth } from "@auth/core";
 import GitHub from "@auth/core/providers/github";
-import { createDailyBriefingService } from "./briefing.js";
 import { loadNbaData, loadNbaPlayers, mapSportsEvents } from "./data.js";
 import { createEconomicLoaders, createEconomicsService, isXetraTradingTime } from "./economics.js";
 import { createNewsService, isAllowedFeedContentType } from "./news.js";
@@ -21,6 +20,7 @@ import { buildConnectUrl, createConnectState, createSmartcarService, createState
 import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
 import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js";
 import { booksConfigFromEnv, createBookLookup, createBookSearch, createBooksService } from "./books.js";
+import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
 
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -462,6 +462,42 @@ function requireBooksConfig() {
   if (!booksConfigFromEnv(process.env)) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
 }
 
+// Daily newsletter: JSON files that the owner's scheduled task writes into the same data
+// repository (docs/nieuwsbrief-formaat.md). Read-only; same token rules as books.json.
+async function githubNewsletterRequest(path) {
+  const config = newsletterConfigFromEnv(process.env);
+  if (!config) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
+  const response = await fetch(`https://api.github.com/repos/${config.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`, {
+    method: "GET",
+    signal: AbortSignal.timeout(12000),
+    redirect: "error",
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${config.token}`,
+      "x-github-api-version": "2022-11-28",
+      "user-agent": "NorthstarHomeDashboard/0.1",
+    },
+  });
+  const text = await readLimitedBody(response, 1024 * 1024);
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: response.status, json };
+}
+
+let newsletterService = null;
+function getNewsletterService() {
+  const config = newsletterConfigFromEnv(process.env);
+  if (!config) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
+  if (!newsletterService || newsletterService.dir !== config.dir) {
+    newsletterService = { dir: config.dir, service: createNewsletterService({ github: githubNewsletterRequest, dir: config.dir }) };
+  }
+  return newsletterService.service;
+}
+
 // intervals.icu with the personal API key (basic auth, username "API_KEY"). The key is
 // only sent to intervals.icu and never logged or returned.
 const healthService = createHealthService({
@@ -599,7 +635,7 @@ const economicsService = createEconomicsService({
 });
 
 async function routeApi(url) {
-  if (url.pathname === "/api/briefing" || url.pathname === "/api/news" || url.pathname.startsWith("/api/sport/")) {
+  if (url.pathname === "/api/newsletter" || url.pathname === "/api/news" || url.pathname.startsWith("/api/sport/")) {
     return routeApiUncached(url);
   }
   const ttlMs = sharedApiRouteTtl.get(url.pathname);
@@ -659,15 +695,16 @@ async function routeApiUncached(url) {
     return economicsService.get({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
-  if (url.pathname === "/api/briefing") {
+  if (url.pathname === "/api/newsletter") {
     if (url.searchParams.has("refresh") && url.searchParams.get("refresh") !== "1") {
-      const error = new Error("Unknown briefing refresh option.");
+      const error = new Error("Unknown newsletter refresh option.");
       error.status = 400;
       throw error;
     }
-    const refresh = url.searchParams.get("refresh") === "1";
-    if (refresh) newsService.clearCache();
-    return dailyBriefingService.get({ refresh });
+    return getNewsletterService().get({
+      date: url.searchParams.get("date"),
+      refresh: url.searchParams.get("refresh") === "1",
+    });
   }
 
   if (url.pathname === "/api/weather") {
@@ -841,61 +878,6 @@ async function routeApiUncached(url) {
 
   return null;
 }
-
-async function loadDailyBriefingInputs({ refresh = false } = {}) {
-  const jobs = [
-    { key: "economics", source: "Economische indicatoren", path: "/api/economy" },
-    { key: "weather", source: "Weer · Open-Meteo", path: "/api/weather" },
-    { key: "finance", source: "Referentiekoersen · Frankfurter", path: "/api/finance" },
-    { key: "nba", source: "NBA · ESPN", path: "/api/sports/nba" },
-    { key: "nbaPlayers", source: "NBA-selecties · ESPN", path: "/api/sports/nba/players" },
-    { key: "premierLeague", source: "Premier League · ESPN en BBC Sport", path: "/api/sports/premier-league" },
-    { key: "belgianFootball", source: "Belgisch voetbal · Sporza", path: "/api/sports/belgian-football" },
-    ...["belgium", "international", "technology-ai", "economy-business", "sport"].map((category) => ({
-      key: category,
-      source: `Nieuws · ${category}`,
-      path: `/api/news?category=${category}&since=7d&sort=relevant&limit=20`,
-    })),
-  ];
-  if (isCalendarConfigured(process.env)) {
-    jobs.push({ key: "agenda", source: "Agenda · ICS", path: "/api/calendar" });
-  }
-
-  const results = await Promise.allSettled(jobs.map(({ path }) => {
-    const requestPath = refresh
-      ? `${path}${path.includes("?") ? "&" : "?"}refresh=1`
-      : path;
-    return routeApi(new URL(requestPath, "http://localhost"));
-  }));
-  const inputs = {
-    newsByCategory: {},
-    agendaConfigured: isCalendarConfigured(process.env),
-    warnings: [],
-  };
-  results.forEach((result, index) => {
-    const job = jobs[index];
-    if (result.status === "fulfilled") {
-      if (["belgium", "international", "technology-ai", "economy-business", "sport"].includes(job.key)) {
-        inputs.newsByCategory[job.key] = result.value;
-      } else {
-        inputs[job.key] = result.value;
-      }
-      return;
-    }
-    inputs.warnings.push({
-      source: job.source,
-      message: result.reason instanceof Error
-        ? result.reason.message
-        : "Data is temporarily unavailable.",
-      stale: false,
-    });
-  });
-  return inputs;
-}
-
-const dailyBriefingService = createDailyBriefingService({
-  loadInputs: loadDailyBriefingInputs,
-});
 
 async function serveStatic(pathname, response) {
   const dist = resolve(root, "dist");

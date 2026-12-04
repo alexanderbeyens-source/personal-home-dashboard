@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AppShell, type PageProps } from "../components/AppShell";
 import { AgendaDays, groupAgenda } from "../components/agenda";
-import { CompactStory } from "../components/briefing";
+import { DocLink, NotTodayNotice, SummaryList, editionLabel, headlines } from "../components/newsletter";
 import { ImieCard, MetricCard, PolicyRateCard } from "../components/economy";
 import { DuolingoPanel } from "../components/DuolingoPanel";
 import { FplPanel } from "../components/FplPanel";
@@ -18,11 +18,11 @@ import { DayList, Dayparts } from "../components/weather";
 import { useLiveResource } from "../hooks/useLiveResource";
 import type {
   CalendarData,
-  DailyBriefing,
   EconomicData,
   FinanceData,
   HomeData,
   LiveResource,
+  NewsletterResponse,
   Project,
   SportLeagueId,
   SportOverview,
@@ -38,26 +38,39 @@ function useClock() {
   return now;
 }
 
-function BriefingSummary() {
-  const resource = useLiveResource<DailyBriefing>("/api/briefing", 15 * 60 * 1000, "/api/briefing?refresh=1");
-  const stories = resource.data?.topStories.slice(0, 3) ?? [];
+function NewsletterSummary() {
+  const resource = useLiveResource<NewsletterResponse>("/api/newsletter", 15 * 60 * 1000, "/api/newsletter?refresh=1");
+  const data = resource.data;
+  const items = data ? headlines(data.newsletter, 4) : [];
   return (
     <Panel
-      title="Dagelijkse briefing"
-      eyebrow="Top 3 van vandaag"
+      title="Dagelijkse nieuwsbrief"
+      eyebrow={data ? editionLabel(data) : "In 30 seconden"}
       icon="news"
       className="briefing-summary"
       resource={resource}
-      stale={resource.data?.stale}
-      moreHref="/briefing"
-      moreLabel="Volledige briefing"
+      stale={data?.stale}
+      moreHref="/nieuwsbrief"
+      moreLabel="Volledige nieuwsbrief"
     >
-      {stories.length ? (
-        <ol className="compact-story-list">
-          {stories.map((story, index) => <CompactStory key={story.id} story={story} rank={index + 1} />)}
-        </ol>
+      {data ? (
+        <>
+          <NotTodayNotice data={data} />
+          {data.newsletter.summary.length > 0 && <SummaryList summary={data.newsletter.summary.slice(0, 3)} />}
+          {items.length > 0 && (
+            <div className="sub-block">
+              <SectionTitle>In deze editie</SectionTitle>
+              <ul className="newsletter-headlines">
+                {items.map((item, index) => (
+                  <li key={index}><small>{item.section}</small><span>{item.title}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <DocLink url={data.newsletter.docUrl}>Open in Claude</DocLink>
+        </>
       ) : (
-        <ResourceState loading={resource.loading} empty="De actieve feeds hebben geen recente artikels." />
+        <ResourceState loading={resource.loading} empty="De nieuwsbrief is momenteel niet beschikbaar." />
       )}
     </Panel>
   );
@@ -295,10 +308,10 @@ export function Dashboard(props: PageProps) {
   return (
     <AppShell {...props} title={`${greeting}.`} intro={<p>{date} · {formatTime(now)}</p>}>
       {/* Two independent columns, so a tall side column never leaves a gap next to the
-          briefing. Below 1000px both collapse into one column ordered by importance. */}
+          newsletter. Below 1000px both collapse into one column ordered by importance. */}
       <div className="dashboard-columns">
         <div className="dash-column dash-main">
-          <BriefingSummary />
+          <NewsletterSummary />
           <SportWidget />
           <EconomySummary />
           <OptionalPanels />

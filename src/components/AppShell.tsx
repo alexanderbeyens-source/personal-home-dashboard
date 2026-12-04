@@ -15,7 +15,7 @@ export interface PageProps {
 
 const NAV_ITEMS = [
   { href: "/", label: "Overzicht" },
-  { href: "/briefing", label: "Briefing" },
+  { href: "/nieuwsbrief", label: "Nieuwsbrief" },
   { href: "/news", label: "Nieuws" },
   { href: "/sport", label: "Sport" },
   { href: "/fpl", label: "FPL" },
