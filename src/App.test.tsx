@@ -622,9 +622,6 @@ describe("Boeken", () => {
 
   beforeEach(() => {
     window.history.replaceState(null, "", "/boeken");
-describe("Bakken", () => {
-  beforeEach(() => {
-    window.history.replaceState(null, "", "/bakken");
     window.localStorage.clear();
   });
 
@@ -737,6 +734,18 @@ describe("Bakken", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Agenda" });
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Nu aan het lezen" })).toBeNull());
+  });
+});
+
+describe("Bakken", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/bakken");
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
   it("toont de tab, plant terug vanaf het doelmoment en bewaart afgevinkte stappen na herladen", async () => {

@@ -873,10 +873,6 @@ button, select { font: inherit; color: inherit; }
 .book-form { display: grid; gap: 12px; }
 .book-form label, .book-filters label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted); }
 .book-form input, .book-form select, .book-form textarea, .book-filters select {
-/* ---------- Bakken ---------- */
-.bake-form { display: grid; gap: 14px; }
-.bake-form label, .bake-duration-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-.bake-form input, .bake-form select, .bake-duration-grid input {
   width: 100%; min-height: 44px; padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong); background: var(--raised);
@@ -952,6 +948,17 @@ button, select { font: inherit; color: inherit; }
   .book-finish { grid-template-columns: minmax(0, 220px) auto auto !important; justify-content: start; }
   .book-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .book-editor { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ---------- Bakken ---------- */
+.bake-form { display: grid; gap: 14px; }
+.bake-form label, .bake-duration-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.bake-form input, .bake-form select, .bake-duration-grid input {
+  width: 100%; min-height: 44px; padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--raised);
+  font: inherit; font-size: 16px; color: var(--text);
+}
 .bake-form .button-primary { width: 100%; }
 .bake-form.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .bake-hint { font-size: 13px; color: var(--muted); }
