@@ -811,21 +811,39 @@ describe("FPL", () => {
       label: "opstelling GW 13",
       activeChip: null,
       players: [
-        { id: 5, name: "Haaland", position: "FWD", team: "MCI", bench: false, isCaptain: true, isViceCaptain: false, status: "a", statusLabel: "Beschikbaar", chance: null, news: null, nextFixtures: [fixtureChe] },
-        { id: 3, name: "Saka", position: "MID", team: "ARS", bench: false, isCaptain: false, isViceCaptain: true, status: "d", statusLabel: "Twijfelachtig", chance: 75, news: "Knie", nextFixtures: [] },
-        { id: 9, name: "Bankzitter", position: "DEF", team: "BUR", bench: true, isCaptain: false, isViceCaptain: false, status: "a", statusLabel: "Beschikbaar", chance: null, news: null, nextFixtures: [] },
+        { id: 5, name: "Haaland", position: "FWD", team: "MCI", bench: false, isCaptain: true, isViceCaptain: false, status: "a", statusLabel: "Beschikbaar", chance: null, news: null, price: 14.5, form: 7.2, totalPoints: 98, gameweekPoints: 13, nextFixtures: [fixtureChe] },
+        { id: 3, name: "Saka", position: "MID", team: "ARS", bench: false, isCaptain: false, isViceCaptain: true, status: "d", statusLabel: "Twijfelachtig", chance: 75, news: "Knie", price: 10, form: 5, totalPoints: 60, gameweekPoints: 2, nextFixtures: [] },
+        { id: 9, name: "Bankzitter", position: "DEF", team: "BUR", bench: true, isCaptain: false, isViceCaptain: false, status: "a", statusLabel: "Beschikbaar", chance: null, news: null, price: 4, form: 0, totalPoints: null, gameweekPoints: null, nextFixtures: [] },
       ],
     },
     captains: [{ id: 5, name: "Haaland", score: 9.1, form: 7, chance: 100, reason: "Goede vorm, thuis tegen zwakke tegenstander SHU" }],
     captainGameweek: 14,
     injuries: [{ id: 3, name: "Saka", team: "ARS", bench: false, status: "d", statusLabel: "Twijfelachtig", chance: 75, news: "Knie" }],
-    leagues: [
-      { id: 900, name: "Werk", isMain: false, rank: 5, available: true, standings: [] },
-      { id: 901, name: "PL moatjes", isMain: true, rank: 2, available: true, standings: [
-        { rank: 1, lastRank: 1, entryName: "Kopman", playerName: "Jan", total: 830, eventTotal: 50, isMe: false },
-        { rank: 2, lastRank: 4, entryName: "Moatje FC", playerName: "Alexander", total: 812, eventTotal: 64, isMe: true },
-      ] },
-    ],
+    league: { id: 901, name: "PL moatjes", rank: 2, available: true, standings: [
+      { rank: 1, lastRank: 1, entryName: "Kopman", playerName: "Jan", total: 830, eventTotal: 50, isMe: false },
+      { rank: 2, lastRank: 4, entryName: "Moatje FC", playerName: "Alexander", total: 812, eventTotal: 64, isMe: true },
+    ] },
+    transfers: {
+      gameweek: 14,
+      gameweeks: [14],
+      bank: 0.5,
+      items: [
+        {
+          kind: "team",
+          out: { id: 3, name: "Saka", team: "ARS", position: "MID", price: 10, form: 5, outlook: 2.5, fixtures: [], status: "d", statusLabel: "Twijfelachtig", chance: 25, news: null },
+          in: { id: 20, name: "Bowen", team: "WHU", position: "MID", price: 7.5, form: 6.2, outlook: 7.4, fixtures: [fixtureChe], status: "a", statusLabel: "Beschikbaar", chance: null, news: null },
+          gain: 4.9,
+          reason: "Saka: twijfelachtig (25% kans om te spelen) · je houdt £3,0m over",
+        },
+        {
+          kind: "algemeen",
+          out: null,
+          in: { id: 21, name: "Isak", team: "NEW", position: "FWD", price: 9, form: 8, outlook: 9.6, fixtures: [], status: "a", statusLabel: "Beschikbaar", chance: null, news: null },
+          gain: null,
+          reason: "Vooruitzicht 9,60 · 50.000× ingekocht deze speelronde",
+        },
+      ],
+    },
     fixtures: { gameweeks: [14], teams: [{ id: 1, name: "Arsenal", shortName: "ARS", cells: [[fixtureChe]] }] },
   };
 
@@ -883,7 +901,7 @@ describe("FPL", () => {
     expect(screen.getByRole("heading", { name: "Agenda" })).toBeTruthy();
   });
 
-  it("toont de FPL-tab met opstelling, kapiteinssuggestie, blessures, mini-leagues en fixtures", async () => {
+  it("toont de FPL-tab met teamtabel, kapiteinssuggestie, hoofd-mini-league, transfersuggesties en fixtures", async () => {
     window.history.replaceState(null, "", "/fpl");
     mockApi({ "/api/fpl/details": () => jsonResponse(details) });
     render(<App />);
@@ -891,18 +909,34 @@ describe("FPL", () => {
     expect(within(team).getByText("opstelling GW 13")).toBeTruthy();
     expect(within(team).getByTitle("Kapitein")).toBeTruthy();
     expect(within(team).getByText("Bank")).toBeTruthy();
-    expect(within(team).getAllByTitle("Thuis tegen CHE, moeilijkheid 4")[0].className).toContain("fdr-4");
+    for (const name of ["Speler", "Vorm", "Prijs", "GW 13", "Totaal", "GW 14"]) expect(within(team).getByRole("columnheader", { name })).toBeTruthy();
+    const haaland = within(team).getByRole("rowheader", { name: /Haaland/ }).closest("tr") as HTMLElement;
+    expect(within(haaland).getAllByText(/£14,5m/).length).toBeGreaterThan(0);
+    expect(within(haaland).getByText("7,2")).toBeTruthy();
+    expect(within(haaland).getByRole("img", { name: "Thuis tegen CHE, moeilijkheid 4" }).className).toContain("fdr-4");
+    const saka = within(team).getByRole("rowheader", { name: /Saka/ });
+    expect(within(saka).getByText(/twijfelachtig 75%/)).toBeTruthy();
+    expect(within(saka).getByText("Knie")).toBeTruthy();
+    expect(within(saka.closest("tr") as HTMLElement).getByRole("img", { name: "Geen wedstrijd" })).toBeTruthy();
 
     const captains = (await screen.findByRole("heading", { name: "Kapiteinsuggestie" })).closest("section") as HTMLElement;
     expect(within(captains).getByText("Goede vorm, thuis tegen zwakke tegenstander SHU")).toBeTruthy();
     expect(within(captains).getByText("GW 14")).toBeTruthy();
 
-    const injuries = (await screen.findByRole("heading", { name: "Blessures en twijfels" })).closest("section") as HTMLElement;
-    expect(within(injuries).getByText("Twijfelachtig · 75% kans om te spelen")).toBeTruthy();
-
     const league = (await screen.findByRole("heading", { name: "PL moatjes" })).closest("section") as HTMLElement;
     expect(within(league).getByText("Moatje FC").closest("tr")?.className).toBe("is-me");
-    expect(screen.getByRole("heading", { name: "Werk" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Werk" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Blessures en twijfels" })).toBeNull();
+
+    const transfers = (await screen.findByRole("heading", { name: "Transfersuggesties" })).closest("section") as HTMLElement;
+    expect(within(transfers).getByText("Voor GW 14")).toBeTruthy();
+    const own = within(transfers).getByRole("region", { name: /Voor jouw team/ });
+    expect(within(own).getByText("Bowen")).toBeTruthy();
+    expect(within(own).getByText("Saka")).toBeTruthy();
+    expect(within(own).getByText(/je houdt £3,0m over/)).toBeTruthy();
+    const general = within(transfers).getByRole("region", { name: /Algemeen in vorm/ });
+    expect(within(general).getByText("Isak")).toBeTruthy();
+    expect(within(transfers).getByText(/£0,5m in de bank/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "FPL" }).getAttribute("aria-current")).toBe("page");
 
     const grid = (await screen.findByRole("heading", { name: "Fixtures" })).closest("section") as HTMLElement;
