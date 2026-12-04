@@ -21,7 +21,7 @@ export function ReadingNowPanel() {
               const days = book.startDate ? daysBetween(book.startDate, data.today) : null;
               return (
                 <li key={book.id}>
-                  {book.coverUrl ? <img className="book-cover is-large" src={book.coverUrl} alt="" loading="lazy" /> : <span className="book-cover is-large is-empty" aria-hidden="true" />}
+                  {book.coverUrl ? <img className="book-cover is-large" src={book.coverUrl} alt="" loading="lazy" /> : <span className="book-cover is-large is-empty" aria-hidden="true">{book.title.slice(0, 1).toUpperCase()}</span>}
                   <div className="book-main">
                     <strong>{book.title}</strong>
                     <span>{book.author}</span>

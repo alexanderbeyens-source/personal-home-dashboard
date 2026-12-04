@@ -546,12 +546,22 @@ export interface Book {
   recommendedBy: string | null;
   coverUrl: string | null;
   isbn: string | null;
+  /** Year of first publication. */
+  year: number | null;
+  genre: string | null;
+  /** Community rating from Open Library: average 1–5 and number of ratings. */
+  rating: { average: number; count: number } | null;
+  workKey: string | null;
   addedAt: string | null;
+  /** Date of the Open Library lookup; null while it still has to happen. */
+  enrichedAt: string | null;
 }
 
 export interface BooksData {
   books: Book[];
   today: string;
+  /** True while the server looks up covers, genres and ratings in the background. */
+  enriching?: boolean;
   stale: boolean;
   updatedAt: string;
 }

@@ -600,6 +600,7 @@ describe("Boeken", () => {
   const readingBook: Book = {
     id: "00000000-0000-4000-8000-000000000001", title: "Recursion", author: "Blake Crouch", status: "bezig", score: null,
     startDate: "2026-11-20", endDate: null, tags: [], language: null, notes: null, recommendedBy: null, coverUrl: null, isbn: null, addedAt: null,
+    year: null, genre: null, rating: null, workKey: null, enrichedAt: null,
   };
   type Call = { path: string; method: string; body: Record<string, unknown> | null };
 
@@ -618,7 +619,11 @@ describe("Boeken", () => {
     return calls;
   }
 
-  const section = async (name: string) => (await screen.findByRole("heading", { name: new RegExp(`^${name}`) })).closest("section") as HTMLElement;
+  // The reading list shows one tab at a time: open the tab and return its panel.
+  const section = async (name: string) => {
+    fireEvent.click(await screen.findByRole("tab", { name: new RegExp(`^${name}`) }));
+    return screen.getByRole("tabpanel");
+  };
 
   beforeEach(() => {
     window.history.replaceState(null, "", "/boeken");
@@ -718,6 +723,46 @@ describe("Boeken", () => {
     expect(add?.body).toMatchObject({ book: { title: "Project Hail Mary", author: "Andy Weir", coverUrl: result.coverUrl, isbn: result.isbn, status: "wil-lezen" }, confirmDuplicate: false });
     expect(String((add?.body?.book as { id: string }).id)).toMatch(/^[0-9a-f-]{36}$/);
     expect(calls.find((call) => call.path === "/api/books/search")).toBeTruthy();
+  });
+
+  it("vergelijkt je score met Open Library, linkt naar Goodreads en toont genre en jaar", async () => {
+    const read: Book = {
+      ...readingBook, id: "00000000-0000-4000-8000-000000000002", title: "Dark Matter", status: "gelezen", score: 8.5, endDate: "2026-10-01",
+      genre: "Sciencefiction", year: 2016, isbn: "9781101904220", rating: { average: 3.9, count: 412 }, workKey: "/works/OL17355982W",
+      coverUrl: "https://covers.openlibrary.org/b/id/8231994-M.jpg", enrichedAt: today,
+    };
+    stubBooks({}, [read]);
+    render(<App />);
+    const list = await section("Gelezen");
+    expect(within(list).getByText("Sciencefiction")).toBeTruthy();
+    expect(within(list).getByText("2016")).toBeTruthy();
+    expect(within(list).getByLabelText("Score 8,5")).toBeTruthy();
+    expect(within(list).getByText(/OL 7,8/).textContent).toContain("+0,7");
+    expect(list.querySelector("img")?.getAttribute("src")).toBe(read.coverUrl);
+
+    fireEvent.click(within(list).getByRole("button", { name: /Dark Matter/ }));
+    const comparison = within(list).getByRole("group", { name: "Jouw score en de algemene score" });
+    expect(comparison.textContent).toContain("412 beoordelingen op Open Library (3,9 van 5 sterren). Jij scoort 0,7 hoger.");
+    expect(within(list).getByRole("link", { name: /Goodreads/ }).getAttribute("href")).toBe("https://www.goodreads.com/search?q=9781101904220");
+    expect(within(list).getByRole("link", { name: /Open Library/ }).getAttribute("href")).toBe("https://openlibrary.org/works/OL17355982W");
+
+    const stats = (await screen.findByRole("heading", { name: "Statistieken" })).closest("section") as HTMLElement;
+    expect(within(stats).getByText("Jij tegenover Open Library").parentElement?.textContent).toContain("+0,7");
+  });
+
+  it("toont lange lijsten per 10, met zoeken op titel of auteur", async () => {
+    const many: Book[] = Array.from({ length: 23 }, (_, index) => ({
+      ...readingBook, id: `00000000-0000-4000-8000-${String(100 + index).padStart(12, "0")}`, title: `Boek ${index + 1}`, author: index === 22 ? "Lize Spit" : "Iemand", status: "gelezen", score: 5, startDate: null,
+    }));
+    stubBooks({}, many);
+    render(<App />);
+    const list = await section("Gelezen");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.click(within(list).getByRole("button", { name: "Toon meer (13)" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(20);
+    fireEvent.change(screen.getByPlaceholderText("Zoek op titel of auteur"), { target: { value: "spit" } });
+    expect(within(screen.getByRole("tabpanel")).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: /Gelezen/ }).textContent).toContain("1/23");
   });
 
   it("toont de widget Nu aan het lezen op de startpagina en verbergt ze zonder koppeling", async () => {

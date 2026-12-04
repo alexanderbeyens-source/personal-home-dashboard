@@ -13,7 +13,31 @@ export const STATUS_LABELS: Record<BookStatus, string> = {
   gestopt: "Gestopt",
 };
 
-export type ReadSort = "score" | "endDate" | "title";
+export type ReadSort = "score" | "endDate" | "title" | "difference";
+
+/** Same list as the server (server/books.js GENRES). */
+export const GENRES = [
+  "Thriller", "Misdaad", "Sciencefiction", "Fantasy", "Horror", "Historische roman", "Romantiek", "Literaire fictie",
+  "Biografie", "Geschiedenis", "Politiek en samenleving", "Psychologie", "Filosofie", "Wetenschap", "Gezondheid",
+  "Zelfhulp", "Economie en business", "Non-fictie",
+] as const;
+
+/** Open Library rates 1–5 stars; shown on the same 0–10 scale as your own score. */
+export function communityScore(book: Pick<Book, "rating">) {
+  return book.rating ? Math.round(book.rating.average * 20) / 10 : null;
+}
+
+/** Your score minus the Open Library score, or null when one of them is missing. */
+export function scoreDifference(book: Pick<Book, "rating" | "score">) {
+  const community = communityScore(book);
+  return book.score !== null && community !== null ? Math.round((book.score - community) * 10) / 10 : null;
+}
+
+/** Goodreads has no public API: a search link (by ISBN when known) to look the book up there. */
+export function goodreadsUrl(book: Pick<Book, "isbn" | "title" | "author">) {
+  const author = book.author && book.author !== "onbekend" ? ` ${book.author}` : "";
+  return `https://www.goodreads.com/search?${new URLSearchParams({ q: book.isbn ?? `${book.title}${author}` })}`;
+}
 
 /** Parses "8,5" or "8.5". Empty means no score. Same rule as the server (scenario "Ongeldige score"). */
 export function parseScoreInput(value: string): { ok: true; score: number | null } | { ok: false; error: string } {
@@ -39,6 +63,14 @@ export function sortRead(books: Book[], by: ReadSort) {
   const byTitle = (a: Book, b: Book) => collator.compare(a.title, b.title);
   return books.slice().sort((a, b) => {
     if (by === "title") return byTitle(a, b);
+    if (by === "difference") {
+      const da = scoreDifference(a);
+      const db = scoreDifference(b);
+      if (da === db) return byTitle(a, b);
+      if (da === null) return 1;
+      if (db === null) return -1;
+      return db - da;
+    }
     if (by === "score") {
       if (a.score === b.score) return byTitle(a, b);
       if (a.score === null) return 1;
@@ -59,25 +91,32 @@ export function bookYear(book: Book) {
 }
 
 export interface BookFilters {
-  tag: string;
+  query: string;
+  genre: string;
   language: string;
   year: string;
 }
 
-export const NO_FILTERS: BookFilters = { tag: "", language: "", year: "" };
+export const NO_FILTERS: BookFilters = { query: "", genre: "", language: "", year: "" };
+
+export const hasFilters = (filters: BookFilters) => Boolean(filters.query.trim() || filters.genre || filters.language || filters.year);
+
+const searchKey = (value: string) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 export function filterBooks(books: Book[], filters: BookFilters) {
+  const query = searchKey(filters.query.trim());
   return books.filter((book) =>
-    (!filters.tag || book.tags.includes(filters.tag))
+    (!query || searchKey(`${book.title} ${book.author}`).includes(query))
+    && (!filters.genre || book.genre === filters.genre || book.tags.includes(filters.genre))
     && (!filters.language || book.language === filters.language)
     && (!filters.year || String(bookYear(book)) === filters.year));
 }
 
 export function filterOptions(books: Book[]) {
-  const tags = [...new Set(books.flatMap((book) => book.tags))].sort(collator.compare);
+  const genres = [...new Set(books.map((book) => book.genre).filter((value): value is string => value !== null))].sort(collator.compare);
   const languages = [...new Set(books.map((book) => book.language).filter((value): value is NonNullable<Book["language"]> => value !== null))].sort();
   const years = [...new Set(books.map(bookYear).filter((value): value is number => value !== null))].sort((a, b) => b - a);
-  return { tags, languages, years };
+  return { genres, languages, years };
 }
 
 export function groupBooks(books: Book[], sort: ReadSort) {
@@ -94,8 +133,11 @@ export interface BookStats {
   readCount: number;
   perYear: { year: string; count: number }[];
   averageScore: number | null;
-  favoriteGenres: { tag: string; count: number }[];
+  favoriteGenres: { genre: string; count: number }[];
   top5: Book[];
+  /** Average of your score minus the Open Library score, over books that have both. */
+  averageDifference: number | null;
+  compared: number;
 }
 
 export function bookStats(books: Book[]): BookStats {
@@ -111,12 +153,14 @@ export function bookStats(books: Book[]): BookStats {
   const scored = read.filter((book) => book.score !== null);
   const averageScore = scored.length ? Math.round((scored.reduce((sum, book) => sum + (book.score ?? 0), 0) / scored.length) * 10) / 10 : null;
   const genreCounts = new Map<string, number>();
-  for (const book of read) for (const tag of book.tags) genreCounts.set(tag, (genreCounts.get(tag) ?? 0) + 1);
+  for (const book of read) if (book.genre) genreCounts.set(book.genre, (genreCounts.get(book.genre) ?? 0) + 1);
   const favoriteGenres = [...genreCounts.entries()]
-    .map(([tag, count]) => ({ tag, count }))
-    .sort((a, b) => b.count - a.count || collator.compare(a.tag, b.tag))
+    .map(([genre, count]) => ({ genre, count }))
+    .sort((a, b) => b.count - a.count || collator.compare(a.genre, b.genre))
     .slice(0, 3);
-  return { readCount: read.length, perYear, averageScore, favoriteGenres, top5: sortRead(scored, "score").slice(0, 5) };
+  const differences = read.map(scoreDifference).filter((value): value is number => value !== null);
+  const averageDifference = differences.length ? Math.round((differences.reduce((sum, value) => sum + value, 0) / differences.length) * 10) / 10 : null;
+  return { readCount: read.length, perYear, averageScore, favoriteGenres, top5: sortRead(scored, "score").slice(0, 5), averageDifference, compared: differences.length };
 }
 
 const formatScore = (score: number) => new Intl.NumberFormat("nl-BE", { maximumFractionDigits: 1 }).format(score);
@@ -128,7 +172,8 @@ export function readingProfile(books: Book[]) {
   const lines = read.map((book) => {
     const author = book.author && book.author !== "onbekend" ? ` – ${book.author}` : "";
     const score = book.score !== null ? `: ${formatScore(book.score)}/10` : " (nog geen score)";
-    const tags = book.tags.length ? ` [${book.tags.join(", ")}]` : "";
+    const labels = [book.genre, ...book.tags].filter(Boolean);
+    const tags = labels.length ? ` [${labels.join(", ")}]` : "";
     return `- ${book.title}${author}${score}${tags}`;
   });
   const wanted = books.filter((book) => book.status === "wil-lezen").map((book) => `- ${book.title}${book.author && book.author !== "onbekend" ? ` – ${book.author}` : ""}`);
@@ -182,7 +227,8 @@ export function applyLocally(books: Book[], operation: BookOperation, today: str
     if (books.some((book) => book.id === operation.book.id)) return books;
     return [...books, {
       status: "wil-lezen", score: null, startDate: null, endDate: null, tags: [], language: null, notes: null,
-      recommendedBy: null, coverUrl: null, isbn: null, addedAt: today, ...operation.book,
+      recommendedBy: null, coverUrl: null, isbn: null, year: null, genre: null, rating: null, workKey: null, enrichedAt: null,
+      addedAt: today, ...operation.book,
     }];
   }
   if (operation.type === "delete") return books.filter((book) => book.id !== operation.id);
