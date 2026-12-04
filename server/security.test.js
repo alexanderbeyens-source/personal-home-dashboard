@@ -82,6 +82,8 @@ describe("protected API routes", () => {
       "/api/sports/belgian-football",
       "/api/news?view=briefing",
       "/api/vehicle",
+      "/api/books",
+      "/api/books/search?q=dune",
       "/api/fpl",
       "/api/fpl/details",
       "/api/smartcar/connect",
@@ -116,6 +118,8 @@ describe("protected API routes", () => {
       SMARTCAR_REDIRECT_URI: "",
       SMARTCAR_APPLICATION_ID: "",
       HOME_ASSISTANT_TOKEN: "",
+      GITHUB_DATA_TOKEN: "",
+      GITHUB_DATA_REPO: "",
       FPL_TEAM_ID: "",
     });
     child = server.child;
@@ -126,7 +130,7 @@ describe("protected API routes", () => {
     });
     const headers = { cookie: `${sessionCookieName}=${sessionToken}` };
 
-    for (const route of ["/api/calendar", "/api/home-assistant", "/api/tasks", "/api/health", "/api/duolingo", "/api/vehicle", "/api/fpl", "/api/fpl/details"]) {
+    for (const route of ["/api/calendar", "/api/home-assistant", "/api/tasks", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
       const response = await fetch(`${server.baseUrl}${route}`, { headers });
       expect(response.status).toBe(503);
       const body = await response.json();
@@ -134,7 +138,7 @@ describe("protected API routes", () => {
         error: "Deze koppeling is niet geconfigureerd op de server.",
         code: "not_configured",
       });
-      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_TASKS|INTERVALS|DUOLINGO|SMARTCAR|FPL_/);
+      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_TASKS|GITHUB_DATA|INTERVALS|DUOLINGO|SMARTCAR|FPL_/);
     }
 
     const unknown = await fetch(`${server.baseUrl}/api/unknown-route`, { headers });
@@ -242,6 +246,56 @@ describe("protected API routes", () => {
     const added = await add(newTask);
     expect(added.status).toBe(503);
     expect(await added.json()).toEqual({ error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" });
+  });
+
+  it("protects the reading list write routes with origin, session, CSRF token and size checks", async () => {
+    const server = await startServer({ GITHUB_DATA_TOKEN: "", GITHUB_DATA_REPO: "" });
+    child = server.child;
+    const { baseUrl } = server;
+    const sessionToken = await encode({
+      token: { githubUserId: allowedGithubId },
+      secret: authSecret,
+      salt: sessionCookieName,
+    });
+    const csrfToken = "c".repeat(64);
+    const csrfCookie = `authjs.csrf-token=${encodeURIComponent(`${csrfToken}|${createHash("sha256").update(`${csrfToken}${authSecret}`).digest("hex")}`)}`;
+    const session = `${sessionCookieName}=${sessionToken}`;
+    const id = "00000000-0000-4000-8000-000000000001";
+    const post = (route, body, headers = {}) => fetch(`${baseUrl}${route}`, {
+      method: "POST",
+      headers: { origin: baseUrl, "content-type": "application/json", cookie: `${session}; ${csrfCookie}`, ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+    const newBook = { book: { id, title: "Dune", author: "Frank Herbert" }, csrfToken };
+
+    expect((await fetch(`${baseUrl}/api/books/add`)).status).toBe(405);
+    expect((await fetch(`${baseUrl}/api/books`, { method: "POST" })).status).toBe(405);
+    // The full set of checks on one route (the write rate limit is 30 per minute)...
+    expect((await post("/api/books/add", newBook, { cookie: csrfCookie })).status).toBe(401);
+    expect((await post("/api/books/add", newBook, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post("/api/books/add", { ...newBook, csrfToken: "d".repeat(64) })).status).toBe(403);
+    expect((await post("/api/books/add", newBook, { cookie: session })).status).toBe(403);
+    expect((await post("/api/books/add", newBook, { "content-type": "text/plain" })).status).toBe(415);
+    expect((await post("/api/books/add", { ...newBook, padding: "x".repeat(30 * 1024) })).status).toBe(413);
+    // ...and on every route: a session is required, and a valid request reaches the service.
+    for (const route of ["/api/books/add", "/api/books/update", "/api/books/start", "/api/books/finish", "/api/books/delete"]) {
+      const body = route.endsWith("/add") ? newBook : { id, csrfToken };
+      expect((await post(route, body, { cookie: csrfCookie })).status).toBe(401);
+      expect((await post(route, { ...body, csrfToken: "d".repeat(64) })).status).toBe(403);
+      const accepted = await post(route, body);
+      expect(accepted.status).toBe(503);
+      expect(await accepted.json()).toEqual({ error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" });
+    }
+    expect((await post("/api/books/finish", { id: "../../etc", csrfToken })).status).toBe(400);
+    // Notes of a few thousand characters fit within the larger body limit for books.
+    expect((await post("/api/books/add", { ...newBook, book: { ...newBook.book, notes: "x".repeat(4000) } })).status).toBe(503);
+  });
+
+  it("allows Open Library covers in the content security policy", async () => {
+    const server = await startServer();
+    child = server.child;
+    const csp = (await fetch(server.baseUrl)).headers.get("content-security-policy");
+    expect(csp).toContain("img-src 'self' https://a.espncdn.com https://covers.openlibrary.org data:");
   });
 
   it("logs why a calendar failed without logging its secret link", async () => {

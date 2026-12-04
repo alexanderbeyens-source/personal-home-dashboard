@@ -5,6 +5,7 @@ import { CompactStory } from "../components/briefing";
 import { ImieCard, MetricCard, PolicyRateCard } from "../components/economy";
 import { DuolingoPanel } from "../components/DuolingoPanel";
 import { FplPanel } from "../components/FplPanel";
+import { ReadingNowPanel } from "../components/ReadingNowPanel";
 import { HealthPanel } from "../components/HealthPanel";
 import { Icon } from "../components/Icon";
 import { TasksPanel } from "../components/TasksPanel";
@@ -308,6 +309,7 @@ export function Dashboard(props: PageProps) {
           <AgendaPanel />
           <VehiclePanel />
           <TasksPanel csrfToken={props.csrfToken} />
+          <ReadingNowPanel />
           <HealthPanel />
           <DuolingoPanel />
         </div>

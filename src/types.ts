@@ -529,6 +529,41 @@ export interface VehicleData {
   updatedAt: string;
 }
 
+export type BookStatus = "wil-lezen" | "bezig" | "gelezen" | "gestopt";
+export type BookLanguage = "NL" | "EN" | "andere";
+
+export interface Book {
+  id: string;
+  title: string;
+  author: string;
+  status: BookStatus;
+  score: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  tags: string[];
+  language: BookLanguage | null;
+  notes: string | null;
+  recommendedBy: string | null;
+  coverUrl: string | null;
+  isbn: string | null;
+  addedAt: string | null;
+}
+
+export interface BooksData {
+  books: Book[];
+  today: string;
+  stale: boolean;
+  updatedAt: string;
+}
+
+export interface BookSearchResult {
+  title: string;
+  author: string;
+  year: number | null;
+  isbn: string | null;
+  coverUrl: string | null;
+}
+
 export interface FplPlayerStatus {
   status: string;
   statusLabel: string;

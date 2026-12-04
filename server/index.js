@@ -20,6 +20,7 @@ import { createFplService, fplConfigFromEnv } from "./fpl.js";
 import { buildConnectUrl, createConnectState, createSmartcarService, createStateVerifier, smartcarConfigFromEnv } from "./smartcar.js";
 import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
 import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js";
+import { booksConfigFromEnv, createBookSearch, createBooksService } from "./books.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
 
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -145,7 +146,7 @@ function applySecurityHeaders(response) {
       "script-src 'self'",
       "style-src 'self' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' https://a.espncdn.com data:",
+      "img-src 'self' https://a.espncdn.com https://covers.openlibrary.org data:",
       "connect-src 'self'",
     ].join("; "),
   );
@@ -419,6 +420,43 @@ async function githubTasksRequest(method, body) {
 }
 
 const tasksService = createTasksService({ github: githubTasksRequest });
+
+// GitHub Contents API for books.json in the separate data repository (northstar-data). Same
+// rules as the task file: the token only goes to api.github.com and is never logged or returned.
+async function githubBooksRequest(method, body) {
+  const config = booksConfigFromEnv(process.env);
+  if (!config) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
+  const path = config.path.split("/").map(encodeURIComponent).join("/");
+  const response = await fetch(`https://api.github.com/repos/${config.repo}/contents/${path}`, {
+    method,
+    signal: AbortSignal.timeout(12000),
+    redirect: "error",
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${config.token}`,
+      "x-github-api-version": "2022-11-28",
+      "user-agent": "NorthstarHomeDashboard/0.1",
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await readLimitedBody(response, 2 * 1024 * 1024);
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: response.status, json };
+}
+
+const booksService = createBooksService({ github: githubBooksRequest });
+// Open Library search (free, no key): only the search text goes out.
+const bookSearch = createBookSearch({ fetchJson });
+
+function requireBooksConfig() {
+  if (!booksConfigFromEnv(process.env)) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
+}
 
 // intervals.icu with the personal API key (basic auth, username "API_KEY"). The key is
 // only sent to intervals.icu and never logged or returned.
@@ -740,6 +778,16 @@ async function routeApiUncached(url) {
     return healthService.get({ athleteId: config.athleteId, refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/books") {
+    requireBooksConfig();
+    return booksService.get({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
+  if (url.pathname === "/api/books/search") {
+    requireBooksConfig();
+    return bookSearch(url.searchParams.get("q"));
+  }
+
   if (url.pathname === "/api/tasks") {
     if (!tasksConfigFromEnv(process.env)) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
     return tasksService.get({ refresh: url.searchParams.get("refresh") === "1" });
@@ -883,6 +931,8 @@ async function serveStatic(pathname, response) {
 }
 
 const MAX_WRITE_BODY_BYTES = 2048;
+// A book carries notes (up to 4000 characters), so its write routes accept a larger body.
+const MAX_BOOK_WRITE_BODY_BYTES = 24 * 1024;
 
 function readRequestBody(request, maxBytes) {
   return new Promise((resolve, reject) => {
@@ -927,11 +977,11 @@ function sendApiError(response, pathname, error) {
   return sendJson(response, status, { error: error.message || "Invalid request." });
 }
 
-// The only state-changing API routes (task toggle and task add). Each requires, in this
+// The only state-changing API routes (task toggle and add, reading list changes). Each requires, in this
 // order: POST, a configured server, rate limit, same Origin as AUTH_URL, JSON content
 // type, a small body, a valid allow-listed session and Auth.js's double-submit CSRF token.
 // Returns the parsed body, or null after it has already sent the rejection.
-async function readProtectedWrite(request, response) {
+async function readProtectedWrite(request, response, maxBytes = MAX_WRITE_BODY_BYTES) {
   if (request.method !== "POST") {
     response.setHeader("allow", "POST");
     sendJson(response, 405, { error: "Method not allowed." });
@@ -953,7 +1003,7 @@ async function readProtectedWrite(request, response) {
     sendJson(response, 415, { error: "Verwacht JSON." });
     return null;
   }
-  if (Number(request.headers["content-length"] ?? 0) > MAX_WRITE_BODY_BYTES) {
+  if (Number(request.headers["content-length"] ?? 0) > maxBytes) {
     sendJson(response, 413, { error: "Verzoek is te groot." });
     return null;
   }
@@ -973,7 +1023,7 @@ async function readProtectedWrite(request, response) {
 
   let body;
   try {
-    body = JSON.parse(await readRequestBody(request, MAX_WRITE_BODY_BYTES));
+    body = JSON.parse(await readRequestBody(request, maxBytes));
   } catch (error) {
     sendJson(response, error.status ?? 400, { error: error.status === 413 ? "Verzoek is te groot." : "Ongeldige JSON." });
     return null;
@@ -996,6 +1046,30 @@ async function handleTaskToggle(request, response, url) {
     if (!tasksConfigFromEnv(process.env)) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
     return sendJson(response, 200, await tasksService.toggle({ id: body.id, done: body.done }));
   } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+const BOOK_OPERATIONS = { "/api/books/add": "add", "/api/books/update": "update", "/api/books/start": "start", "/api/books/finish": "finish", "/api/books/delete": "delete" };
+
+// Reading list changes. The body names only what changes; the books service re-applies it to
+// the newest books.json when the file changed in between (BR-BOEK-05).
+async function handleBookWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_BOOK_WRITE_BODY_BYTES);
+  if (!body) return;
+  const type = BOOK_OPERATIONS[url.pathname];
+  const operation = type === "add"
+    ? { type, book: body.book, confirmDuplicate: body.confirmDuplicate === true }
+    : { type, id: body.id, changes: body.changes, score: body.score };
+  if (type !== "add" && (typeof body.id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.id))) {
+    return sendJson(response, 400, { error: "Ongeldig boek." });
+  }
+
+  try {
+    requireBooksConfig();
+    return sendJson(response, 200, await booksService.apply(operation));
+  } catch (error) {
+    if (error.code === "duplicate") return sendJson(response, 409, { error: error.message, code: "duplicate" });
     return sendApiError(response, url.pathname, error);
   }
 }
@@ -1111,6 +1185,10 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/tasks/add") {
     return handleTaskAdd(request, response, url);
+  }
+
+  if (Object.hasOwn(BOOK_OPERATIONS, url.pathname)) {
+    return handleBookWrite(request, response, url);
   }
 
   if (url.pathname.startsWith("/api/")) {
