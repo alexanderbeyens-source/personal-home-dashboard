@@ -15,8 +15,12 @@ export const FPL_TTL = {
   liveIdle: 30 * MINUTE,
   standings: 10 * MINUTE,
 };
-const MAX_LEAGUES = 10;
-const UPCOMING_FIXTURES = 3;
+const TRANSFER_HORIZON = 3;
+const MAX_TRANSFERS = 10;
+const MAX_TEAM_TRANSFERS = 6;
+const MAX_GENERAL_PER_POSITION = 3;
+const MIN_TRANSFER_GAIN = 0.5;
+const UNAVAILABLE_STATUSES = new Set(["i", "s", "u", "n"]);
 const FIXTURE_GRID_GAMEWEEKS = 5;
 
 const POSITIONS = { 1: "GK", 2: "DEF", 3: "MID", 4: "FWD" };
@@ -120,6 +124,120 @@ export function captainTop3(candidates) {
     }));
 }
 
+// ---------- Transfer suggestions ----------
+
+/** Price in millions (now_cost is in tenths). The public API has no selling price, so this is the buying price. */
+export function playerPrice(element) {
+  return Number.isFinite(element?.now_cost) ? element.now_cost / 10 : null;
+}
+
+function formOf(element) {
+  const form = Number.parseFloat(element?.form);
+  return Number.isFinite(form) && form > 0 ? form : 0;
+}
+
+/**
+ * Outlook for the coming gameweeks: form × average fixture factor over TRANSFER_HORIZON gameweeks ×
+ * playing chance. A blank gameweek counts as 0, a double gameweek counts twice.
+ */
+export function outlookScore(element, fixtures, horizon = TRANSFER_HORIZON) {
+  const factor = fixtures.reduce((sum, fixture) => sum + fixtureFactor(fixture.difficulty, fixture.home), 0) / horizon;
+  return Math.round(formOf(element) * factor * playingChance(element) * 100) / 100;
+}
+
+export function isUnavailable(element) {
+  return UNAVAILABLE_STATUSES.has(element?.status) || playingChance(element) < 0.5;
+}
+
+function isPickable(element) {
+  return !UNAVAILABLE_STATUSES.has(element.status) && playingChance(element) >= 0.75 && formOf(element) > 0 && playerPrice(element) !== null;
+}
+
+const formatNumber = (value, digits = 1) => value.toLocaleString("nl-BE", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const formatMoney = (value) => `£${formatNumber(value)}m`;
+
+/**
+ * At most 10 suggestions for the next gameweek: first swaps for your own squad (an unavailable
+ * player, or a clearly better outlook at the same position within budget and the limit of three
+ * players per club), then general picks with the best outlook that you do not own yet.
+ * Each swap is judged on its own; the budget is the buying price of the player out plus the bank.
+ */
+export function transferSuggestions({ squad, elements, teams, fixturesFor, bank }) {
+  const owned = new Set(squad.map((element) => element.id));
+  const clubCount = new Map();
+  for (const element of squad) clubCount.set(element.team, (clubCount.get(element.team) ?? 0) + 1);
+  const scores = new Map();
+  const score = (element) => {
+    if (!scores.has(element.id)) scores.set(element.id, outlookScore(element, fixturesFor(element.team)));
+    return scores.get(element.id);
+  };
+  const pool = elements
+    .filter((element) => !owned.has(element.id) && isPickable(element))
+    .sort((a, b) => score(b) - score(a) || (b.transfers_in_event ?? 0) - (a.transfers_in_event ?? 0) || a.id - b.id);
+
+  const fits = (candidate, out) => {
+    const budget = playerPrice(out) + (bank ?? 0);
+    const clubAfter = (clubCount.get(candidate.team) ?? 0) - (candidate.team === out.team ? 1 : 0);
+    return candidate.element_type === out.element_type && playerPrice(candidate) <= budget + 1e-9 && clubAfter < 3;
+  };
+
+  const player = (element) => ({
+    id: element.id,
+    name: element.web_name,
+    team: teams.get(element.team)?.short_name ?? "?",
+    position: POSITIONS[element.element_type] ?? "?",
+    price: playerPrice(element),
+    form: formOf(element),
+    outlook: score(element),
+    fixtures: fixturesFor(element.team).map(({ event, kickoff, home, opponent, difficulty }) => ({ event, kickoff, home, opponent, difficulty })),
+    ...playerStatus(element),
+  });
+
+  // Squad swaps: unavailable players first, then the largest gain. Each player in is suggested once.
+  const options = squad
+    .filter((out) => playerPrice(out) !== null)
+    .map((out) => {
+      const candidates = pool.filter((candidate) => fits(candidate, out));
+      const forced = isUnavailable(out);
+      const gain = candidates.length ? score(candidates[0]) - score(out) : 0;
+      return { out, candidates, forced, gain };
+    })
+    .filter((option) => option.candidates.length && (option.forced || option.gain >= MIN_TRANSFER_GAIN))
+    .sort((a, b) => Number(b.forced) - Number(a.forced) || b.gain - a.gain);
+  const used = new Set();
+  const teamItems = [];
+  for (const option of options) {
+    if (teamItems.length >= MAX_TEAM_TRANSFERS) break;
+    const candidate = option.candidates.find((element) => !used.has(element.id) && (option.forced || score(element) - score(option.out) >= MIN_TRANSFER_GAIN));
+    if (!candidate) continue;
+    used.add(candidate.id);
+    const out = player(option.out);
+    const reasons = [option.forced
+      ? `${out.name}: ${out.statusLabel.toLowerCase()}${out.chance !== null ? ` (${out.chance}% kans om te spelen)` : ""}`
+      : `Vooruitzicht ${formatNumber(score(candidate), 2)} tegenover ${formatNumber(score(option.out), 2)}`];
+    if (bank !== null && bank !== undefined) reasons.push(`je houdt ${formatMoney(Math.max(0, playerPrice(option.out) + bank - playerPrice(candidate)))} over`);
+    teamItems.push({ kind: "team", in: player(candidate), out, gain: Math.round((score(candidate) - score(option.out)) * 100) / 100, reason: reasons.join(" · ") });
+  }
+
+  // General picks fill the list up to 10, at most three per position for variety.
+  const perPosition = new Map();
+  const generalItems = [];
+  for (const candidate of pool) {
+    if (teamItems.length + generalItems.length >= MAX_TRANSFERS) break;
+    if (used.has(candidate.id) || score(candidate) <= 0 || (clubCount.get(candidate.team) ?? 0) >= 3) continue;
+    const count = perPosition.get(candidate.element_type) ?? 0;
+    if (count >= MAX_GENERAL_PER_POSITION) continue;
+    perPosition.set(candidate.element_type, count + 1);
+    used.add(candidate.id);
+    const reasons = [`Vooruitzicht ${formatNumber(score(candidate), 2)}`];
+    if (Number.isFinite(candidate.transfers_in_event) && candidate.transfers_in_event > 0) reasons.push(`${candidate.transfers_in_event.toLocaleString("nl-BE")}× ingekocht deze speelronde`);
+    const selected = Number.parseFloat(candidate.selected_by_percent);
+    if (Number.isFinite(selected)) reasons.push(`${formatNumber(selected)}% van de managers`);
+    generalItems.push({ kind: "algemeen", in: player(candidate), out: null, gain: null, reason: reasons.join(" · ") });
+  }
+  return [...teamItems, ...generalItems];
+}
+
 // ---------- Mapping helpers ----------
 
 /** Current = the latest gameweek whose deadline has passed; next = the upcoming deadline. */
@@ -175,13 +293,6 @@ function asTeamFixture(fixture, teamId, teams) {
 
 function sortFixtures(fixtures) {
   return fixtures.slice().sort((a, b) => (a.event - b.event) || String(a.kickoff_time ?? "").localeCompare(String(b.kickoff_time ?? "")));
-}
-
-export function upcomingFixtures(fixtures, teamId, fromEvent, teams, count = UPCOMING_FIXTURES) {
-  if (!fromEvent) return [];
-  return sortFixtures(fixtures.filter((fixture) => Number.isInteger(fixture.event) && fixture.event >= fromEvent && (fixture.team_h === teamId || fixture.team_a === teamId)))
-    .slice(0, count)
-    .map((fixture) => asTeamFixture(fixture, teamId, teams));
 }
 
 export function fixtureGrid(fixtures, teams, fromEvent, events) {
@@ -294,8 +405,8 @@ export function createFplService({ fetchJson, now = () => Date.now(), onError = 
     let gameweekPoints = null;
     let pointsAreLive = false;
     const pickList = Array.isArray(picks?.picks) ? picks.picks : [];
+    const liveElements = new Map((Array.isArray(live?.elements) ? live.elements : []).map((element) => [element.id, element]));
     if (current) {
-      const liveElements = new Map((Array.isArray(live?.elements) ? live.elements : []).map((element) => [element.id, element]));
       if (gameweekRunning && pickList.length && liveElements.size) {
         const transferCost = Number(picks?.entry_history?.event_transfers_cost) || 0;
         gameweekPoints = pickList.reduce((sum, pick) => sum + (Number(liveElements.get(pick.element)?.stats?.total_points) || 0) * (Number(pick.multiplier) || 0), 0) - transferCost;
@@ -344,6 +455,16 @@ export function createFplService({ fetchJson, now = () => Date.now(), onError = 
     if (!details) return summary;
 
     const fromEvent = next?.id ?? null;
+    // The next TRANSFER_HORIZON gameweeks, per club: used for the lineup columns and the transfers.
+    const horizon = next ? bootstrap.events.map((event) => event.id).filter((id) => id >= next.id).slice(0, TRANSFER_HORIZON) : [];
+    const horizonFixtures = new Map();
+    const fixturesFor = (teamId) => {
+      if (!horizonFixtures.has(teamId)) {
+        horizonFixtures.set(teamId, sortFixtures(fixtures.filter((fixture) => horizon.includes(fixture.event) && (fixture.team_h === teamId || fixture.team_a === teamId)))
+          .map((fixture) => asTeamFixture(fixture, teamId, teams)));
+      }
+      return horizonFixtures.get(teamId);
+    };
     const lineup = current && lineupPlayers.length
       ? {
           gameweek: current.id,
@@ -357,8 +478,12 @@ export function createFplService({ fetchJson, now = () => Date.now(), onError = 
             bench: pick.position > 11,
             isCaptain: Boolean(pick.is_captain),
             isViceCaptain: Boolean(pick.is_vice_captain),
+            price: playerPrice(element),
+            form: formOf(element),
+            totalPoints: Number.isFinite(element.total_points) ? element.total_points : null,
+            gameweekPoints: liveElements.has(element.id) && Number.isFinite(liveElements.get(element.id)?.stats?.total_points) ? liveElements.get(element.id).stats.total_points : null,
             ...playerStatus(element),
-            nextFixtures: upcomingFixtures(fixtures, element.team, fromEvent, teams),
+            nextFixtures: fixturesFor(element.team),
           })),
         }
       : null;
@@ -374,30 +499,39 @@ export function createFplService({ fetchJson, now = () => Date.now(), onError = 
       .filter(({ element }) => isConcern(element))
       .map(({ pick, element }) => ({ id: element.id, name: element.web_name, team: teams.get(element.team)?.short_name ?? "?", bench: pick.position > 11, ...playerStatus(element) }));
 
-    // The tab shows all classic mini-leagues (BR-FPL-01), each standings page cached 10 minutes.
-    const leagueList = classicMiniLeagues(entry).slice(0, MAX_LEAGUES);
-    const standings = await Promise.all(leagueList.map((league) =>
-      optional(cached(`standings:${league.id}`, FPL_TTL.standings, `${FPL_API}/leagues-classic/${league.id}/standings/`, { refresh }))));
-    const leagues = leagueList.map((league, index) => {
-      const value = track(standings[index]);
-      const rows = Array.isArray(value?.standings?.results) ? value.standings.results : [];
-      return {
-        id: league.id,
-        name: league.name,
-        isMain: league.id === mainLeague?.id,
-        rank: league.entry_rank ?? null,
-        available: Boolean(standings[index]),
-        standings: rows.slice(0, 50).map((row) => ({
-          rank: row.rank,
-          lastRank: row.last_rank ?? null,
-          entryName: row.entry_name,
-          playerName: row.player_name,
-          total: row.total,
-          eventTotal: row.event_total,
-          isMe: row.entry === teamId,
-        })),
-      };
-    });
+    // Only the main mini-league is shown in the tab (the owner's choice); its standings are cached 10 minutes.
+    const standingsResult = mainLeague
+      ? await optional(cached(`standings:${mainLeague.id}`, FPL_TTL.standings, `${FPL_API}/leagues-classic/${mainLeague.id}/standings/`, { refresh }))
+      : null;
+    const standingsRows = Array.isArray(track(standingsResult)?.standings?.results) ? standingsResult.value.standings.results : [];
+    const league = mainLeague
+      ? {
+          id: mainLeague.id,
+          name: mainLeague.name,
+          rank: mainLeague.entry_rank ?? null,
+          available: Boolean(standingsResult),
+          standings: standingsRows.slice(0, 50).map((row) => ({
+            rank: row.rank,
+            lastRank: row.last_rank ?? null,
+            entryName: row.entry_name,
+            playerName: row.player_name,
+            total: row.total,
+            eventTotal: row.event_total,
+            isMe: row.entry === teamId,
+          })),
+        }
+      : null;
+
+    // Transfer suggestions for the next gameweek, based on the latest public lineup.
+    const bankValue = Number.isFinite(picks?.entry_history?.bank) ? picks.entry_history.bank / 10 : null;
+    const transfers = next && lineupPlayers.length && fixtures.length
+      ? {
+          gameweek: next.id,
+          gameweeks: horizon,
+          bank: bankValue,
+          items: transferSuggestions({ squad: lineupPlayers.map(({ element }) => element), elements: bootstrap.elements, teams, fixturesFor, bank: bankValue }),
+        }
+      : null;
 
     return {
       ...summary,
@@ -406,7 +540,8 @@ export function createFplService({ fetchJson, now = () => Date.now(), onError = 
       captains,
       captainGameweek: next?.id ?? null,
       injuries,
-      leagues,
+      league,
+      transfers,
       fixtures: fixtureGrid(fixtures, teams, fromEvent, bootstrap.events),
     };
   }

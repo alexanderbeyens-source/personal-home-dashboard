@@ -592,6 +592,25 @@ export interface FplSummary {
   updatedAt: string;
 }
 
+export interface FplTransferPlayer extends FplPlayerStatus {
+  id: number;
+  name: string;
+  team: string;
+  position: string;
+  price: number | null;
+  form: number;
+  outlook: number;
+  fixtures: FplTeamFixture[];
+}
+
+export interface FplTransferSuggestion {
+  kind: "team" | "algemeen";
+  in: FplTransferPlayer;
+  out: FplTransferPlayer | null;
+  gain: number | null;
+  reason: string;
+}
+
 export interface FplDetails extends FplSummary {
   lineup: {
     gameweek: number;
@@ -605,19 +624,28 @@ export interface FplDetails extends FplSummary {
       bench: boolean;
       isCaptain: boolean;
       isViceCaptain: boolean;
+      price: number | null;
+      form: number;
+      totalPoints: number | null;
+      gameweekPoints: number | null;
       nextFixtures: FplTeamFixture[];
     } & FplPlayerStatus)[];
   } | null;
   captains: { id: number; name: string; score: number; form: number; chance: number; reason: string }[];
   captainGameweek: number | null;
   injuries: ({ id: number; name: string; team: string; bench: boolean } & FplPlayerStatus)[];
-  leagues: {
+  league: {
     id: number;
     name: string;
-    isMain: boolean;
     rank: number | null;
     available: boolean;
     standings: { rank: number; lastRank: number | null; entryName: string; playerName: string; total: number; eventTotal: number; isMe: boolean }[];
-  }[];
+  } | null;
+  transfers: {
+    gameweek: number;
+    gameweeks: number[];
+    bank: number | null;
+    items: FplTransferSuggestion[];
+  } | null;
   fixtures: { gameweeks: number[]; teams: { id: number; name: string; shortName: string; cells: FplTeamFixture[][] }[] };
 }

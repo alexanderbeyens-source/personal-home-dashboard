@@ -54,13 +54,43 @@ export function RankArrow({ change }: { change: "up" | "down" | "same" | null })
   return null;
 }
 
-/** BR-FPL-07: FDR 1–2 groen, 3 grijs, 4 oranje, 5 rood; the number stays visible for accessibility. */
+export const formatPrice = (value: number | null) => (value === null ? "–" : `£${value.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}m`);
+export const formatForm = (value: number) => value.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+const fdrLevel = (difficulty: number) => Math.min(5, Math.max(1, Math.round(difficulty || 3)));
+
+/**
+ * BR-FPL-07: FDR 1–2 groen, 3 grijs, 4 oranje, 5 rood. One fixed-size tile per fixture: the
+ * opponent in capitals and T/U for home or away; the difficulty is in the label and the legend.
+ */
 export function FixtureChip({ fixture }: { fixture: FplTeamFixture }) {
-  const difficulty = Math.min(5, Math.max(1, Math.round(fixture.difficulty || 3)));
+  const difficulty = fdrLevel(fixture.difficulty);
+  const label = `${fixture.home ? "Thuis" : "Uit"} tegen ${fixture.opponent}, moeilijkheid ${difficulty}`;
   return (
-    <span className={`fdr fdr-${difficulty}`} title={`${fixture.home ? "Thuis" : "Uit"} tegen ${fixture.opponent}, moeilijkheid ${difficulty}`}>
-      {fixture.opponent} ({fixture.home ? "T" : "U"}) <small>{difficulty}</small>
+    <span className={`fdr fdr-${difficulty}`} title={label} aria-label={label} role="img">
+      <b>{fixture.opponent}</b><small aria-hidden="true">{fixture.home ? "T" : "U"}</small>
     </span>
+  );
+}
+
+/** All fixtures of one club in one gameweek: none (blank), one, or two stacked (double gameweek). */
+export function FixtureCell({ fixtures }: { fixtures: FplTeamFixture[] }) {
+  if (!fixtures.length) return <span className="fdr fdr-blank" title="Geen wedstrijd" aria-label="Geen wedstrijd" role="img">–</span>;
+  return (
+    <span className={`fdr-stack${fixtures.length > 1 ? " is-double" : ""}`}>
+      {fixtures.map((fixture, index) => <FixtureChip key={`${fixture.event}-${index}`} fixture={fixture} />)}
+    </span>
+  );
+}
+
+export function FdrLegend() {
+  return (
+    <div className="fdr-legend" aria-label="Legende moeilijkheid (FDR)">
+      <span>Makkelijk</span>
+      {[1, 2, 3, 4, 5].map((level) => <span key={level} className={`fdr-swatch fdr-${level}`} title={`FDR ${level}`}>{level}</span>)}
+      <span>Moeilijk</span>
+      <span className="fdr-legend-note">T = thuis · U = uit</span>
+    </div>
   );
 }
 

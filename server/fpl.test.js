@@ -8,8 +8,10 @@ import {
   fixtureFactor,
   fplConfigFromEnv,
   gameweeks,
+  outlookScore,
   playingChance,
   rankChange,
+  transferSuggestions,
 } from "./fpl.js";
 
 const fixture = (difficulty, home, opponent = "OPP") => ({ difficulty, home, opponent });
@@ -283,15 +285,19 @@ describe("createFplService", () => {
     ]);
   });
 
-  it("geeft kapiteinssuggesties, blessures, alle klassieke mini-leagues en het fixturerooster", async () => {
+  it("geeft kapiteinssuggesties, blessures, enkel de hoofd-mini-league, transfersuggesties en het fixturerooster", async () => {
     const { fetchJson } = fakeFetch(fplData());
     const details = await createFplService({ fetchJson, now: () => NOW }).details(config);
     expect(details.captainGameweek).toBe(14);
     expect(details.captains).toHaveLength(3);
     expect(details.captains.every((entry) => entry.chance >= 50 && entry.score > 0)).toBe(true);
     expect(details.injuries.map((entry) => entry.name)).toEqual(["Saka", "Bankzitter"]);
-    expect(details.leagues.map((league) => [league.name, league.isMain])).toEqual([["Werk", false], ["PL moatjes", true]]);
-    expect(details.leagues[1].standings.find((row) => row.isMe)).toMatchObject({ rank: 2, entryName: "Moatje FC" });
+    expect(details.league.name).toBe("PL moatjes");
+    expect(details.league.standings.find((row) => row.isMe)).toMatchObject({ rank: 2, entryName: "Moatje FC" });
+    expect(details.transfers.gameweek).toBe(14);
+    expect(details.transfers.gameweeks).toEqual([14, 15]);
+    expect(details.transfers.items.length).toBeLessThanOrEqual(10);
+    expect(details.lineup.players[0]).toMatchObject({ form: 3, gameweekPoints: 2 });
     expect(details.fixtures.gameweeks).toEqual([14, 15]);
     expect(details.fixtures.teams.find((team) => team.shortName === "ARS").cells).toEqual([
       [{ event: 14, kickoff: "2026-12-06T15:00:00Z", home: true, opponent: "CHE", difficulty: 4 }],
@@ -308,9 +314,64 @@ describe("createFplService", () => {
     expect(details.captains).toEqual([]);
   });
 
-  it("vraagt alleen vaste FPL-endpoints op", async () => {
+  it("vraagt alleen vaste FPL-endpoints op, en enkel het klassement van de hoofd-mini-league", async () => {
     const { fetchJson, calls } = fakeFetch(fplData());
     await createFplService({ fetchJson, now: () => NOW }).details(config);
+    expect(calls.some((url) => url.includes("/leagues-classic/900/"))).toBe(false);
     for (const url of calls) expect(url).toMatch(/^https:\/\/fantasy\.premierleague\.com\/api\/(bootstrap-static|fixtures|entry\/\d+(\/history|\/event\/\d+\/picks)?|event\/\d+\/live|leagues-classic\/\d+\/standings)\/$/);
+  });
+});
+
+describe("transfersuggesties", () => {
+  const away = [fixture(3, false), fixture(3, false), fixture(3, false)];
+  const el = (id, name, overrides = {}) => ({ id, web_name: name, team: 1, element_type: 3, form: "5.0", status: "a", chance_of_playing_next_round: null, now_cost: 60, transfers_in_event: 0, selected_by_percent: "1.0", ...overrides });
+  const teams = new Map([1, 2, 3, 4, 5].map((id) => [id, { id, short_name: `T${id}` }]));
+  const squad = [
+    el(1, "Keeper", { element_type: 1, team: 1, now_cost: 45 }),
+    el(2, "Verdediger", { element_type: 2, team: 1, now_cost: 50 }),
+    el(3, "Sterk", { team: 1, form: "8.0", now_cost: 80 }),
+    el(4, "Geblesseerd", { team: 2, form: "6.0", now_cost: 70, status: "i", chance_of_playing_next_round: 0 }),
+    el(5, "Zwak", { team: 3, form: "2.0", now_cost: 60 }),
+  ];
+  const pool = [
+    el(10, "Duur", { team: 4, form: "12.0", now_cost: 130 }),
+    el(11, "Topvorm", { team: 4, form: "9.0", now_cost: 75 }),
+    el(12, "Goedkoop", { team: 4, form: "7.0", now_cost: 60 }),
+    el(13, "Clubgenoot", { team: 1, form: "10.0", now_cost: 90 }),
+    el(14, "Ziek", { team: 5, form: "11.0", now_cost: 50, status: "i", chance_of_playing_next_round: 0 }),
+    el(15, "Spits", { team: 5, element_type: 4, form: "8.0", now_cost: 90, transfers_in_event: 50000, selected_by_percent: "30.1" }),
+  ];
+  const suggest = (overrides = {}) => transferSuggestions({ squad, elements: [...squad, ...pool], teams, fixturesFor: () => away, bank: 0.5, ...overrides });
+
+  it("vooruitzicht = vorm × gemiddelde fixturefactor over 3 speelrondes × speelkans", () => {
+    expect(outlookScore(el(1, "A", { form: "6.0" }), [fixture(2, true), fixture(5, false)])).toBe(4);
+    expect(outlookScore(el(1, "A", { form: "6.0", chance_of_playing_next_round: 50 }), away)).toBe(3);
+  });
+
+  it("vervangt eerst een onbeschikbare speler, daarna de grootste winst, binnen budget en maximaal 3 per club", () => {
+    const items = suggest();
+    const team = items.filter((item) => item.kind === "team");
+    expect(team.map((item) => [item.out.name, item.in.name])).toEqual([["Geblesseerd", "Topvorm"], ["Zwak", "Goedkoop"]]);
+    expect(team[0].reason).toContain("geblesseerd");
+    expect(team[0].reason).toContain("je houdt £0,0m over");
+    expect(team[1].reason).toContain("je houdt £0,5m over");
+    expect(items.some((item) => item.in.name === "Ziek")).toBe(false);
+    expect(team.some((item) => item.in.name === "Clubgenoot" || item.in.name === "Duur")).toBe(false);
+  });
+
+  it("vult aan met algemene suggesties die je nog niet hebt, sterkste vooruitzicht eerst, zonder een vierde speler van dezelfde club", () => {
+    const general = suggest().filter((item) => item.kind === "algemeen");
+    expect(general.map((item) => item.in.name)).toEqual(["Duur", "Spits"]);
+    expect(general[1].reason).toBe("Vooruitzicht 8,00 · 50.000× ingekocht deze speelronde · 30,1% van de managers");
+    expect(general.every((item) => item.out === null)).toBe(true);
+  });
+
+  it("geeft hoogstens 10 suggesties, waarvan hoogstens 6 voor je eigen team", () => {
+    const many = Array.from({ length: 30 }, (_, index) => el(100 + index, `P${index}`, { team: 2 + (index % 4), element_type: 1 + (index % 4), form: String(9 + index / 10), now_cost: 40 }));
+    const weak = Array.from({ length: 8 }, (_, index) => el(200 + index, `W${index}`, { team: 2 + (index % 4), element_type: 1 + (index % 4), form: "1.0", now_cost: 60 }));
+    const items = transferSuggestions({ squad: weak, elements: [...weak, ...many], teams, fixturesFor: () => away, bank: 0 });
+    expect(items).toHaveLength(10);
+    expect(items.filter((item) => item.kind === "team")).toHaveLength(6);
+    expect(new Set(items.map((item) => item.in.id)).size).toBe(10);
   });
 });
