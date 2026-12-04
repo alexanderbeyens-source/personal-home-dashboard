@@ -4,6 +4,7 @@ import { Icon } from "./components/Icon";
 import { AgendaPage } from "./pages/AgendaPage";
 import { BooksPage } from "./pages/BooksPage";
 import { BakingPage } from "./pages/BakingPage";
+import { FplPage } from "./pages/FplPage";
 import { BriefingPage } from "./pages/BriefingPage";
 import { HealthPage } from "./pages/HealthPage";
 import { TasksPage } from "./pages/TasksPage";
@@ -43,6 +44,7 @@ function Page(props: PageProps) {
   if (path === "/weer") return <WeatherPage {...props} />;
   if (path === "/boeken") return <BooksPage {...props} />;
   if (path === "/bakken") return <BakingPage {...props} />;
+  if (path === "/fpl") return <FplPage {...props} />;
   return <Dashboard {...props} />;
 }
 

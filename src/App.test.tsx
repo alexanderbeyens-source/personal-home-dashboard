@@ -789,3 +789,123 @@ describe("Bakken", () => {
     expect(await screen.findAllByRole("checkbox", { name: /afvinken/ })).toHaveLength(8);
   });
 });
+
+describe("FPL", () => {
+  const summary = {
+    team: { name: "Moatje FC", totalPoints: 812, overallRank: 120000, rankChange: "up" },
+    gameweek: {
+      current: { id: 13, name: "Gameweek 13", points: 64, live: false, finished: true },
+      next: { id: 14, name: "Gameweek 14", deadline: "2026-12-05T11:30:00Z" },
+    },
+    mainLeague: { id: 901, name: "PL moatjes", rank: 2, lastRank: 4, rankChange: "up" },
+    injuredStarters: [{ id: 3, name: "Saka", status: "d", statusLabel: "Twijfelachtig", chance: 75, news: null }],
+    warnings: [],
+    stale: false,
+    updatedAt: "2026-12-04T09:00:00.000Z",
+  };
+  const fixtureChe = { event: 14, kickoff: null, home: true, opponent: "CHE", difficulty: 4 };
+  const details = {
+    ...summary,
+    lineup: {
+      gameweek: 13,
+      label: "opstelling GW 13",
+      activeChip: null,
+      players: [
+        { id: 5, name: "Haaland", position: "FWD", team: "MCI", bench: false, isCaptain: true, isViceCaptain: false, status: "a", statusLabel: "Beschikbaar", chance: null, news: null, nextFixtures: [fixtureChe] },
+        { id: 3, name: "Saka", position: "MID", team: "ARS", bench: false, isCaptain: false, isViceCaptain: true, status: "d", statusLabel: "Twijfelachtig", chance: 75, news: "Knie", nextFixtures: [] },
+        { id: 9, name: "Bankzitter", position: "DEF", team: "BUR", bench: true, isCaptain: false, isViceCaptain: false, status: "a", statusLabel: "Beschikbaar", chance: null, news: null, nextFixtures: [] },
+      ],
+    },
+    captains: [{ id: 5, name: "Haaland", score: 9.1, form: 7, chance: 100, reason: "Goede vorm, thuis tegen zwakke tegenstander SHU" }],
+    captainGameweek: 14,
+    injuries: [{ id: 3, name: "Saka", team: "ARS", bench: false, status: "d", statusLabel: "Twijfelachtig", chance: 75, news: "Knie" }],
+    leagues: [
+      { id: 900, name: "Werk", isMain: false, rank: 5, available: true, standings: [] },
+      { id: 901, name: "PL moatjes", isMain: true, rank: 2, available: true, standings: [
+        { rank: 1, lastRank: 1, entryName: "Kopman", playerName: "Jan", total: 830, eventTotal: 50, isMe: false },
+        { rank: 2, lastRank: 4, entryName: "Moatje FC", playerName: "Alexander", total: 812, eventTotal: 64, isMe: true },
+      ] },
+    ],
+    fixtures: { gameweeks: [14], teams: [{ id: 1, name: "Arsenal", shortName: "ARS", cells: [[fixtureChe]] }] },
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-04T09:15:00Z")); // vrijdag 10:15 Belgische tijd
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const widget = async () => (await screen.findByRole("heading", { name: "FPL" })).closest("section") as HTMLElement;
+
+  it("toont op het dashboard de countdown, punten, rang, mini-league en blessures, en linkt naar de FPL-tab", async () => {
+    window.history.replaceState(null, "", "/");
+    mockApi({ "/api/fpl": () => jsonResponse(summary) });
+    render(<App />);
+    const panel = await widget();
+    expect(await within(panel).findByText("1 dag 2 u 15 min")).toBeTruthy();
+    expect(within(panel).getByText(/Deadline GW 14 · za 5 dec/)).toBeTruthy();
+    expect(within(panel).getByText("64 pt")).toBeTruthy();
+    expect(within(panel).getByText("812 pt")).toBeTruthy();
+    expect(within(panel).getByText("PL moatjes")).toBeTruthy();
+    expect(within(panel).getByText(/Saka \(twijfelachtig, 75%\)/)).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "FPL-tab openen" }).getAttribute("href")).toBe("/fpl");
+  });
+
+  it("toont 'Deadline voorbij' en 'Geen speelronde gepland'", async () => {
+    window.history.replaceState(null, "", "/");
+    vi.setSystemTime(new Date("2026-12-05T11:31:00Z"));
+    mockApi({ "/api/fpl": () => jsonResponse(summary) });
+    const { unmount } = render(<App />);
+    expect(await within(await widget()).findByText("Deadline voorbij")).toBeTruthy();
+    unmount();
+
+    mockApi({ "/api/fpl": () => jsonResponse({ ...summary, gameweek: { current: summary.gameweek.current, next: null } }) });
+    render(<App />);
+    expect(await within(await widget()).findByText("Geen speelronde gepland")).toBeTruthy();
+  });
+
+  it("Scenario: FPL-API niet bereikbaar — met cache 'bijgewerkt om', zonder cache een melding zonder de rest te blokkeren", async () => {
+    window.history.replaceState(null, "", "/");
+    mockApi({ "/api/fpl": () => jsonResponse({ ...summary, stale: true, updatedAt: "2026-12-04T08:05:00.000Z" }) });
+    const { unmount } = render(<App />);
+    expect(await within(await widget()).findByText("Verouderd · bijgewerkt om 09:05")).toBeTruthy();
+    unmount();
+
+    mockApi(); // /api/fpl antwoordt met 503
+    render(<App />);
+    expect(await within(await widget()).findByText("FPL tijdelijk niet beschikbaar.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Agenda" })).toBeTruthy();
+  });
+
+  it("toont de FPL-tab met opstelling, kapiteinssuggestie, blessures, mini-leagues en fixtures", async () => {
+    window.history.replaceState(null, "", "/fpl");
+    mockApi({ "/api/fpl/details": () => jsonResponse(details) });
+    render(<App />);
+    const team = (await screen.findByRole("heading", { name: "Mijn team" })).closest("section") as HTMLElement;
+    expect(within(team).getByText("opstelling GW 13")).toBeTruthy();
+    expect(within(team).getByTitle("Kapitein")).toBeTruthy();
+    expect(within(team).getByText("Bank")).toBeTruthy();
+    expect(within(team).getAllByTitle("Thuis tegen CHE, moeilijkheid 4")[0].className).toContain("fdr-4");
+
+    const captains = (await screen.findByRole("heading", { name: "Kapiteinsuggestie" })).closest("section") as HTMLElement;
+    expect(within(captains).getByText("Goede vorm, thuis tegen zwakke tegenstander SHU")).toBeTruthy();
+    expect(within(captains).getByText("GW 14")).toBeTruthy();
+
+    const injuries = (await screen.findByRole("heading", { name: "Blessures en twijfels" })).closest("section") as HTMLElement;
+    expect(within(injuries).getByText("Twijfelachtig · 75% kans om te spelen")).toBeTruthy();
+
+    const league = (await screen.findByRole("heading", { name: "PL moatjes" })).closest("section") as HTMLElement;
+    expect(within(league).getByText("Moatje FC").closest("tr")?.className).toBe("is-me");
+    expect(screen.getByRole("heading", { name: "Werk" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "FPL" }).getAttribute("aria-current")).toBe("page");
+
+    const grid = (await screen.findByRole("heading", { name: "Fixtures" })).closest("section") as HTMLElement;
+    expect(within(grid).getByRole("columnheader", { name: "GW 14" })).toBeTruthy();
+  });
+});

@@ -4,6 +4,7 @@ import { AgendaDays, groupAgenda } from "../components/agenda";
 import { CompactStory } from "../components/briefing";
 import { ImieCard, MetricCard, PolicyRateCard } from "../components/economy";
 import { DuolingoPanel } from "../components/DuolingoPanel";
+import { FplPanel } from "../components/FplPanel";
 import { ReadingNowPanel } from "../components/ReadingNowPanel";
 import { HealthPanel } from "../components/HealthPanel";
 import { Icon } from "../components/Icon";
@@ -304,6 +305,7 @@ export function Dashboard(props: PageProps) {
         </div>
         <div className="dash-column dash-side">
           <WeatherPanel />
+          <FplPanel />
           <AgendaPanel />
           <VehiclePanel />
           <TasksPanel csrfToken={props.csrfToken} />

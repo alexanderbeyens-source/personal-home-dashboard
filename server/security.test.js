@@ -84,6 +84,8 @@ describe("protected API routes", () => {
       "/api/vehicle",
       "/api/books",
       "/api/books/search?q=dune",
+      "/api/fpl",
+      "/api/fpl/details",
       "/api/smartcar/connect",
       "/api/smartcar/callback?state=x&user_id=y",
     ]) {
@@ -118,6 +120,7 @@ describe("protected API routes", () => {
       HOME_ASSISTANT_TOKEN: "",
       GITHUB_DATA_TOKEN: "",
       GITHUB_DATA_REPO: "",
+      FPL_TEAM_ID: "",
     });
     child = server.child;
     const sessionToken = await encode({
@@ -127,7 +130,7 @@ describe("protected API routes", () => {
     });
     const headers = { cookie: `${sessionCookieName}=${sessionToken}` };
 
-    for (const route of ["/api/calendar", "/api/home-assistant", "/api/tasks", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune"]) {
+    for (const route of ["/api/calendar", "/api/home-assistant", "/api/tasks", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
       const response = await fetch(`${server.baseUrl}${route}`, { headers });
       expect(response.status).toBe(503);
       const body = await response.json();
@@ -135,7 +138,7 @@ describe("protected API routes", () => {
         error: "Deze koppeling is niet geconfigureerd op de server.",
         code: "not_configured",
       });
-      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_TASKS|GITHUB_DATA|INTERVALS|DUOLINGO|SMARTCAR/);
+      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_TASKS|GITHUB_DATA|INTERVALS|DUOLINGO|SMARTCAR|FPL_/);
     }
 
     const unknown = await fetch(`${server.baseUrl}/api/unknown-route`, { headers });
