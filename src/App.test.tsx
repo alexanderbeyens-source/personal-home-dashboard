@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import type { Book } from "./types";
 
 const notConfigured = { error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" };
 
@@ -591,5 +592,147 @@ describe("Agenda configuration errors", () => {
     const panel = (await screen.findByRole("heading", { name: "Agenda" })).closest("section") as HTMLElement;
     expect((await within(panel).findAllByText(`Laden mislukt: ${message}`)).length).toBeGreaterThan(0);
     expect(within(panel).queryByText(/tijdelijk niet beschikbaar/)).toBeNull();
+  });
+});
+
+describe("Boeken", () => {
+  const today = "2026-12-04";
+  const readingBook: Book = {
+    id: "00000000-0000-4000-8000-000000000001", title: "Recursion", author: "Blake Crouch", status: "bezig", score: null,
+    startDate: "2026-11-20", endDate: null, tags: [], language: null, notes: null, recommendedBy: null, coverUrl: null, isbn: null, addedAt: null,
+  };
+  type Call = { path: string; method: string; body: Record<string, unknown> | null };
+
+  function stubBooks(handlers: Record<string, (body: Record<string, unknown>) => Response>, initial: Book[] = [readingBook]) {
+    const calls: Call[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
+      calls.push({ path: url.pathname, method: init?.method ?? "GET", body });
+      if (url.pathname === "/api/auth/session") return jsonResponse({ user: { id: "1" } });
+      if (url.pathname === "/api/auth/csrf") return jsonResponse({ csrfToken: "csrf" });
+      if (handlers[url.pathname]) return handlers[url.pathname](body ?? {});
+      if (url.pathname === "/api/books") return jsonResponse({ books: initial, today, stale: false, updatedAt: "2026-12-04T09:00:00.000Z" });
+      return jsonResponse({ error: "x" }, 503);
+    }));
+    return calls;
+  }
+
+  const section = async (name: string) => (await screen.findByRole("heading", { name: new RegExp(`^${name}`) })).closest("section") as HTMLElement;
+
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/boeken");
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("Scenario: Boek uitlezen — status gelezen, einddatum vandaag en score 8,5", async () => {
+    const calls = stubBooks({
+      "/api/books/finish": (body) => jsonResponse({ books: [{ ...readingBook, status: "gelezen", score: body.score, endDate: today }], today, stale: false, updatedAt: "" }),
+    });
+    render(<App />);
+    const reading = await section("Bezig");
+    expect(screen.getByRole("link", { name: "Boeken" }).getAttribute("aria-current")).toBe("page");
+    expect(within(reading).getByText("14 dagen bezig")).toBeTruthy();
+    fireEvent.click(within(reading).getByRole("button", { name: "Uitgelezen" }));
+
+    const score = within(reading).getByLabelText(/Score voor "Recursion"/);
+    fireEvent.change(score, { target: { value: "7,25" } });
+    fireEvent.click(within(reading).getByRole("button", { name: "Uitgelezen" }));
+    expect(within(reading).getByRole("alert").textContent).toBe("Score tussen 0 en 10, één decimaal");
+
+    fireEvent.change(score, { target: { value: "8,5" } });
+    fireEvent.click(within(reading).getByRole("button", { name: "Uitgelezen" }));
+    const read = await section("Gelezen");
+    await waitFor(() => expect(within(read).getByText("Recursion")).toBeTruthy());
+    expect(within(read).getByLabelText("Score 8,5")).toBeTruthy();
+    expect(within(read).getByText("4 dec 2026")).toBeTruthy();
+    expect(calls.find((call) => call.path === "/api/books/finish")?.body).toEqual({ id: readingBook.id, score: 8.5, csrfToken: "csrf" });
+    await waitFor(() => expect(within(read).queryByText("niet opgeslagen")).toBeNull());
+  });
+
+  it("BR-BOEK-06: een mislukte wijziging blijft zichtbaar als niet opgeslagen, ook na herladen, tot opnieuw proberen lukt", async () => {
+    let fail = true;
+    stubBooks({
+      "/api/books/start": () => (fail
+        ? jsonResponse({ error: "Live gegevens zijn tijdelijk niet beschikbaar." }, 502)
+        : jsonResponse({ books: [{ ...readingBook, status: "bezig" }], today, stale: false, updatedAt: "" })),
+    }, [{ ...readingBook, status: "wil-lezen", startDate: null }]);
+    const { unmount } = render(<App />);
+    const wanted = await section("Wil lezen");
+    fireEvent.click(within(wanted).getByRole("button", { name: "Begonnen" }));
+
+    const alert = (await screen.findByText(/Niet opgeslagen:/)).closest('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain("Begonnen: Recursion");
+    const reading = await section("Bezig");
+    expect(within(reading).getByText("Recursion")).toBeTruthy();
+    expect(within(reading).getByText("niet opgeslagen")).toBeTruthy();
+
+    unmount();
+    render(<App />);
+    expect(await screen.findByText(/Niet opgeslagen:/)).toBeTruthy();
+    expect(within(await section("Bezig")).getByText("niet opgeslagen")).toBeTruthy();
+
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Opnieuw proberen" }));
+    await waitFor(() => expect(screen.queryByText(/Niet opgeslagen:/)).toBeNull());
+    expect(within(await section("Bezig")).queryByText("niet opgeslagen")).toBeNull();
+    expect(window.localStorage.getItem("northstar.books-pending")).toBeNull();
+  });
+
+  it("BR-BOEK-07: verwijderen vraagt om bevestiging", async () => {
+    const calls = stubBooks({ "/api/books/delete": () => jsonResponse({ books: [], today, stale: false, updatedAt: "" }) });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<App />);
+    const reading = await section("Bezig");
+    fireEvent.click(within(reading).getByRole("button", { name: "Recursion bewerken" }));
+    fireEvent.click(within(reading).getByRole("button", { name: "Verwijderen" }));
+    expect(confirm).toHaveBeenCalledWith('"Recursion" verwijderen uit je leeslijst?');
+    expect(calls.some((call) => call.path === "/api/books/delete")).toBe(false);
+    fireEvent.click(within(reading).getByRole("button", { name: "Verwijderen" }));
+    await waitFor(() => expect(calls.some((call) => call.path === "/api/books/delete")).toBe(true));
+    await waitFor(() => expect(screen.queryByText("Recursion")).toBeNull());
+  });
+
+  it("Scenario: Boek toevoegen via zoeken — komt in Wil lezen met titel, auteur en cover", async () => {
+    const result = { title: "Project Hail Mary", author: "Andy Weir", year: 2021, isbn: "9780593135204", coverUrl: "https://covers.openlibrary.org/b/id/10380640-M.jpg" };
+    const calls = stubBooks({
+      "/api/books/search": () => jsonResponse({ results: [result] }),
+      "/api/books/add": (body) => jsonResponse({ books: [readingBook, { ...readingBook, ...(body.book as object), startDate: null, addedAt: today }], today, stale: false, updatedAt: "" }),
+    });
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Zoeken op titel of auteur"), { target: { value: "Project Hail Mary" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zoeken" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Project Hail Mary toevoegen" }));
+
+    const wanted = await section("Wil lezen");
+    await waitFor(() => expect(within(wanted).getByText("Project Hail Mary")).toBeTruthy());
+    expect(within(wanted).getByText("Andy Weir")).toBeTruthy();
+    expect(wanted.querySelector("img")?.getAttribute("src")).toBe(result.coverUrl);
+    const add = calls.find((call) => call.path === "/api/books/add");
+    expect(add?.body).toMatchObject({ book: { title: "Project Hail Mary", author: "Andy Weir", coverUrl: result.coverUrl, isbn: result.isbn, status: "wil-lezen" }, confirmDuplicate: false });
+    expect(String((add?.body?.book as { id: string }).id)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(calls.find((call) => call.path === "/api/books/search")).toBeTruthy();
+  });
+
+  it("toont de widget Nu aan het lezen op de startpagina en verbergt ze zonder koppeling", async () => {
+    window.history.replaceState(null, "", "/");
+    stubBooks({});
+    const { unmount } = render(<App />);
+    const widget = (await screen.findByRole("heading", { name: "Nu aan het lezen" })).closest("section") as HTMLElement;
+    expect(await within(widget).findByText("Recursion")).toBeTruthy();
+    expect(within(widget).getByText("Al 14 dagen bezig")).toBeTruthy();
+    expect(within(widget).getByRole("link", { name: /Leeslijst/ }).getAttribute("href")).toBe("/boeken");
+    unmount();
+
+    stubBooks({ "/api/books": () => jsonResponse(notConfigured, 503) });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Agenda" });
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Nu aan het lezen" })).toBeNull());
   });
 });
