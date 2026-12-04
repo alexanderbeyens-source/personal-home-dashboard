@@ -21,6 +21,7 @@ const NAV_ITEMS = [
   { href: "/economie", label: "Economie" },
   { href: "/weer", label: "Weer" },
   { href: "/boeken", label: "Boeken" },
+  { href: "/bakken", label: "Bakken" },
 ] as const;
 
 export function currentPath() {

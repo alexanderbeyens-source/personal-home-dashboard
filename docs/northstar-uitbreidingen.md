@@ -258,14 +258,14 @@ Volgorde van eenvoudig naar complex. Elke stap is een eigen branch en PR.
 
 **Voorbereiding**
 
-- [x] Dit document staat als `docs/specs/northstar-uitbreidingen.md` in de repo.
+- [x] Dit document staat als `docs/northstar-uitbreidingen.md` in de repo.
 - [x] FPL-team-ID (6913295) en hoofd-mini-league (PL moatjes) zijn bekend.
 - [ ] Voor de leeslijst: private repo `northstar-data`, een fine-grained token met alleen "Contents: read and write" op die repo, en dat token op Render als `GITHUB_DATA_TOKEN`.
 
 **Prompt 1: bakplanner**
 
 ```
-Lees docs/specs/northstar-uitbreidingen.md, hoofdstuk 3 (Bakplanner).
+Lees docs/northstar-uitbreidingen.md, hoofdstuk 3 (Bakplanner).
 Maak een branch feature/bakplanner. Werk eerst in plan mode: geef me een plan
 met de bestanden die je aanmaakt of wijzigt en hoe je de business rules
 BR-BAK-01 t/m 07 test. Wacht op mijn akkoord.
@@ -277,7 +277,7 @@ Open een PR met een korte uitleg in het Nederlands.
 **Prompt 2: FPL**
 
 ```
-Lees hoofdstuk 2 (FPL-widget) van docs/specs/northstar-uitbreidingen.md.
+Lees hoofdstuk 2 (FPL-widget) van docs/northstar-uitbreidingen.md.
 Branch feature/fpl. Plan mode eerst.
 Bouw een proxy in de Node-backend onder /api/fpl met in-memory caching volgens
 BR-FPL-05. Lees FPL_TEAM_ID (6913295) en FPL_MAIN_LEAGUE_NAME ("PL moatjes") uit
@@ -289,7 +289,7 @@ Voeg de nieuwe env vars toe aan .env.example. Open een PR.
 **Prompt 3: leeslijst**
 
 ```
-Lees hoofdstuk 4 (Leeslijst) van docs/specs/northstar-uitbreidingen.md.
+Lees hoofdstuk 4 (Leeslijst) van docs/northstar-uitbreidingen.md.
 Branch feature/leeslijst. Plan mode eerst.
 Bouw in de backend een module die books.json leest en schrijft in de private repo
 northstar-data via de GitHub Contents API met GITHUB_DATA_TOKEN, met
