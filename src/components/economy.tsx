@@ -81,7 +81,7 @@ export function ImieCard({ data, large = false }: { data: EconomicData | null; l
     <article className={`imie-card${large ? " is-large" : ""}`}>
       <header className="imie-head">
         <div>
-          <p className="kicker">Wereldwijde aandelen</p>
+          {!large && <p className="kicker">Wereldwijde aandelen</p>}
           <h3>IMIE <span className="imie-name">SPDR MSCI ACWI IMI</span></h3>
         </div>
         <StaleTag stale={quote?.stale ?? close?.stale} observationStale={quote?.observationStale ?? close?.observationStale} />

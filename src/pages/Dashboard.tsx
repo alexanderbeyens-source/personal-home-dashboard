@@ -307,24 +307,25 @@ export function Dashboard(props: PageProps) {
   }, [now]);
   return (
     <AppShell {...props} title={`${greeting}.`} intro={<p>{date} · {formatTime(now)}</p>}>
-      {/* Two independent columns, so a tall side column never leaves a gap next to the
-          newsletter. Below 1000px both collapse into one column ordered by importance. */}
+      {/* Two independent columns: reading material on the left, today's glanceable items on
+          the right. Below 1000px both collapse into one column ordered by what you check first
+          (see .dashboard-columns in styles.css). */}
       <div className="dashboard-columns">
         <div className="dash-column dash-main">
           <NewsletterSummary />
           <SportWidget />
           <EconomySummary />
+          <HealthPanel />
           <OptionalPanels />
         </div>
         <div className="dash-column dash-side">
           <WeatherPanel />
-          <FplPanel />
           <AgendaPanel />
-          <VehiclePanel />
           <TasksPanel csrfToken={props.csrfToken} />
+          <FplPanel />
           <ReadingNowPanel />
-          <HealthPanel />
           <DuolingoPanel />
+          <VehiclePanel />
         </div>
       </div>
     </AppShell>

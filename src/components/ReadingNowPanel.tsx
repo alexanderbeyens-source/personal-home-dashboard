@@ -13,7 +13,7 @@ export function ReadingNowPanel() {
   const reading = data ? data.books.filter((book) => book.status === "bezig").sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? "")) : [];
 
   return (
-    <Panel title="Nu aan het lezen" icon="news" resource={resource} stale={data?.stale} moreHref="/boeken" moreLabel="Leeslijst">
+    <Panel title="Nu aan het lezen" icon="book" className="reading-panel" resource={resource} stale={data?.stale} moreHref="/boeken" moreLabel="Leeslijst">
       {data ? (
         reading.length ? (
           <ul className="reading-now">

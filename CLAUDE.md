@@ -59,10 +59,11 @@ Outbound fetches go through `fetchJson`/`fetchText`/`readLimitedBody` in `index.
 `server/security.test.js` spawns the real server on a random port with dummy auth env and asserts API routes are protected; keep it passing when touching request handling.
 
 ### Frontend (`src/`)
-- No router library: `App.tsx` checks `/api/auth/session`, shows the GitHub sign-in screen if unauthenticated, then picks a page from `src/pages/` by `window.location.pathname` (`/nieuwsbrief` (alias `/briefing`), `/news`, `/sport/<league>`, `/economie`, else `Dashboard`). Every page renders inside `AppShell` (header + nav); shared widgets live in `src/components/` (`newsletter`, `sports`, `economy`), and nl-BE date/number formatting in `src/format.ts`.
+- No router library: `App.tsx` checks `/api/auth/session`, shows the GitHub sign-in screen if unauthenticated, then picks a page from `src/pages/` by `window.location.pathname` (`/nieuwsbrief` (alias `/briefing`), `/news`, `/sport/<league>`, `/economie`, else `Dashboard`). Every page renders inside `AppShell` (sidebar/drawer nav + page heading); shared widgets live in `src/components/` (`newsletter`, `sports`, `economy`), and nl-BE date/number formatting in `src/format.ts`.
 - Data fetching uses `useLiveResource<T>(url, refreshInterval, refreshUrl)` (`src/hooks/`), which handles polling, abort, in-flight dedup, and `loading`/`refreshing`/`error`/`updatedAt` state; render it via `Panel`/`ResourceState` (`src/components/Panel.tsx`).
 - API response shapes are in `src/types.ts` and must match what `server/` returns.
-- Styling is one token-based `src/styles.css` (orange accent `--accent`, no green/yellow for status; text colours ≥ 4.5:1 on panels; metadata ≥ 13 px).
+- Styling is one token-based `src/styles.css` with six palettes selected by `data-theme` on `<html>`: dark `gloed` (default, orange), `gletsjer`, `orchidee`; light `zand`, `porselein`, `bloesem`. Use the tokens (`--accent`, `--warning-soft`, `--chart-secondary`, …), never hard-coded colours, and keep every palette's text ≥ 4.5:1 on `--panel` and `--raised`; no green/yellow for status; metadata ≥ 13 px. The choice is stored in localStorage (`src/theme.ts`, picker in the sidebar) and applied before first paint by `public/theme-init.js` (a same-origin file because the CSP forbids inline scripts; keep it in sync with `theme.ts`).
+- `AppShell` renders a grouped sidebar (≥ 1024 px), a drawer behind a top-bar menu button below that, and a bottom tab bar on phones (< 760 px). Add new pages to `NAV_GROUPS` there.
 - Mercedes / Dreame integrations were evaluated and deliberately **not** implemented — don't add device adapters or credentials without the user's decision.
 
 ## Product rules (from README/spec)

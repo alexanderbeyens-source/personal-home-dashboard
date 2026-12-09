@@ -1027,3 +1027,44 @@ describe("FPL", () => {
     expect(within(grid).getByRole("columnheader", { name: "GW 14" })).toBeTruthy();
   });
 });
+
+describe("Appearance", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+    window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("switches between light and dark palettes and remembers the choice", async () => {
+    mockApi();
+    render(<App />);
+
+    const light = await screen.findByRole("radio", { name: /Licht/ });
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("gloed"));
+    fireEvent.click(light);
+    expect(document.documentElement.dataset.theme).toBe("zand");
+    expect(document.documentElement.dataset.mode).toBe("light");
+    fireEvent.click(screen.getByRole("radio", { name: /Porselein/ }));
+    expect(document.documentElement.dataset.theme).toBe("porselein");
+    fireEvent.click(screen.getByRole("radio", { name: /Donker/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Orchidee/ }));
+    expect(document.documentElement.dataset.theme).toBe("orchidee");
+    expect(JSON.parse(window.localStorage.getItem("northstar.theme") ?? "{}")).toEqual({ mode: "dark", dark: "orchidee", light: "porselein" });
+  });
+
+  it("lists every section in the navigation, grouped", async () => {
+    mockApi();
+    render(<App />);
+
+    const nav = await screen.findByRole("navigation", { name: "Hoofdnavigatie" });
+    for (const label of ["Overzicht", "Nieuwsbrief", "Agenda", "Taken", "Nieuws", "Sport", "FPL", "Economie", "Weer", "Gezondheid", "Boeken", "Bakken"]) {
+      expect(within(nav).getByRole("link", { name: label })).toBeTruthy();
+    }
+    expect(within(nav).getByRole("link", { name: "Overzicht" }).getAttribute("aria-current")).toBe("page");
+  });
+});
