@@ -66,15 +66,19 @@ export function Panel({
           </div>
         </div>
         <div className="panel-actions">
-          <span className={`status-chip tone-${status.tone}`} title={status.detail}>
-            {status.tone === "busy" ? <span className="loader" aria-hidden="true" /> : <span className="status-dot" aria-hidden="true" />}
-            {status.chip}
-          </span>
+          {/* Fresh data needs no badge: the time sits in the refresh button's tooltip. Only
+              loading, stale, failing or unconfigured states get a visible chip. */}
+          {status.tone !== "neutral" && (
+            <span className={`status-chip tone-${status.tone}`} title={status.detail}>
+              {status.tone === "busy" ? <span className="loader" aria-hidden="true" /> : <span className="status-dot" aria-hidden="true" />}
+              {status.chip}
+            </span>
+          )}
           <button
-            className="icon-button"
+            className="icon-button panel-refresh"
             type="button"
             aria-label={`${title} vernieuwen`}
-            title={`${title} vernieuwen`}
+            title={status.tone === "neutral" ? `Bijgewerkt ${status.chip} · klik om te vernieuwen` : `${title} vernieuwen`}
             disabled={resource.loading || resource.refreshing}
             onClick={() => void resource.refresh()}
           >

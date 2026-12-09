@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon, type IconName } from "./Icon";
 import { SnuggleSquad } from "./SnuggleSquad";
+import { ThemePicker } from "./ThemePicker";
 
 export interface AuthUser {
   id: string;
@@ -13,24 +15,55 @@ export interface PageProps {
   onSignOut: (csrfToken: string) => void;
 }
 
-const NAV_ITEMS = [
-  { href: "/", label: "Overzicht" },
-  { href: "/nieuwsbrief", label: "Nieuwsbrief" },
-  { href: "/news", label: "Nieuws" },
-  { href: "/sport", label: "Sport" },
-  { href: "/fpl", label: "FPL" },
-  { href: "/economie", label: "Economie" },
-  { href: "/weer", label: "Weer" },
-  { href: "/boeken", label: "Boeken" },
-  { href: "/bakken", label: "Bakken" },
-] as const;
+interface NavItem {
+  href: string;
+  label: string;
+  icon: IconName;
+}
+
+// Grouped by how the dashboard is used: what matters today, what you follow, personal logs.
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Vandaag",
+    items: [
+      { href: "/", label: "Overzicht", icon: "grid" },
+      { href: "/nieuwsbrief", label: "Nieuwsbrief", icon: "news" },
+      { href: "/agenda", label: "Agenda", icon: "calendar" },
+      { href: "/taken", label: "Taken", icon: "check" },
+    ],
+  },
+  {
+    title: "Volgen",
+    items: [
+      { href: "/news", label: "Nieuws", icon: "globe" },
+      { href: "/sport", label: "Sport", icon: "ball" },
+      { href: "/fpl", label: "FPL", icon: "trophy" },
+      { href: "/economie", label: "Economie", icon: "chart" },
+      { href: "/weer", label: "Weer", icon: "partly" },
+    ],
+  },
+  {
+    title: "Persoonlijk",
+    items: [
+      { href: "/gezondheid", label: "Gezondheid", icon: "heart" },
+      { href: "/boeken", label: "Boeken", icon: "book" },
+      { href: "/bakken", label: "Bakken", icon: "bread" },
+    ],
+  },
+];
+
+// Thumb-reach shortcuts on phones; everything else sits behind "Menu".
+const TAB_ITEMS: NavItem[] = NAV_GROUPS[0].items;
+
+const NAV_ALIASES: Record<string, string> = { "/briefing": "/nieuwsbrief", "/nieuws": "/news" };
 
 export function currentPath() {
   return window.location.pathname.replace(/\/+$/, "") || "/";
 }
 
 function isActive(href: string, path: string) {
-  return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
+  const normalized = NAV_ALIASES[path] ?? path;
+  return href === "/" ? normalized === "/" : normalized === href || normalized.startsWith(`${href}/`);
 }
 
 export function Brand() {
@@ -42,48 +75,135 @@ export function Brand() {
   );
 }
 
+function useDrawer() {
+  const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    drawerRef.current?.querySelector<HTMLElement>(".sidebar-close")?.focus();
+    document.body.classList.add("has-drawer");
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onResize = () => {
+      if (window.innerWidth >= 1024) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.body.classList.remove("has-drawer");
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+      (previous ?? toggleRef.current)?.focus();
+    };
+  }, [open]);
+
+  return { open, setOpen, toggleRef, drawerRef };
+}
+
 export function AppShell({
-  user,
   csrfToken,
   signOutError,
   onSignOut,
   title,
   intro,
+  actions,
   children,
-}: PageProps & { title: string; intro?: ReactNode; children: ReactNode }) {
+}: PageProps & { title: string; intro?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const path = currentPath();
+  const { open, setOpen, toggleRef, drawerRef } = useDrawer();
+
   return (
-    <div className="app">
-      <header className="app-header">
-        <div className="app-header-inner">
+    <div className={`app${open ? " is-drawer-open" : ""}`}>
+      <a className="skip-link" href="#inhoud">Naar inhoud</a>
+
+      <header className="topbar">
+        <button
+          ref={toggleRef}
+          type="button"
+          className="icon-button topbar-menu"
+          aria-label="Menu openen"
+          aria-expanded={open}
+          aria-controls="app-sidebar"
+          onClick={() => setOpen(true)}
+        >
+          <Icon name="menu" size={20} />
+        </button>
+        <Brand />
+        <div className="topbar-end"><SnuggleSquad /></div>
+      </header>
+
+      <aside id="app-sidebar" ref={drawerRef} className="sidebar" aria-label="Navigatie en instellingen">
+        <div className="sidebar-head">
           <Brand />
-          <nav className="main-nav" aria-label="Hoofdnavigatie">
-            {NAV_ITEMS.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className={`nav-link${isActive(item.href, path) ? " is-active" : ""}`}
-                aria-current={isActive(item.href, path) ? "page" : undefined}
-              >
-                {item.label}
-              </a>
-            ))}
-          </nav>
-          <div className="account">
-            <SnuggleSquad />
-            <span className="account-name">{user.name || "Aangemeld"}</span>
-            <button className="button-ghost" type="button" onClick={() => onSignOut(csrfToken)}>Afmelden</button>
+          <button type="button" className="icon-button sidebar-close" aria-label="Menu sluiten" onClick={() => setOpen(false)}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+        <nav className="main-nav" aria-label="Hoofdnavigatie">
+          {NAV_GROUPS.map((group) => (
+            <div className="nav-group" key={group.title}>
+              <p className="nav-group-title">{group.title}</p>
+              <ul>
+                {group.items.map((item) => {
+                  const active = isActive(item.href, path);
+                  return (
+                    <li key={item.href}>
+                      <a className={`nav-link${active ? " is-active" : ""}`} href={item.href} aria-current={active ? "page" : undefined}>
+                        <Icon name={item.icon} size={18} />
+                        <span>{item.label}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <ThemePicker />
+          <div className="sidebar-account">
+            <div className="sidebar-squad"><SnuggleSquad /></div>
+            <button className="button-ghost sidebar-signout" type="button" onClick={() => onSignOut(csrfToken)}>
+              <Icon name="logout" size={16} /> Afmelden
+            </button>
           </div>
         </div>
-      </header>
-      {signOutError && <p className="page-alert" role="alert">{signOutError}</p>}
-      <main className="page">
-        <div className="page-heading">
-          <h1>{title}</h1>
-          {intro && <div className="page-intro">{intro}</div>}
-        </div>
-        {children}
-      </main>
+      </aside>
+      <button type="button" className="drawer-backdrop" aria-hidden="true" tabIndex={-1} onClick={() => setOpen(false)} />
+
+      <div className="app-main">
+        {signOutError && <p className="page-alert" role="alert">{signOutError}</p>}
+        <main className="page" id="inhoud">
+          <div className="page-heading">
+            <div className="page-heading-text">
+              <h1>{title}</h1>
+              {intro && <div className="page-intro">{intro}</div>}
+            </div>
+            {actions && <div className="page-actions">{actions}</div>}
+          </div>
+          {children}
+        </main>
+      </div>
+
+      <nav className="tabbar" aria-label="Snelkoppelingen">
+        {TAB_ITEMS.map((item) => {
+          const active = isActive(item.href, path);
+          return (
+            <a key={item.href} href={item.href} className={`tabbar-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
+              <Icon name={item.icon} size={20} />
+              <span>{item.label}</span>
+            </a>
+          );
+        })}
+        <button type="button" className="tabbar-link" aria-expanded={open} aria-controls="app-sidebar" onClick={() => setOpen(true)}>
+          <Icon name="menu" size={20} />
+          <span>Meer</span>
+        </button>
+      </nav>
     </div>
   );
 }

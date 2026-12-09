@@ -23,7 +23,15 @@ export type IconName =
   | "check"
   | "heart"
   | "flame"
-  | "car";
+  | "car"
+  | "book"
+  | "bread"
+  | "globe"
+  | "menu"
+  | "close"
+  | "logout"
+  | "monitor"
+  | "plus";
 
 const paths: Record<IconName, React.ReactNode> = {
   sun: (
@@ -40,6 +48,14 @@ const paths: Record<IconName, React.ReactNode> = {
   heart: <path d="M12 20s-7.5-4.6-9.2-9.4C1.6 7.2 3.8 4 7.2 4c2 0 3.5 1.1 4.8 2.8C13.3 5.1 14.8 4 16.8 4c3.4 0 5.6 3.2 4.4 6.6C19.5 15.4 12 20 12 20Z" />,
   flame: <path d="M12 21c-3.9 0-7-2.8-7-6.6 0-2.9 1.8-5 3.4-6.9.3 1.6 1.2 2.8 2.4 3.4C10.6 7.5 12 4.6 14.5 3c-.3 2.6.9 4.4 2.3 6.1 1.3 1.6 2.2 3.2 2.2 5.3C19 18.2 15.9 21 12 21Z" />,
   car: <><path d="M5 16.5h14M3.5 16.5V12l2.2-5a2 2 0 0 1 1.8-1.2h9a2 2 0 0 1 1.8 1.2l2.2 5v4.5a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1V16h-10v.5a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1ZM3.5 12h17" /><path d="M7.5 14h.01M16.5 14h.01" /></>,
+  book: <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Zm0 15A2.5 2.5 0 0 0 6.5 23H20v-5M8 7h8" />,
+  bread: <path d="M5 11.5C3.3 10.8 2.5 9.6 2.5 8.2 2.5 5.6 6.8 4 12 4s9.5 1.6 9.5 4.2c0 1.4-.8 2.6-2.5 3.3V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7.5ZM9 9l1.5 2M13 8.5l1.5 2" />,
+  globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z" /></>,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  logout: <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10" />,
+  monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5Zm3 7.5 3 3 5-6" />,
   home: <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" />,
   grid: <><rect x="3" y="3" width="8" height="8" rx="2" /><rect x="13" y="3" width="8" height="5" rx="2" /><rect x="13" y="10" width="8" height="11" rx="2" /><rect x="3" y="13" width="8" height="8" rx="2" /></>,

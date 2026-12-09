@@ -1,5 +1,6 @@
 import { useLiveResource } from "../hooks/useLiveResource";
 import type { TasksData } from "../types";
+import { Icon } from "./Icon";
 import { Panel, ResourceState } from "./Panel";
 import { TaskAddForm, TaskGroup, dashboardOnceItems, useTaskToggle } from "./tasks";
 
@@ -36,7 +37,12 @@ export function TasksPanel({ csrfToken }: { csrfToken: string }) {
       ) : (
         <ResourceState loading={resource.loading} empty="Het takenbestand bevat nog geen taken." />
       )}
-      {data && <TaskAddForm csrfToken={csrfToken} onAdded={replace} compact />}
+      {data && (
+        <details className="task-add-toggle">
+          <summary><Icon name="plus" size={16} /> Taak toevoegen</summary>
+          <TaskAddForm csrfToken={csrfToken} onAdded={replace} compact />
+        </details>
+      )}
     </Panel>
   );
 }
