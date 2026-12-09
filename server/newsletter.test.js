@@ -97,6 +97,14 @@ describe("validateNewsletter", () => {
     expect(result.sections[0].table).toEqual({ columns: ["Speler", "PTS"], rows: [["Camara", "18"], ["Mitchell", ""]] });
   });
 
+  it("keeps a table inside an item", () => {
+    const result = validateNewsletter(edition({
+      sections: [{ title: "Premier League", items: [{ title: "Speeldag 14", table: { columns: ["Wedstrijd", "Uitslag"], rows: [["Tottenham – Arsenal", "1-1"]] } }] }],
+    }));
+    expect(result.sections[0].items[0].table).toEqual({ columns: ["Wedstrijd", "Uitslag"], rows: [["Tottenham – Arsenal", "1-1"]] });
+    expect(validateNewsletter(edition({ sections: [{ title: "T", items: [{ title: "Kop" }] }] })).sections[0].items[0].table).toBeNull();
+  });
+
   it("only accepts https URLs without credentials", () => {
     expect(safeUrl("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
     expect(safeUrl("https://user:pw@example.com")).toBeNull();

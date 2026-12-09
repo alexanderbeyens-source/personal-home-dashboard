@@ -41,6 +41,7 @@ Frontend: paneel "Dagelijkse nieuwsbrief" op het overzicht (de drie punten uit "
           "body": "Lopende tekst. Een lege regel (\n\n) start een nieuwe alinea.",
           "bullets": ["Optionele opsomming"],
           "why": "Waarom dit belangrijk is.",
+          "table": { "columns": ["Wedstrijd", "Uitslag"], "rows": [["Tottenham – Arsenal", "1-1"]] },
           "sources": [{ "name": "VRT NWS", "url": "https://www.vrt.be/…" }]
         }
       ],
@@ -60,6 +61,7 @@ Regels:
 
 - Verplicht: `version` (= 1), `date` (JJJJ-MM-DD, Belgische datum van de editie), `title` en minstens `summary` of één rubriek met inhoud. Al de rest is optioneel.
 - `edition` is `weekdag`, `maandag`, `vrijdag`, `weekend` of `update`; andere waarden worden genegeerd.
+- Een item kan een eigen `table` hebben (bv. uitslagen); de tabel staat onder de tekst van het item.
 - Een rubriek heeft minstens een van `paragraphs`, `items`, `table` of `bullets`; lege rubrieken worden weggelaten.
 - Links (`url`, `docUrl`) moeten `https://` zijn; andere links en bronnen zonder link worden weggelaten. Elke bron die de nieuwsbrief linkt, is echt geopend (masterprompt).
 - Opmaak: alleen `**vet**`. Er wordt nooit HTML weergegeven.

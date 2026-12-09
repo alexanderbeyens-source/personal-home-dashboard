@@ -64,6 +64,7 @@ export function NewsletterItemCard({ item }: { item: NewsletterItem }) {
       <h3>{item.title}</h3>
       {item.verification && <p className="newsletter-verification">{item.verification}</p>}
       {item.body && item.body.split(/\n{2,}/).map((paragraph, index) => <p key={index} className="newsletter-body"><RichText text={paragraph} /></p>)}
+      {item.table && <Table table={item.table} title={null} />}
       <Bullets bullets={item.bullets} />
       {item.why && <p className="newsletter-why"><strong>Waarom belangrijk:</strong> <RichText text={item.why} /></p>}
       <SourceLinks sources={item.sources} />

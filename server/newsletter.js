@@ -121,6 +121,7 @@ function item(value) {
     body: text(value.body, 3000),
     bullets: texts(value.bullets, 600, LIMITS.bullets),
     why: text(value.why, 1200),
+    table: table(value.table),
     sources: sources(value.sources),
   };
 }

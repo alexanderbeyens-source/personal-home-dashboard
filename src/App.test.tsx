@@ -72,7 +72,7 @@ function newsletterResponse(overrides: { isToday?: boolean; date?: string } = {}
         {
           title: "België en Vlaanderen",
           paragraphs: [],
-          items: [{ title: "Kop 1", verification: "Bevestigd", body: "Tekst", bullets: [], why: "Daarom", sources: [{ name: "Bron", url: "https://example.com/1" }] }],
+          items: [{ title: "Kop 1", verification: "Bevestigd", body: "Tekst", bullets: [], why: "Daarom", table: null, sources: [{ name: "Bron", url: "https://example.com/1" }] }],
           table: null,
           tableTitle: null,
           bullets: [],

@@ -254,6 +254,7 @@ export interface NewsletterItem {
   body: string | null;
   bullets: string[];
   why: string | null;
+  table: { columns: string[]; rows: string[][] } | null;
   sources: NewsletterSource[];
 }
 
