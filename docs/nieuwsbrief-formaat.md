@@ -1,6 +1,6 @@
 # Dagelijkse nieuwsbrief in Northstar
 
-De dagelijkse nieuwsbrief vervangt de vroegere automatische "Dagelijkse briefing". Een geplande Claude-taak ("Dagelijkse nieuwsbrief", elke dag om 09.08 Belgische tijd) stelt de nieuwsbrief samen. Die taak publiceert een Docs-artefact en archiveert de editie in het claude.ai-project "Nieuwsbrief". **Daarnaast** schrijft ze de editie als JSON naar de private data-repository `northstar-data`:
+De dagelijkse nieuwsbrief vervangt de vroegere automatische "Dagelijkse briefing". Een geplande Claude Code-taak stelt ze elke ochtend samen in de private data-repository `northstar-data`. De redactionele instructies, voorkeuren, lopende dossiers en het archief (markdown) staan daar in `redactie/` (zie `redactie/TAAK.md` en `redactie/masterprompt.md`). De taak schrijft de editie als markdown, zet ze met `redactie/md_naar_json.py` om naar het JSON-formaat hieronder, controleert ze met `validateNewsletter` uit `server/newsletter.js` en pusht naar `main`:
 
 ```
 nieuwsbrief/latest.json        de nieuwste editie (wordt elke dag overschreven)
