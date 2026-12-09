@@ -80,7 +80,7 @@ function Table({ table, title }: { table: NonNullable<NewsletterSection["table"]
         <thead><tr>{table.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
         <tbody>
           {table.rows.map((row, rowIndex) => (
-            <tr key={rowIndex}>{row.map((cell, cellIndex) => (cellIndex === 0 ? <th key={cellIndex} scope="row">{cell}</th> : <td key={cellIndex}>{cell}</td>))}</tr>
+            <tr key={rowIndex}>{row.map((cell, cellIndex) => (cellIndex === 0 ? <th key={cellIndex} scope="row"><RichText text={cell} /></th> : <td key={cellIndex}><RichText text={cell} /></td>))}</tr>
           ))}
         </tbody>
       </table>

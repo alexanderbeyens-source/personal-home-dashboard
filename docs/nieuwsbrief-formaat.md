@@ -64,6 +64,6 @@ Regels:
 - Een item kan een eigen `table` hebben (bv. uitslagen); de tabel staat onder de tekst van het item.
 - Een rubriek heeft minstens een van `paragraphs`, `items`, `table` of `bullets`; lege rubrieken worden weggelaten.
 - Links (`url`, `docUrl`) moeten `https://` zijn; andere links en bronnen zonder link worden weggelaten. Elke bron die de nieuwsbrief linkt, is echt geopend (masterprompt).
-- Opmaak: alleen `**vet**`. Er wordt nooit HTML weergegeven.
+- Opmaak: alleen `**vet**` (ook in tabelcellen). Er wordt nooit HTML weergegeven.
 - Teksten worden ingekort tot redelijke lengtes (titel 200, tekst van een item 3000 tekens) en lijsten tot redelijke aantallen.
 - `latest.json` en het archiefbestand van dezelfde dag hebben dezelfde inhoud. Bij een update op dezelfde dag worden beide overschreven.
