@@ -1,6 +1,6 @@
 # Dagelijkse nieuwsbrief in Northstar
 
-De dagelijkse nieuwsbrief vervangt de vroegere automatische "Dagelijkse briefing". Een geplande Claude-taak ("Dagelijkse nieuwsbrief", elke dag om 09.08 Belgische tijd) stelt de nieuwsbrief samen. Die taak publiceert een Docs-artefact en archiveert de editie in het claude.ai-project "Nieuwsbrief". **Daarnaast** schrijft ze de editie als JSON naar de private data-repository `northstar-data`:
+De dagelijkse nieuwsbrief vervangt de vroegere automatische "Dagelijkse briefing". Een geplande Claude Code-taak stelt ze elke ochtend samen in de private data-repository `northstar-data`. De redactionele instructies, voorkeuren, lopende dossiers en het archief (markdown) staan daar in `redactie/` (zie `redactie/TAAK.md` en `redactie/masterprompt.md`). De taak schrijft de editie als markdown, zet ze met `redactie/md_naar_json.py` om naar het JSON-formaat hieronder, controleert ze met `validateNewsletter` uit `server/newsletter.js` en pusht naar `main`:
 
 ```
 nieuwsbrief/latest.json        de nieuwste editie (wordt elke dag overschreven)
@@ -41,6 +41,7 @@ Frontend: paneel "Dagelijkse nieuwsbrief" op het overzicht (de drie punten uit "
           "body": "Lopende tekst. Een lege regel (\n\n) start een nieuwe alinea.",
           "bullets": ["Optionele opsomming"],
           "why": "Waarom dit belangrijk is.",
+          "table": { "columns": ["Wedstrijd", "Uitslag"], "rows": [["Tottenham – Arsenal", "1-1"]] },
           "sources": [{ "name": "VRT NWS", "url": "https://www.vrt.be/…" }]
         }
       ],
@@ -60,8 +61,9 @@ Regels:
 
 - Verplicht: `version` (= 1), `date` (JJJJ-MM-DD, Belgische datum van de editie), `title` en minstens `summary` of één rubriek met inhoud. Al de rest is optioneel.
 - `edition` is `weekdag`, `maandag`, `vrijdag`, `weekend` of `update`; andere waarden worden genegeerd.
+- Een item kan een eigen `table` hebben (bv. uitslagen); de tabel staat onder de tekst van het item.
 - Een rubriek heeft minstens een van `paragraphs`, `items`, `table` of `bullets`; lege rubrieken worden weggelaten.
 - Links (`url`, `docUrl`) moeten `https://` zijn; andere links en bronnen zonder link worden weggelaten. Elke bron die de nieuwsbrief linkt, is echt geopend (masterprompt).
-- Opmaak: alleen `**vet**`. Er wordt nooit HTML weergegeven.
+- Opmaak: alleen `**vet**` (ook in tabelcellen). Er wordt nooit HTML weergegeven.
 - Teksten worden ingekort tot redelijke lengtes (titel 200, tekst van een item 3000 tekens) en lijsten tot redelijke aantallen.
 - `latest.json` en het archiefbestand van dezelfde dag hebben dezelfde inhoud. Bij een update op dezelfde dag worden beide overschreven.
