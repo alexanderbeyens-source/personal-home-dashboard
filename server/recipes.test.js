@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_PHOTO_BYTES,
+  applyConceptOperation,
   applyOperation,
   createRecipesService,
   decodePhoto,
@@ -8,6 +9,7 @@ import {
   photoType,
   recipesConfigFromEnv,
   serializeRecipes,
+  validateConcept,
   validateRecipe,
 } from "./recipes.js";
 
@@ -246,5 +248,50 @@ describe("createRecipesService", () => {
     expect(result).toMatchObject({ stale: true });
     expect(result.recipes).toHaveLength(1);
     await expect(createRecipesService({ github, blob: fake.blob, now: () => NOW, uuid }).get()).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe("concepts (imports waiting for review)", () => {
+  const imported = () => recipe({ titel: { waarde: "Uit TikTok", herkomst: "bron" }, bron: { type: "tiktok", url: "https://www.tiktok.com/@kok/video/1" } });
+
+  it("bewaart een concept met de herkomst per veld, de brontekst en de link van de bronfoto", () => {
+    const concept = validateConcept({ recept: imported(), tekst: "Uit TikTok\n200 g pasta", fotoUrl: "https://p16.example.com/c.jpg", melding: "Controleer" });
+    expect(concept).toMatchObject({ recept: { titel: { waarde: "Uit TikTok", herkomst: "bron" }, foto: null }, tekst: "Uit TikTok\n200 g pasta", fotoUrl: "https://p16.example.com/c.jpg" });
+    expect(concept.id).toBe(concept.recept.id);
+    expect(() => validateConcept({ recept: imported(), fotoUrl: "javascript:alert(1)" })).toThrow();
+  });
+
+  it("voegt hetzelfde geïmporteerde recept maar één keer toe en verwijdert het na afhandeling", () => {
+    const first = applyConceptOperation([], { type: "add", concept: { recept: imported() } }, NOW_ISO);
+    expect(first.concepten).toHaveLength(1);
+    expect(first.concepten[0].aangemaakt).toBe(NOW_ISO);
+    expect(applyConceptOperation(first.concepten, { type: "add", concept: { recept: imported() } }, NOW_ISO).message).toBeNull();
+    // The same concept reviewed again and kept for later is updated, not duplicated.
+    const again = applyConceptOperation(first.concepten, { type: "add", concept: { recept: { ...first.concepten[0].recept, titel: { waarde: "Beter", herkomst: "handmatig" } } } }, "2026-12-16T10:00:00.000Z");
+    expect(again.concepten).toHaveLength(1);
+    expect(again.concepten[0]).toMatchObject({ aangemaakt: NOW_ISO, recept: { titel: { waarde: "Beter" } } });
+    const removed = applyConceptOperation(first.concepten, { type: "delete", id: first.concepten[0].id }, NOW_ISO);
+    expect(removed.concepten).toEqual([]);
+  });
+
+  it("Scenario: Goedkeuren: het recept komt in recepten.json en verdwijnt uit de wachtrij", async () => {
+    const fake = fakeGithub([]);
+    const service = fake.service();
+    const draft = imported();
+    await service.applyConcept({ type: "add", concept: { recept: draft } });
+    expect((await service.getConcepts({ refresh: true })).concepten).toHaveLength(1);
+    // Nothing is in recepten.json before approval.
+    expect(fake.recipes()).toEqual([]);
+    await service.apply({ type: "add", recipe: draft, conceptId: draft.id });
+    expect(fake.recipes().map((entry) => entry.titel.waarde)).toEqual(["Uit TikTok"]);
+    expect((await service.getConcepts({ refresh: true })).concepten).toEqual([]);
+  });
+
+  it("weigert een kapot concepten.json in plaats van het te overschrijven", async () => {
+    const fake = fakeGithub([]);
+    fake.state.files.set("concepten.json", { content: Buffer.from("{kapot"), sha: "sha-x" });
+    const service = fake.service();
+    await expect(service.applyConcept({ type: "add", concept: { recept: imported() } })).rejects.toMatchObject({ status: 502 });
+    expect(fake.state.files.get("concepten.json").content.toString()).toBe("{kapot");
   });
 });

@@ -724,3 +724,36 @@ export interface RecipesData {
   stale: boolean;
   updatedAt: string;
 }
+
+/** What the server read from a pasted link (POST /api/recepten/import); see server/recipe-import.js. */
+export interface RecipeImportDraft {
+  bron: { type: BronType; url: string; auteur: string | null };
+  titel: string | null;
+  ingredienten: string[];
+  stappen: string[];
+  porties: number | null;
+  tijden: { voorbereiding: number | null; totaal: number | null };
+  fotoUrl: string | null;
+  /** A caption (TikTok) that still has to be split into ingredients and steps. */
+  tekst: string | null;
+  /** true when the page had schema.org recipe data. */
+  gestructureerd: boolean;
+  melding: string | null;
+}
+
+/** An imported recipe waiting for review (recepten/concepten.json). */
+export interface RecipeConcept {
+  id: string;
+  aangemaakt: string | null;
+  recept: Recipe;
+  tekst: string | null;
+  fotoUrl: string | null;
+  melding: string | null;
+}
+
+export interface RecipeConceptsData {
+  concepten: RecipeConcept[];
+  today: string;
+  stale: boolean;
+  updatedAt: string;
+}

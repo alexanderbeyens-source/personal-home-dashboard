@@ -107,7 +107,7 @@ export function sourceLabel(recipe: Pick<Recipe, "bron">) {
   return labels[recipe.bron.type];
 }
 
-/** Guesses the source type from a pasted link (the import in phase 2 does more). */
+/** Guesses the source type from a pasted link (the server import recognises more). */
 export function sourceTypeFromUrl(url: string): Recipe["bron"]["type"] {
   let host = "";
   try {
@@ -124,7 +124,7 @@ export function sourceTypeFromUrl(url: string): Recipe["bron"]["type"] {
 // ---------- Wijzigingen ----------
 
 export type RecipeOperation =
-  | { type: "add"; recipe: Recipe; confirmDuplicate?: boolean }
+  | { type: "add"; recipe: Recipe; confirmDuplicate?: boolean; /** Approved from the review queue. */ conceptId?: string | null }
   | { type: "update"; id: string; changes: Partial<Recipe> }
   | { type: "delete"; id: string };
 
@@ -142,7 +142,7 @@ export const OPERATION_PATHS: Record<RecipeOperation["type"], string> = {
 };
 
 export function operationBody(operation: RecipeOperation) {
-  if (operation.type === "add") return { recipe: operation.recipe, confirmDuplicate: operation.confirmDuplicate === true };
+  if (operation.type === "add") return { recipe: operation.recipe, confirmDuplicate: operation.confirmDuplicate === true, conceptId: operation.conceptId ?? null };
   if (operation.type === "update") return { id: operation.id, changes: operation.changes };
   return { id: operation.id };
 }

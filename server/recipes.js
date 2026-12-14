@@ -313,32 +313,101 @@ export function applyOperation(recipes, operation, nowIso) {
   }
 }
 
+// ---------- Concepts (imports waiting for review) ----------
+
+export const MAX_CONCEPTS = 500;
+
+function httpUrl(value, label) {
+  const url = text(value, label, 2000);
+  if (!url) return null;
+  try {
+    if (["http:", "https:"].includes(new URL(url).protocol)) return url;
+  } catch {
+    // invalid below
+  }
+  throw badRequest(`${label} is ongeldig.`);
+}
+
+/**
+ * A concept is an imported recipe that still has to be reviewed (recepten/concepten.json). It
+ * holds the recipe as far as the import got it, with the origin of every field, plus the raw
+ * source text and the link of the source photo (fetched again during review).
+ */
+export function validateConcept(input) {
+  if (!isRecord(input)) throw badRequest("Ongeldig concept.");
+  const recept = validateRecipe({ ...(isRecord(input.recept) ? input.recept : {}), foto: null });
+  return {
+    id: recept.id,
+    aangemaakt: isoOrNull(input.aangemaakt),
+    recept: { ...recept, aangemaakt: null, gewijzigd: null },
+    tekst: text(input.tekst, "Originele tekst", 20000, { multiline: true }),
+    fotoUrl: httpUrl(input.fotoUrl, "Link van de bronfoto"),
+    melding: text(input.melding, "Melding", 300),
+  };
+}
+
+/** add (later review) and delete (rejected or approved) for concepten.json. */
+export function applyConceptOperation(concepten, operation, nowIso) {
+  switch (operation?.type) {
+    case "add": {
+      const concept = validateConcept(operation.concept);
+      // Reviewing again and choosing "later" updates the concept; importing the same link
+      // twice keeps one concept.
+      const index = concepten.findIndex((entry) => entry.id === concept.id);
+      if (index >= 0) {
+        const updated = { ...concept, aangemaakt: concepten[index].aangemaakt };
+        if (JSON.stringify(updated) === JSON.stringify(concepten[index])) return { concepten, message: null };
+        return { concepten: concepten.map((entry, position) => (position === index ? updated : entry)), message: `Te beoordelen recept bijgewerkt via Northstar: ${concept.recept.titel.waarde}` };
+      }
+      const url = concept.recept.bron.url;
+      if (url && concepten.some((entry) => entry.recept.bron.url === url)) return { concepten, message: null };
+      if (concepten.length >= MAX_CONCEPTS) throw badRequest(`Er wachten al ${MAX_CONCEPTS} recepten op controle.`);
+      return { concepten: [...concepten, { ...concept, aangemaakt: nowIso }], message: `Recept te beoordelen via Northstar: ${concept.recept.titel.waarde}` };
+    }
+    case "delete": {
+      const id = typeof operation.id === "string" ? operation.id.toLowerCase() : "";
+      const concept = concepten.find((entry) => entry.id === id);
+      if (!concept) return { concepten, message: null };
+      return { concepten: concepten.filter((entry) => entry !== concept), message: `Te beoordelen recept afgehandeld via Northstar: ${concept.recept.titel.waarde}` };
+    }
+    default:
+      throw badRequest("Onbekende bewerking.");
+  }
+}
+
+export function serializeConcepts(concepten) {
+  return `${JSON.stringify({ version: 1, concepten }, null, 2)}\n`;
+}
+
 export function serializeRecipes(recipes) {
   return `${JSON.stringify({ version: 1, recipes }, null, 2)}\n`;
 }
 
-function parseFile(content) {
+function parseList(content, key, validate, fileName) {
   let json;
   try {
     json = JSON.parse(content);
   } catch {
     json = null;
   }
-  if (!Array.isArray(json?.recipes)) {
+  if (!Array.isArray(json?.[key])) {
     // Never overwrite a file we cannot read: that would lose data.
-    const error = new Error("recepten.json in de data-repository is geen geldige receptenlijst.");
+    const error = new Error(`${fileName} in de data-repository is geen geldige lijst.`);
     error.status = 502;
     error.kind = "invalid-response";
     throw error;
   }
-  return json.recipes.flatMap((entry) => {
+  return json[key].flatMap((entry) => {
     try {
-      return [validateRecipe(entry)];
+      return [validate(entry)];
     } catch {
       return [];
     }
   });
 }
+
+const RECIPES_FILE = { name: "recepten.json", key: "recipes", validate: validateRecipe, serialize: serializeRecipes };
+const CONCEPTS_FILE = { name: "concepten.json", key: "concepten", validate: validateConcept, serialize: serializeConcepts };
 
 // ---------- Photos ----------
 
@@ -368,9 +437,8 @@ export function decodePhoto(data) {
  * over 1 MB, which the Contents API returns without content).
  */
 export function createRecipesService({ github, blob, now = () => Date.now(), uuid = randomUUID, ttlMs = 60 * 1000, onError = () => {} }) {
-  const FILE = "recepten.json";
-  let cache = null;
-  let inFlight = null;
+  const caches = new Map();
+  const inFlight = new Map();
   const photoCache = new Map();
 
   function upstream(status) {
@@ -380,9 +448,9 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     return error;
   }
 
-  async function readFile() {
-    const { status, json } = await github("GET", FILE);
-    if (status === 404) return { recipes: [], sha: null };
+  async function readFile(file) {
+    const { status, json } = await github("GET", file.name);
+    if (status === 404) return { list: [], sha: null };
     if (status !== 200 || typeof json?.sha !== "string") throw upstream(status);
     let content = typeof json.content === "string" ? json.content : "";
     // Files over 1 MB come without content from the Contents API; fetch the blob instead.
@@ -391,12 +459,12 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
       if (large.status !== 200 || typeof large.json?.content !== "string") throw upstream(large.status);
       content = large.json.content;
     }
-    return { recipes: parseFile(Buffer.from(content, "base64").toString("utf8")), sha: json.sha };
+    return { list: parseList(Buffer.from(content, "base64").toString("utf8"), file.key, file.validate, file.name), sha: json.sha };
   }
 
-  function publish(recipes) {
-    const value = { recipes, today: localDate(now()), stale: false, updatedAt: new Date(now()).toISOString() };
-    cache = { value, expiresAt: now() + ttlMs };
+  function publish(file, list) {
+    const value = { [file.key]: list, today: localDate(now()), stale: false, updatedAt: new Date(now()).toISOString() };
+    caches.set(file.name, { value, expiresAt: now() + ttlMs });
     return value;
   }
 
@@ -412,20 +480,18 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     }
   }
 
-  async function commit(operation) {
+  /** Reads the file, applies change(list) → { list, message, removedPhoto } and writes it (BR-REC-05). */
+  async function commitFile(file, change) {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const file = await readFile();
-      const result = applyOperation(file.recipes, operation, new Date(now()).toISOString());
-      if (!result.message) return publish(file.recipes);
-      const { status } = await github("PUT", FILE, {
+      const current = await readFile(file);
+      const result = change(current.list);
+      if (!result.message) return { value: publish(file, current.list), result };
+      const { status } = await github("PUT", file.name, {
         message: result.message,
-        content: Buffer.from(serializeRecipes(result.recipes), "utf8").toString("base64"),
-        ...(file.sha ? { sha: file.sha } : {}),
+        content: Buffer.from(file.serialize(result.list), "utf8").toString("base64"),
+        ...(current.sha ? { sha: current.sha } : {}),
       });
-      if (status === 200 || status === 201) {
-        if (result.removedPhoto) await deletePhoto(result.removedPhoto);
-        return publish(result.recipes);
-      }
+      if (status === 200 || status === 201) return { value: publish(file, result.list), result };
       if (status !== 409 && status !== 422) throw upstream(status);
     }
     const error = new Error("De recepten werden tegelijk gewijzigd; probeer opnieuw.");
@@ -433,20 +499,53 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     throw error;
   }
 
-  async function get({ refresh = false } = {}) {
+  async function getFile(file, { refresh = false } = {}) {
+    const cache = caches.get(file.name);
     if (!refresh && cache && cache.expiresAt > now()) return cache.value;
-    if (inFlight) return inFlight;
-    inFlight = (async () => {
+    if (inFlight.has(file.name)) return inFlight.get(file.name);
+    const promise = (async () => {
       try {
-        return publish((await readFile()).recipes);
+        return publish(file, (await readFile(file)).list);
       } catch (error) {
-        if (cache) return { ...cache.value, stale: true };
+        const last = caches.get(file.name);
+        if (last) return { ...last.value, stale: true };
         throw error;
       } finally {
-        inFlight = null;
+        inFlight.delete(file.name);
       }
     })();
-    return inFlight;
+    inFlight.set(file.name, promise);
+    return promise;
+  }
+
+  const get = (options) => getFile(RECIPES_FILE, options);
+  const getConcepts = (options) => getFile(CONCEPTS_FILE, options);
+
+  async function applyConcept(operation) {
+    const nowIso = new Date(now()).toISOString();
+    return (await commitFile(CONCEPTS_FILE, (list) => {
+      const result = applyConceptOperation(list, operation, nowIso);
+      return { list: result.concepten, message: result.message };
+    })).value;
+  }
+
+  async function commit(operation) {
+    const nowIso = new Date(now()).toISOString();
+    const { value, result } = await commitFile(RECIPES_FILE, (list) => {
+      const applied = applyOperation(list, operation, nowIso);
+      return { list: applied.recipes, message: applied.message, removedPhoto: applied.removedPhoto };
+    });
+    if (result.message && result.removedPhoto) await deletePhoto(result.removedPhoto);
+    // An approved concept leaves the review queue. Best effort: when this fails the concept
+    // stays, and approving it again is caught by the duplicate check (BR-REC-04).
+    if (operation.type === "add" && typeof operation.conceptId === "string" && UUID.test(operation.conceptId)) {
+      try {
+        await applyConcept({ type: "delete", id: operation.conceptId });
+      } catch (error) {
+        onError(error);
+      }
+    }
+    return value;
   }
 
   /** Stores a compressed photo as its own file, then points the recipe to it (one commit each). */
@@ -482,5 +581,5 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     return { buffer, type, path };
   }
 
-  return { get, apply: commit, setPhoto, photo };
+  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept };
 }

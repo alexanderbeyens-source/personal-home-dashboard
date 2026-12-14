@@ -69,9 +69,21 @@ function initialForm(recipe: Recipe | null): FormState {
 export interface PhotoChoice {
   data: string | null;
   preview: string | null;
+  /** "bron" for the photo of an imported source, "eigen" for one you chose. */
+  herkomst?: "bron" | "eigen";
 }
 
-export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto }: {
+/** The review step of an import: the recipe is not saved until "Goedkeuren". */
+export interface ReviewOptions {
+  /** The (compressed) photo of the source, once it is loaded. */
+  initialPhoto?: PhotoChoice | null;
+  /** "Later beoordelen": keep it in the review queue. */
+  onLater?: (recipe: Recipe) => Promise<void>;
+  /** "Niet bewaren": remove it from the review queue. */
+  onReject?: () => void;
+}
+
+export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto, review }: {
   recipe: Recipe | null;
   /** The recipe to save, and a new photo choice (undefined = unchanged, data null = remove). */
   onSave: (recipe: Recipe, photo: PhotoChoice | undefined) => void;
@@ -79,15 +91,24 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto 
   onDelete?: () => void;
   /** Preview of a photo that is still waiting to be sent. */
   currentPhoto?: string | null;
+  review?: ReviewOptions;
 }) {
   const initial = useMemo(() => initialForm(recipe), [recipe]);
   const [form, setForm] = useState<FormState>(initial);
   const [photo, setPhoto] = useState<PhotoChoice | undefined>(undefined);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [laterBusy, setLaterBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const id = useMemo(() => recipe?.id ?? newId(), [recipe]);
-  const dirty = photo !== undefined || JSON.stringify(form) !== JSON.stringify(initial);
+  // An import under review is never saved yet, so leaving it always asks first.
+  const dirty = Boolean(review) || photo !== undefined || JSON.stringify(form) !== JSON.stringify(initial);
+
+  // The source photo arrives after the form opens; a photo you already chose wins.
+  const initialPhoto = review?.initialPhoto;
+  useEffect(() => {
+    if (initialPhoto) setPhoto((current) => current ?? initialPhoto);
+  }, [initialPhoto]);
 
   // Unsaved input is not lost by accident (closing the tab or reloading asks first).
   useEffect(() => {
@@ -120,7 +141,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto 
     setError(null);
     try {
       const compressed = await compressPhoto(file);
-      setPhoto({ data: compressed.data, preview: compressed.preview });
+      setPhoto({ data: compressed.data, preview: compressed.preview, herkomst: "eigen" });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Deze foto kon niet gelezen worden.");
     } finally {
@@ -128,38 +149,42 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto 
     }
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!form.titel.trim()) return setError("Geef het recept een titel.");
+  /** The recipe as filled in, or null after showing what is wrong. */
+  function build(): Recipe | null {
+    const fail = (message: string) => {
+      setError(message);
+      return null;
+    };
+    if (!form.titel.trim()) return fail("Geef het recept een titel.");
     const url = form.url.trim();
-    if (url && !/^https?:\/\/\S+$/i.test(url)) return setError("De bronlink moet met http:// of https:// beginnen.");
+    if (url && !/^https?:\/\/\S+$/i.test(url)) return fail("De bronlink moet met http:// of https:// beginnen.");
     const porties = parseNumberInput(form.porties, "Porties", { min: 0.5, max: 100 });
-    if (!porties.ok) return setError(porties.error);
+    if (!porties.ok) return fail(porties.error);
     const voorbereiding = parseNumberInput(form.voorbereiding, "Voorbereidingstijd", { min: 0, max: 2880, integer: true });
-    if (!voorbereiding.ok) return setError(voorbereiding.error);
+    if (!voorbereiding.ok) return fail(voorbereiding.error);
     const totaal = parseNumberInput(form.totaal, "Totale tijd", { min: 0, max: 2880, integer: true });
-    if (!totaal.ok) return setError(totaal.error);
+    if (!totaal.ok) return fail(totaal.error);
     const score = parseScoreInput(form.score);
-    if (!score.ok) return setError(score.error);
+    if (!score.ok) return fail(score.error);
 
     const previousMacros = recipe?.macros.perPortie ?? null;
     const macros = {} as Macros;
     for (const field of MACRO_FIELDS) {
       const parsed = parseNumberInput(form.macros[field.key], field.label, { min: 0, max: 20000 });
-      if (!parsed.ok) return setError(parsed.error);
+      if (!parsed.ok) return fail(parsed.error);
       macros[field.key] = keepOrManual(previousMacros?.[field.key], parsed.value);
     }
     const hasMacros = MACRO_FIELDS.some((field) => macros[field.key] !== null);
 
     const tagNames = [...new Set(form.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
-    if (tagNames.some((tag) => tag.length > 40)) return setError("Een tag is hoogstens 40 tekens.");
+    if (tagNames.some((tag) => tag.length > 40)) return fail("Een tag is hoogstens 40 tekens.");
     const previousTags = new Map((recipe?.tags ?? []).map((tag) => [tag.naam, tag]));
     const tags: RecipeTag[] = tagNames.slice(0, 30).map((naam) => previousTags.get(naam) ?? { naam, categorie: "eigen", herkomst: "handmatig" });
     // An automatic tag you remove does not come back (phase 4).
     const removedAuto = (recipe?.tags ?? []).filter((tag) => tag.herkomst === "auto" && !tagNames.includes(tag.naam)).map((tag) => tag.naam);
 
     const sourceType = url ? (recipe?.bron.url === url ? recipe.bron.type : sourceTypeFromUrl(url)) : recipe && recipe.bron.type !== "eigen" && !recipe.bron.url ? recipe.bron.type : "eigen";
-    onSave({
+    return {
       id,
       titel: keepOrManual(recipe?.titel, form.titel.trim().replace(/\s+/g, " ")) as Veld<string>,
       bron: { type: sourceType, url: url || null, auteur: recipe?.bron.auteur ?? null, geimporteerdOp: recipe?.bron.geimporteerdOp ?? null },
@@ -177,18 +202,37 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto 
       aangemaakt: recipe?.aangemaakt ?? null,
       gewijzigd: recipe?.gewijzigd ?? null,
       varianten: [],
-    }, photo);
+    };
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const built = build();
+    if (built) onSave(built, photo);
+  }
+
+  async function later() {
+    const built = build();
+    if (!built || !review?.onLater) return;
+    setLaterBusy(true);
+    try {
+      await review.onLater(built);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Bewaren voor later is mislukt.");
+    } finally {
+      setLaterBusy(false);
+    }
   }
 
   function cancel() {
-    if (dirty && !window.confirm("Je wijzigingen zijn nog niet bewaard. Toch sluiten?")) return;
+    if (dirty && !window.confirm(review ? "Dit recept is nog niet bewaard. Toch sluiten?" : "Je wijzigingen zijn nog niet bewaard. Toch sluiten?")) return;
     onCancel();
   }
 
   const shownPhoto = photo !== undefined ? photo.preview : currentPhoto;
 
   return (
-    <form className="book-form recipe-editor" onSubmit={submit} aria-label={recipe ? `${recipe.titel.waarde} bewerken` : "Nieuw recept"} noValidate>
+    <form className="book-form recipe-editor" onSubmit={submit} aria-label={review ? "Geïmporteerd recept controleren" : recipe ? `${recipe.titel.waarde} bewerken` : "Nieuw recept"} noValidate>
       <label className="book-wide">Titel<input value={form.titel} maxLength={200} onChange={set("titel")} autoComplete="off" required /></label>
 
       <div className="book-wide recipe-photo-field">
@@ -263,8 +307,14 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto 
 
       {error && <p ref={errorRef} tabIndex={-1} className="book-error book-wide" role="alert">{error}</p>}
       <div className="book-actions book-wide recipe-editor-actions">
-        <button className="button-primary" type="submit" disabled={photoBusy}>{recipe ? "Opslaan" : "Recept bewaren"}</button>
+        <button className="button-primary" type="submit" disabled={photoBusy || laterBusy}>{review ? "Goedkeuren" : recipe ? "Opslaan" : "Recept bewaren"}</button>
+        {review?.onLater && (
+          <button className="button-ghost" type="button" onClick={() => void later()} disabled={photoBusy || laterBusy}>{laterBusy ? "Bewaren…" : "Later beoordelen"}</button>
+        )}
         <button className="button-ghost" type="button" onClick={cancel}>Annuleren</button>
+        {review?.onReject && (
+          <button className="button-ghost is-danger" type="button" onClick={() => { if (window.confirm("Dit geïmporteerde recept niet bewaren?")) review.onReject?.(); }}>Niet bewaren</button>
+        )}
         {onDelete && recipe && (
           <button
             className="button-ghost is-danger"
