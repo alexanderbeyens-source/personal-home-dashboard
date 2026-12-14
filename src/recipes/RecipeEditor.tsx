@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { MacroKey, Macros, Recipe, RecipeTag, Veld } from "../types";
+import type { LibraryEntry, MacroKey, Macros, Recipe, RecipeTag, Veld } from "../types";
 import { formatScore } from "../books/books";
 import { HerkomstLabel, RecipePhoto } from "./parts";
 import { compressPhoto } from "./photo";
 import { formatQuantity } from "./scale";
 import { newId, parseScoreInput, shortId, sourceTypeFromUrl } from "./recipes";
 import { ingredientsToText, parseIngredients, parseSteps, stepsToText } from "./units";
+import { computeMacros, libraryResolver, preferredKey, recipeMacros, withLinks } from "./nutrition";
+import { NutritionPanel } from "./NutritionPanel";
+import type { NutritionState } from "./useNutrition";
 
 const MACRO_FIELDS: { key: MacroKey; label: string; unit: string }[] = [
   { key: "kcal", label: "Energie", unit: "kcal" },
@@ -49,7 +52,10 @@ interface FormState {
 }
 
 function initialForm(recipe: Recipe | null): FormState {
-  const macros = recipe?.macros.perPortie;
+  // Only values you typed yourself are form input; calculated ones are recalculated.
+  const own = (value: Veld<number> | null | undefined) => (value?.herkomst === "handmatig" ? value : null);
+  const perPortie = recipe?.macros.perPortie;
+  const macros = perPortie && { kcal: own(perPortie.kcal), eiwit: own(perPortie.eiwit), koolhydraten: own(perPortie.koolhydraten), vet: own(perPortie.vet) };
   return {
     titel: recipe?.titel.waarde ?? "",
     url: recipe?.bron.url ?? "",
@@ -83,8 +89,10 @@ export interface ReviewOptions {
   onReject?: () => void;
 }
 
-export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto, review }: {
+export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto, review, nutrition }: {
   recipe: Recipe | null;
+  /** The ingredient library, to calculate macros (BR-REC-19…). */
+  nutrition: NutritionState;
   /** The recipe to save, and a new photo choice (undefined = unchanged, data null = remove). */
   onSave: (recipe: Recipe, photo: PhotoChoice | undefined) => void;
   onCancel: () => void;
@@ -127,6 +135,26 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   const ingredients = useMemo(() => parseIngredients(form.ingredienten, shortId, "handmatig", recipe?.ingredienten ?? []), [form.ingredienten, recipe]);
   const steps = useMemo(() => parseSteps(form.stappen, "handmatig", recipe?.stappen ?? []), [form.stappen, recipe]);
   const convertedSteps = steps.filter((step) => step.tekst.herkomst === "omgerekend").length;
+  const macroResult = useMemo(() => computeMacros(ingredients, libraryResolver(nutrition.library, nutrition.proposals)), [ingredients, nutrition.library, nutrition.proposals]);
+  const portionsValue = useMemo(() => {
+    const parsed = parseNumberInput(form.porties, "Porties", { min: 0.5, max: 100 });
+    return parsed.ok ? parsed.value : null;
+  }, [form.porties]);
+
+  // Ask NEVO for a sure match for every ingredient that is not linked yet.
+  const { propose } = nutrition;
+  const unlinked = useMemo(() => {
+    const names = new Set<string>();
+    for (const ingredient of ingredients) {
+      if (macroResult.status.get(ingredient.id)?.state !== "niet-gekoppeld") continue;
+      const key = preferredKey(ingredient.naam.waarde);
+      if (key) names.add(key);
+    }
+    return [...names].sort().join("\n");
+  }, [ingredients, macroResult]);
+  useEffect(() => {
+    if (unlinked) propose(unlinked.split("\n"));
+  }, [unlinked, propose]);
 
   const set = (key: Exclude<keyof FormState, "macros" | "favoriet">) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -168,11 +196,16 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     if (!score.ok) return fail(score.error);
 
     const previousMacros = recipe?.macros.perPortie ?? null;
+    const calculated = recipeMacros(macroResult, porties.value);
     const macros = {} as Macros;
+    let ownMacros = false;
     for (const field of MACRO_FIELDS) {
       const parsed = parseNumberInput(form.macros[field.key], field.label, { min: 0, max: 20000 });
       if (!parsed.ok) return fail(parsed.error);
-      macros[field.key] = keepOrManual(previousMacros?.[field.key], parsed.value);
+      // A value you typed wins; otherwise the calculated one (BR-REC-22).
+      const own = previousMacros?.[field.key]?.herkomst === "handmatig" ? previousMacros[field.key] : null;
+      if (parsed.value !== null) ownMacros = true;
+      macros[field.key] = parsed.value !== null ? keepOrManual(own, parsed.value) : calculated.perPortie?.[field.key] ?? null;
     }
     const hasMacros = MACRO_FIELDS.some((field) => macros[field.key] !== null);
 
@@ -191,9 +224,10 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
       foto: recipe?.foto ?? null,
       porties: keepOrManual(recipe?.porties, porties.value),
       tijden: { voorbereiding: keepOrManual(recipe?.tijden.voorbereiding, voorbereiding.value), totaal: keepOrManual(recipe?.tijden.totaal, totaal.value) },
-      ingredienten: ingredients,
+      ingredienten: withLinks(ingredients, macroResult),
       stappen: steps,
-      macros: { perPortie: hasMacros ? macros : null, per100g: recipe?.macros.per100g ?? null, dekking: recipe?.macros.dekking ?? null },
+      // Per 100 g and the coverage only describe the calculation, so they go when you type your own values.
+      macros: { perPortie: hasMacros ? macros : null, per100g: ownMacros ? null : calculated.per100g, dekking: ownMacros ? null : calculated.dekking },
       tags,
       verwijderdeAutoTags: [...new Set([...(recipe?.verwijderdeAutoTags ?? []), ...removedAuto])],
       notities: form.notities.trim() || null,
@@ -205,10 +239,22 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     };
   }
 
+  /** Automatic NEVO links that this recipe uses are kept in the library, so they stay put. */
+  function keepAutomaticLinks() {
+    const entries = new Map<string, LibraryEntry>();
+    for (const status of macroResult.status.values()) {
+      if (status.state === "gekoppeld" && status.automatisch) entries.set(status.key, { ...status.entry, key: status.key, naam: status.key });
+    }
+    // Best effort: the recipe is saved either way, and the link is proposed again next time.
+    if (entries.size) nutrition.link([...entries.values()]).catch(() => undefined);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const built = build();
-    if (built) onSave(built, photo);
+    if (!built) return;
+    keepAutomaticLinks();
+    onSave(built, photo);
   }
 
   async function later() {
@@ -282,8 +328,10 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         {convertedSteps > 0 && ` ${convertedSteps} ${convertedSteps === 1 ? "temperatuur" : "temperaturen"} omgerekend naar °C.`}
       </p>
 
+      <NutritionPanel ingredients={ingredients} result={macroResult} portions={portionsValue} nutrition={nutrition} />
+
       <fieldset className="book-wide recipe-macro-fields">
-        <legend>Macro's per portie <span className="recipe-muted">(optioneel; automatisch berekenen volgt later)</span></legend>
+        <legend>Eigen macro's per portie <span className="recipe-muted">(optioneel; een ingevuld veld vervangt de berekening)</span></legend>
         {MACRO_FIELDS.map((field) => (
           <label key={field.key}>
             {field.label} ({field.unit})

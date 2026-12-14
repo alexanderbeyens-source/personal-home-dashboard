@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import type { LibraryEntry } from "../types";
+import { computeMacros, entryFromFood, ingredientKey, keyCandidates, libraryResolver, preferredKey, recipeMacros, weightOf, withLinks } from "./nutrition";
+import { parseIngredients } from "./units";
+
+// Test values per 100 g (not NEVO data).
+const entry = (key: string, kcal: number, eiwit: number, koolhydraten: number, vet: number, extra: Partial<LibraryEntry> = {}): LibraryEntry => ({
+  key, naam: key, bron: { type: "nevo", code: "1", naam: `${key} rauw`, versie: "2099" }, per100g: { kcal, eiwit, koolhydraten, vet }, stukgewicht: null, dichtheid: null, gewijzigd: null, ...extra,
+});
+const LIBRARY = new Map([
+  ["pasta", entry("pasta", 350, 12, 70, 2)],
+  ["ui", entry("ui", 24, 1, 5, 0)],
+  ["olijfolie", entry("olijfolie", 900, 0, 0, 100)],
+  ["melk", entry("melk", 46, 3.5, 4.7, 1.5)],
+  ["kipfilet", entry("kipfilet", 107, 23, 0, 1.6)],
+]);
+let n = 0;
+const ingredients = (text: string) => parseIngredients(text, () => `i${++n}`, "bron");
+
+describe("ingredient keys", () => {
+  it("haalt bereidingswoorden en hoeveelheden weg en probeert enkelvoud en Engels", () => {
+    expect(ingredientKey("Fijngehakte rode uien (groot)")).toBe("rode uien");
+    expect(keyCandidates("uien")).toContain("ui");
+    expect(keyCandidates("tomaten")).toContain("tomaat");
+    expect(keyCandidates("eieren")).toContain("ei");
+    expect(keyCandidates("olive oil")).toContain("olijfolie");
+  });
+});
+
+describe("weights", () => {
+  const [grams, oil, onion, clove, salt, chicken] = ingredients("200 g pasta\n2 tbsp olive oil\n1 ui\n2 teentjes look\nzout\n1 kipfilet");
+
+  it("neemt gewichten over, rekent volumes om met de dichtheid en schat stuks", () => {
+    expect(weightOf(grams, "pasta", null)).toMatchObject({ grams: 200, herkomst: "bron" });
+    expect(weightOf(oil, "olijfolie", null)).toMatchObject({ grams: 27.6, herkomst: "omgerekend" });
+    expect(weightOf(onion, "ui", null)).toMatchObject({ grams: 150, herkomst: "geschat", betrouwbaarheid: "midden" });
+    expect(weightOf(clove, "look", null)).toMatchObject({ grams: 10, herkomst: "geschat" });
+    expect(weightOf(salt, "zout", null)).toBeNull();
+    // Your own weight per piece wins and is more reliable.
+    expect(weightOf(chicken, "kipfilet", entry("kipfilet", 1, 1, 1, 1, { stukgewicht: 180 }))).toMatchObject({ grams: 180, betrouwbaarheid: "hoog" });
+  });
+});
+
+describe("computeMacros", () => {
+  it("Scenario: gekoppelde ingrediënten geven macro's per portie en per 100 g", () => {
+    const list = ingredients("200 g pasta\n100 ml melk");
+    const result = computeMacros(list, libraryResolver(LIBRARY));
+    expect(result.dekking).toBe(1);
+    expect(result.totaal!.kcal).toBeCloseTo(700 + 47.38, 1);
+    // Every weight is exact: the totals are converted, not estimated.
+    expect(result.herkomst).toBe("omgerekend");
+    const macros = recipeMacros(result, 2);
+    expect(macros.perPortie!.kcal).toEqual({ waarde: 374, herkomst: "omgerekend" });
+    expect(macros.per100g!.eiwit!.waarde).toBeCloseTo(((24 + 3.605) / 303) * 100, 0);
+  });
+
+  it("Scenario: '1 ui' krijgt een geschat gewicht en dan is het totaal ook geschat", () => {
+    const result = computeMacros(ingredients("200 g pasta\n1 ui"), libraryResolver(LIBRARY));
+    expect(result.herkomst).toBe("geschat");
+    expect(result.betrouwbaarheid).toBe("midden");
+    expect(recipeMacros(result, 1).perPortie!.kcal).toMatchObject({ herkomst: "geschat", betrouwbaarheid: "midden" });
+  });
+
+  it("Scenario: niet-gekoppelde ingrediënten verlagen de dekking in plaats van stil te ontbreken", () => {
+    const result = computeMacros(ingredients("200 g pasta\n100 g saffraanrijst\nzout\npeper"), libraryResolver(LIBRARY));
+    expect(result.dekking).toBe(0.67);
+    expect(result.betrouwbaarheid).toBe("laag");
+    const states = [...result.status.values()].map((status) => status.state);
+    expect(states).toEqual(["gekoppeld", "niet-gekoppeld", "zonder-hoeveelheid", "zonder-hoeveelheid"]);
+    // An unlinked English ingredient still gets its weight through the Dutch name.
+    const oil = computeMacros(ingredients("2 tbsp olive oil"), libraryResolver(new Map()));
+    expect([...oil.status.values()][0]).toMatchObject({ state: "niet-gekoppeld", key: "olijfolie", weight: { grams: 27.6 } });
+  });
+
+  it("toont niets als niets gekoppeld is, en geen nul", () => {
+    const result = computeMacros(ingredients("100 g saffraan"), libraryResolver(LIBRARY));
+    expect(result.totaal).toBeNull();
+    expect(recipeMacros(result, 4)).toEqual({ perPortie: null, per100g: null, dekking: 0 });
+  });
+
+  it("Scenario: een eenmaal gekoppeld ingrediënt koppelt zich in een volgend recept vanzelf", () => {
+    const library = new Map(LIBRARY).set("kippenborst", entry("kippenborst", 107, 23, 0, 1.6, { stukgewicht: 150 }));
+    const result = computeMacros(ingredients("2 kippenborsten"), libraryResolver(library));
+    expect([...result.status.values()][0]).toMatchObject({ state: "gekoppeld", key: "kippenborst", automatisch: false, weight: { grams: 300 } });
+  });
+
+  it("gebruikt zekere NEVO-voorstellen automatisch, gelabeld als automatisch", () => {
+    const proposals = new Map([["tomaat", entry("tomaat", 19, 1, 3, 0)]]);
+    const result = computeMacros(ingredients("2 tomaten"), libraryResolver(LIBRARY, proposals));
+    expect([...result.status.values()][0]).toMatchObject({ state: "gekoppeld", key: "tomaat", automatisch: true });
+  });
+
+  it("bewaart de koppeling en het gewicht bij elk ingrediënt", () => {
+    const list = ingredients("1 ui\nzout");
+    const linked = withLinks(list, computeMacros(list, libraryResolver(LIBRARY)));
+    expect(linked[0]).toMatchObject({ ingredientKey: "ui", gramEquivalent: { waarde: 150, herkomst: "geschat", betrouwbaarheid: "midden" } });
+    expect(linked[1].gramEquivalent).toBeNull();
+  });
+
+  it("schat het stukgewicht via het hoofdwoord: 'rode paprika' weegt als een paprika", () => {
+    const [ingredient] = ingredients("2 rode paprika's");
+    expect(weightOf(ingredient, "rode paprika", null)).toMatchObject({ grams: 320, herkomst: "geschat", betrouwbaarheid: "midden" });
+  });
+
+  it("koppelt een Engelse naam onder de Nederlandse sleutel", () => {
+    expect(preferredKey("2 chicken breasts")).toBe("kipfilet");
+    expect(preferredKey("uien")).toBe("ui");
+    expect(ingredientKey("rode paprika's")).toBe("rode paprika");
+  });
+
+  it("maakt een bibliotheekregel van een gekozen voedingsmiddel", () => {
+    const food = { bron: "off" as const, code: "123456", naam: "Pesto", merk: "Merk", groep: null, synoniemen: [], per100g: { kcal: 450, eiwit: 5, koolhydraten: 6, vet: 45 } };
+    expect(entryFromFood("pesto", food, "2099")).toMatchObject({ key: "pesto", bron: { type: "off", naam: "Pesto (Merk)", versie: null } });
+  });
+});

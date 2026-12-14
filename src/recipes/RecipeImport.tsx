@@ -4,6 +4,7 @@ import { reviewFromImport, sameSource, type ReviewInput } from "./importText";
 import { HerkomstLegend } from "./parts";
 import { compressPhoto } from "./photo";
 import { RecipeEditor, type PhotoChoice, type ReviewOptions } from "./RecipeEditor";
+import type { NutritionState } from "./useNutrition";
 import { newId } from "./recipes";
 import { fetchSourcePhoto, importLink } from "./useConcepts";
 
@@ -127,9 +128,10 @@ type SourcePhotoState = { state: "geen" } | { state: "laden" } | { state: "klaar
  * Step 2: the review. The recipe opens in the editor with every value and its origin; it is
  * only saved on "Goedkeuren". The source photo is fetched and compressed in the meantime.
  */
-export function RecipeReview({ review, csrfToken, onApprove, onLater, onReject, onCancel }: {
+export function RecipeReview({ review, csrfToken, nutrition, onApprove, onLater, onReject, onCancel }: {
   review: ReviewInput;
   csrfToken: string;
+  nutrition: NutritionState;
   onApprove: (recipe: Recipe, photo: PhotoChoice | undefined) => void;
   onLater?: ReviewOptions["onLater"];
   onReject?: () => void;
@@ -175,6 +177,7 @@ export function RecipeReview({ review, csrfToken, onApprove, onLater, onReject, 
         onSave={onApprove}
         onCancel={onCancel}
         review={{ initialPhoto, onLater, onReject }}
+        nutrition={nutrition}
       />
       <HerkomstLegend />
     </div>

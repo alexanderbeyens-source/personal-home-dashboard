@@ -24,6 +24,7 @@ import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.j
 import { createRecipesService, recipesConfigFromEnv } from "./recipes.js";
 import { createRecipeImporter, imageType } from "./recipe-import.js";
 import { safeFetch } from "./safe-fetch.js";
+import { createNutritionService } from "./nutrition.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
 
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -511,6 +512,21 @@ const recipesService = createRecipesService({
   onError: (error) => logFetchFailure("Recipes", "cleanup", error),
 });
 
+// Nutrition lookups (phase 3): NEVO from the owner's upload in the data repository, Open Food
+// Facts as a free supplement (only the search term is sent).
+const nutritionService = createNutritionService({
+  listDir: () => {
+    requireRecipesConfig();
+    return recipesService.listImportDir();
+  },
+  readBlob: (sha) => recipesService.readBlob(sha),
+  searchOff: async (query) => {
+    const json = await fetchJson(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&page_size=8&fields=code,product_name,product_name_nl,brands,nutriments`);
+    return Array.isArray(json?.hits) ? json.hits : [];
+  },
+  onError: (error) => logFetchFailure("Nutrition", "lookup", error),
+});
+
 // Recipe import from a pasted link: only public addresses (server/safe-fetch.js), and the
 // link itself is never logged.
 const recipeImporter = createRecipeImporter({
@@ -894,6 +910,21 @@ async function routeApiUncached(url) {
     return recipesService.get({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/recepten/ingredienten") {
+    requireRecipesConfig();
+    return recipesService.getLibrary({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
+  if (url.pathname === "/api/voeding/zoek") {
+    requireRecipesConfig();
+    return nutritionService.search(url.searchParams.get("q"));
+  }
+
+  if (url.pathname === "/api/voeding/voorstel") {
+    requireRecipesConfig();
+    return nutritionService.suggest(url.searchParams.getAll("naam"));
+  }
+
   if (url.pathname === "/api/recepten/concepten") {
     requireRecipesConfig();
     return recipesService.getConcepts({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1176,6 +1207,21 @@ async function handleConceptWrite(request, response, url) {
   }
 }
 
+const LIBRARY_OPERATIONS = { "/api/recepten/ingredienten/set": "set", "/api/recepten/ingredienten/delete": "delete" };
+
+// The ingredient library (ingredienten.json): { entries: [...] } to link, { key } to unlink.
+async function handleLibraryWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
+  if (!body) return;
+  const type = LIBRARY_OPERATIONS[url.pathname];
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await recipesService.applyLibrary(type === "set" ? { type, entries: body.entries } : { type, key: body.key }));
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
 // Import failures name what to do next instead of the generic "temporarily unavailable".
 function sendImportError(response, pathname, error) {
   if ((error.status ?? 502) < 500) return sendJson(response, error.status, { error: error.message, ...(error.code ? { code: error.code } : {}) });
@@ -1391,6 +1437,10 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/recepten/foto") {
     return handleRecipePhotoWrite(request, response, url);
+  }
+
+  if (Object.hasOwn(LIBRARY_OPERATIONS, url.pathname)) {
+    return handleLibraryWrite(request, response, url);
   }
 
   if (Object.hasOwn(CONCEPT_OPERATIONS, url.pathname)) {
