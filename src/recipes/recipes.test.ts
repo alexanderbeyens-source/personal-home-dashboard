@@ -51,7 +51,22 @@ describe("zoeken en filteren", () => {
   it("filtert op favorieten en tags", () => {
     expect(filterRecipes(list, { ...NO_FILTERS, favorieten: true }).map((entry) => entry.id)).toEqual(["1"]);
     expect(filterRecipes(list, { ...NO_FILTERS, tags: ["snel"] }).map((entry) => entry.id)).toEqual(["1"]);
-    expect(tagOptions(list)).toEqual([{ naam: "snel", count: 1 }]);
+    expect(tagOptions(list)).toEqual([{ naam: "snel", categorie: "eigen", count: 1 }]);
+  });
+
+  it("vindt kippenborst ook via kipfilet", () => {
+    expect(filterRecipes(list, { ...NO_FILTERS, query: "kipfilet" }).map((entry) => entry.id)).toEqual(["1"]);
+  });
+
+  it("combineert tags binnen een categorie met OF, en tussen categorieën met EN", () => {
+    const tag = (naam: string, categorie: "keuken" | "maaltijd") => ({ naam, categorie, herkomst: "auto" as const });
+    const tagged = [
+      recipe({ id: "a", tags: [tag("italiaans", "keuken"), tag("hoofdgerecht", "maaltijd")] }),
+      recipe({ id: "b", tags: [tag("mexicaans", "keuken"), tag("hoofdgerecht", "maaltijd")] }),
+      recipe({ id: "c", tags: [tag("mexicaans", "keuken"), tag("lunch", "maaltijd")] }),
+    ];
+    expect(filterRecipes(tagged, { ...NO_FILTERS, tags: ["italiaans", "mexicaans"] }).map((entry) => entry.id)).toEqual(["a", "b", "c"]);
+    expect(filterRecipes(tagged, { ...NO_FILTERS, tags: ["italiaans", "mexicaans", "hoofdgerecht"] }).map((entry) => entry.id)).toEqual(["a", "b"]);
   });
 
   it("sorteert op nieuwste, score, titel en tijd", () => {

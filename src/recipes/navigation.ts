@@ -7,6 +7,7 @@ export type RecipeRoute =
   | { view: "lijst" }
   | { view: "nieuw" }
   | { view: "importeren" }
+  | { view: "maken" }
   | { view: "concept"; id: string }
   | { view: "detail"; id: string }
   | { view: "bewerken"; id: string }
@@ -18,6 +19,7 @@ export function parseRoute(pathname: string): RecipeRoute {
   const path = pathname.replace(/\/+$/, "");
   if (path === "/recepten/nieuw") return { view: "nieuw" };
   if (path === "/recepten/importeren") return { view: "importeren" };
+  if (path === "/recepten/wat-kan-ik-maken") return { view: "maken" };
   const concept = new RegExp(`^/recepten/concept/(${ID})$`, "i").exec(path);
   if (concept) return { view: "concept", id: concept[1].toLowerCase() };
   const match = new RegExp(`^/recepten/(${ID})(?:/(bewerken|koken))?$`, "i").exec(path);
@@ -32,6 +34,7 @@ export function routePath(route: RecipeRoute) {
   if (route.view === "lijst") return "/recepten";
   if (route.view === "nieuw") return "/recepten/nieuw";
   if (route.view === "importeren") return "/recepten/importeren";
+  if (route.view === "maken") return "/recepten/wat-kan-ik-maken";
   if (route.view === "concept") return `/recepten/concept/${route.id}`;
   if (route.view === "detail") return `/recepten/${route.id}`;
   return `/recepten/${route.id}/${route.view}`;

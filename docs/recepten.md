@@ -11,7 +11,7 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | 1. Basis | Opslag, handmatig toevoegen/bewerken/verwijderen, foto, lijst, zoeken, favorieten, score, eenheden omrekenen, porties schalen, kookmodus | klaar (PR #36) |
 | 2. Import zonder AI | Link (Dagelijkse Kost en andere sites via JSON-LD, TikTok via oEmbed), tekst plakken, Instagram → caption plakken, reviewscherm, wachtrij "Te beoordelen" | klaar (zie §6) |
 | 3. Macro's | NEVO + Open Food Facts, ingrediëntenbibliotheek, macro's met dekking | klaar (zie §7) |
-| 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | gepland |
+| 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | klaar (zie §8) |
 | 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | gepland, pas na akkoord |
 | 6. Bulkimport | Data-export Instagram/TikTok → concepten | gepland |
 
@@ -276,3 +276,77 @@ Scenario: Eigen waarde
 | Eigen waarde | in de browser getest (het formulier zelf heeft geen unit-test) |
 | NEVO lezen en matchen | `server/nutrition.test.js` (met verzonnen testwaarden, geen NEVO-data) |
 | Routes beveiligd | `server/security.test.js` |
+
+## 8. Fase 4 – Tags en "Wat kan ik maken?"
+
+### Hoe het werkt
+
+- **Automatische tags** komen uit vaste regels in `src/recipes/tags.ts`, zonder AI. Ze steunen op de titel, de ingrediënten en de macro's.
+- **Geen opslag nodig.** De tags worden bij elke weergave opnieuw berekend. Een recept krijgt zo meteen tags, ook als het van vóór deze fase is, en volgt wijzigingen in de ingrediëntenbibliotheek. Bij het bewaren gaan ze ook mee in `tags` (met herkomst `auto`), zodat het bestand op zichzelf leesbaar blijft.
+- **Bewerken.** Je eigen tags typ je in "Eigen tags". De automatische tags staan eronder als chips; met × haal je er een weg. Die naam komt in `verwijderdeAutoTags`, en "terugzetten" maakt dat ongedaan.
+- **Filteren.** In de lijst staan de filters per categorie: maaltijd, keuken, eiwitbron, dieet, macro's en eigen tags.
+- **"Wat kan ik maken?"** staat op `/recepten/wat-kan-ik-maken`. Je kiest wat je in huis hebt, met suggesties uit je eigen recepten. Je keuze, de basisvoorraad en het minimum worden op het toestel onthouden (localStorage, geen opslag op de server).
+
+### Business rules
+
+- **BR-REC-27 – Automatische tags.** Elke tag heeft een regel, en bij twijfel komt er geen tag.
+  - *Keuken:* titelwoorden tellen dubbel, typische ingrediënten enkel of half. Voorbeelden: tortilla en koriander wijzen op Mexicaans; sojasaus en gember op Aziatisch. Een keuken krijgt de tag pas bij een score van minstens 2, en alleen als ze duidelijk voor staat op de tweede.
+  - *Maaltijd:* uit de titel (ontbijt, lunch, soep, dessert, snack). Zonder zo'n titelwoord krijgt een recept met vlees, vis, tofu of peulvruchten de tag "hoofdgerecht".
+  - *Eiwitbron:* het zwaarste eiwitrijke ingrediënt (minstens 10 % van het bekende gewicht). Vlees en vis gaan voor ei, tofu of peulvruchten. Ei telt niet bij desserts.
+  - *Vegetarisch / vegan:* alleen als elk ingrediënt herkend wordt, aan zijn naam of aan de NEVO-groep van zijn koppeling. Bij een onbekend ingrediënt (bv. "bouillon") komt er geen dieettag.
+  - *Macro's:*
+    - eiwitrijk: ≥ 20 % van de kcal uit eiwit (EU-norm) en ≥ 20 g eiwit per portie;
+    - koolhydraatarm: ≤ 20 g koolhydraten per portie;
+    - licht: ≤ 500 kcal per portie;
+    - vetarm: ≤ 3 g vet per 100 g (EU-norm).
+    - Deze tags komen er alleen bij een dekking van minstens 80 % of bij waarden die je zelf invulde. De drempels staan als vaste waarden in `MACRO_THRESHOLDS`.
+- **BR-REC-28 – Weggehaalde tags.** Een automatische tag die je weghaalt, komt niet terug, ook niet als de regel hem later opnieuw zou geven. Typ je dezelfde naam zelf bij "Eigen tags", dan wordt het jouw tag.
+- **BR-REC-29 – Filters.** Binnen één categorie volstaat één van de gekozen tags (bv. Italiaans of Mexicaans). Tussen categorieën moeten ze allemaal kloppen (bv. Italiaans en vegetarisch).
+- **BR-REC-30 – Synoniemen en families.**
+  - Namen worden genormaliseerd: Nederlands, enkelvoud, zonder kleur ("2 rode paprika's" wordt "paprika"), met synoniemen ("kippenborst" = "kipfilet", "knoflook" = "look").
+  - Een familie is één niveau hoger: kipfilet en kippendij horen allebei bij kip, basmatirijst bij rijst.
+  - Zoeken in de lijst gebruikt ook de genormaliseerde namen. Zo vindt "kipfilet" ook een recept met kippenborst.
+- **BR-REC-31 – Wat kan ik maken?**
+  - Een recept verschijnt als minstens X van je ingrediënten erin zitten. X staat standaard op 3 en is instelbaar van 1 tot 10. Een familiematch ("bijna") telt mee voor X, maar weegt maar half in de rangorde.
+  - De volgorde: eerst het meeste dat je hebt, dan het minste dat ontbreekt.
+  - De basisvoorraad (standaard zout, peper, olie, olijfolie, water, bloem en suiker; aanpasbaar) telt niet als "heb je" en niet als "ontbreekt".
+  - Optionele ingrediënten staan apart en tellen niet als ontbrekend.
+
+### Acceptatiecriteria – fase 4
+
+```
+Scenario: Keuken
+  Given een recept "Taco's met kip" met tortilla's, avocado, limoen en koriander
+  Then krijgt het de automatische tags "mexicaans", "kip" en "hoofdgerecht"
+
+Scenario: Weggehaalde tag
+  Given ik haal de tag "mexicaans" weg en bewaar
+  Then komt "mexicaans" niet terug, ook niet na opnieuw bewaren
+
+Scenario: Eiwitrijk
+  Given een recept met 25 g eiwit en 400 kcal per portie
+  Then krijgt het "eiwitrijk"
+
+Scenario: Wat kan ik maken
+  Given ik kies kipfilet, paprika, ui en rijst
+  Then staat een recept met kippenborst, paprika, ui en rijst bovenaan met 4 ✓
+  And verschijnt een recept met maar 2 overeenkomsten niet bij X = 3
+  And tellen zout en peper niet als ontbrekend
+
+Scenario: Filters
+  Given ik kies "italiaans" en "mexicaans"
+  Then zie ik recepten uit beide keukens
+  When ik ook "hoofdgerecht" kies
+  Then zie ik alleen de hoofdgerechten daarvan
+```
+
+**Dekking door tests (fase 4)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Keuken | `src/recipes/tags.test.ts`; in de browser getest |
+| Weggehaalde tag | `src/recipes/tags.test.ts` (`effectiveTags`); in de browser getest (bewaren, `verwijderdeAutoTags`) |
+| Eiwitrijk | `src/recipes/tags.test.ts` |
+| Wat kan ik maken | `src/recipes/tags.test.ts` (`whatCanIMake`); in de browser getest |
+| Filters | `src/recipes/recipes.test.ts`; in de browser getest |
+| Vegetarisch / vegan, dekking, twijfel | `src/recipes/tags.test.ts` |

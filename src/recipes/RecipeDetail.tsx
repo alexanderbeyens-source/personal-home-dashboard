@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "../components/Icon";
-import type { LibraryEntry, MacroKey, Recipe, RecipeIngredient } from "../types";
+import type { LibraryEntry, MacroKey, Recipe, RecipeIngredient, RecipeTag } from "../types";
 import { HerkomstLabel, HerkomstLegend, RecipePhoto, ScoreBadge } from "./parts";
 import { formatMinutes, sourceLabel } from "./recipes";
 import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor } from "./scale";
@@ -36,8 +36,10 @@ export function PortionStepper({ portions, onChange, base }: { portions: number;
   );
 }
 
-export function RecipeDetail({ recipe, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto }: {
+export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto }: {
   recipe: Recipe;
+  /** Own and automatic tags, as the list shows them. */
+  tags: RecipeTag[];
   /** The ingredient library, to name the sources of the calculated macros. */
   library?: Map<string, LibraryEntry>;
   unsaved: boolean;
@@ -83,9 +85,9 @@ export function RecipeDetail({ recipe, library, unsaved, photoPreview, photoStat
               : <span>{sourceLabel(recipe)}</span>}
             {recipe.bron.auteur && <span>{recipe.bron.auteur}</span>}
           </p>
-          {recipe.tags.length > 0 && (
+          {tags.length > 0 && (
             <ul className="recipe-tags" aria-label="Tags">
-              {recipe.tags.map((tag) => <li key={tag.naam} className={tag.herkomst === "auto" ? "is-auto" : undefined}>{tag.naam}{tag.herkomst === "auto" && <span className="visually-hidden"> (automatisch)</span>}</li>)}
+              {tags.map((tag) => <li key={tag.naam} className={tag.herkomst === "auto" ? "is-auto" : undefined}>{tag.naam}{tag.herkomst === "auto" && <span className="visually-hidden"> (automatisch)</span>}</li>)}
             </ul>
           )}
           {unsaved && <p className="book-unsaved">niet opgeslagen</p>}

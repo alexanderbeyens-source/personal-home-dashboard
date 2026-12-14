@@ -8,6 +8,7 @@ import { newId, parseScoreInput, shortId, sourceTypeFromUrl } from "./recipes";
 import { ingredientsToText, parseIngredients, parseSteps, stepsToText } from "./units";
 import { computeMacros, libraryResolver, preferredKey, recipeMacros, withLinks } from "./nutrition";
 import { NutritionPanel } from "./NutritionPanel";
+import { autoTags, categoryOf } from "./tags";
 import type { NutritionState } from "./useNutrition";
 
 const MACRO_FIELDS: { key: MacroKey; label: string; unit: string }[] = [
@@ -65,7 +66,8 @@ function initialForm(recipe: Recipe | null): FormState {
     ingredienten: recipe ? ingredientsToText(recipe.ingredienten) : "",
     stappen: recipe ? stepsToText(recipe.stappen) : "",
     macros: { kcal: numberText(macros?.kcal?.waarde), eiwit: numberText(macros?.eiwit?.waarde), koolhydraten: numberText(macros?.koolhydraten?.waarde), vet: numberText(macros?.vet?.waarde) },
-    tags: recipe?.tags.map((tag) => tag.naam).join(", ") ?? "",
+    // Only your own tags are text; automatic tags are chips you can remove.
+    tags: recipe?.tags.filter((tag) => tag.herkomst === "handmatig").map((tag) => tag.naam).join(", ") ?? "",
     notities: recipe?.notities ?? "",
     score: recipe?.score !== null && recipe?.score !== undefined ? formatScore(recipe.score) : "",
     favoriet: recipe?.favoriet ?? false,
@@ -107,10 +109,12 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   const [photoBusy, setPhotoBusy] = useState(false);
   const [laterBusy, setLaterBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removedAuto, setRemovedAuto] = useState<string[]>(recipe?.verwijderdeAutoTags ?? []);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const id = useMemo(() => recipe?.id ?? newId(), [recipe]);
   // An import under review is never saved yet, so leaving it always asks first.
-  const dirty = Boolean(review) || photo !== undefined || JSON.stringify(form) !== JSON.stringify(initial);
+  const dirty = Boolean(review) || photo !== undefined || JSON.stringify(form) !== JSON.stringify(initial)
+    || JSON.stringify(removedAuto) !== JSON.stringify(recipe?.verwijderdeAutoTags ?? []);
 
   // The source photo arrives after the form opens; a photo you already chose wins.
   const initialPhoto = review?.initialPhoto;
@@ -140,6 +144,16 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     const parsed = parseNumberInput(form.porties, "Porties", { min: 0.5, max: 100 });
     return parsed.ok ? parsed.value : null;
   }, [form.porties]);
+
+  // Automatic tags as the recipe stands now (title, ingredients, calculated macros).
+  const ownTagNames = useMemo(() => [...new Set(form.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))], [form.tags]);
+  const liveAutoTags = useMemo(() => {
+    const macros = recipeMacros(macroResult, portionsValue);
+    return autoTags({ titel: { waarde: form.titel, herkomst: "handmatig" }, ingredienten: withLinks(ingredients, macroResult), macros }, nutrition.library)
+      .filter((tag) => !ownTagNames.includes(tag.naam));
+  }, [form.titel, ingredients, macroResult, portionsValue, nutrition.library, ownTagNames]);
+  const activeAutoTags = liveAutoTags.filter((tag) => !removedAuto.includes(tag.naam));
+  const removedShown = liveAutoTags.filter((tag) => removedAuto.includes(tag.naam));
 
   // Ask NEVO for a sure match for every ingredient that is not linked yet.
   const { propose } = nutrition;
@@ -209,12 +223,10 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     }
     const hasMacros = MACRO_FIELDS.some((field) => macros[field.key] !== null);
 
-    const tagNames = [...new Set(form.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
-    if (tagNames.some((tag) => tag.length > 40)) return fail("Een tag is hoogstens 40 tekens.");
-    const previousTags = new Map((recipe?.tags ?? []).map((tag) => [tag.naam, tag]));
-    const tags: RecipeTag[] = tagNames.slice(0, 30).map((naam) => previousTags.get(naam) ?? { naam, categorie: "eigen", herkomst: "handmatig" });
-    // An automatic tag you remove does not come back (phase 4).
-    const removedAuto = (recipe?.tags ?? []).filter((tag) => tag.herkomst === "auto" && !tagNames.includes(tag.naam)).map((tag) => tag.naam);
+    if (ownTagNames.some((tag) => tag.length > 40)) return fail("Een tag is hoogstens 40 tekens.");
+    // Your own tags (a name the rules also know keeps that category), then the automatic ones.
+    const ownTags: RecipeTag[] = ownTagNames.map((naam) => ({ naam, categorie: categoryOf(naam), herkomst: "handmatig" }));
+    const tags: RecipeTag[] = [...ownTags, ...activeAutoTags].slice(0, 30);
 
     const sourceType = url ? (recipe?.bron.url === url ? recipe.bron.type : sourceTypeFromUrl(url)) : recipe && recipe.bron.type !== "eigen" && !recipe.bron.url ? recipe.bron.type : "eigen";
     return {
@@ -229,7 +241,8 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
       // Per 100 g and the coverage only describe the calculation, so they go when you type your own values.
       macros: { perPortie: hasMacros ? macros : null, per100g: ownMacros ? null : calculated.per100g, dekking: ownMacros ? null : calculated.dekking },
       tags,
-      verwijderdeAutoTags: [...new Set([...(recipe?.verwijderdeAutoTags ?? []), ...removedAuto])],
+      // An automatic tag you removed does not come back, unless you type it yourself (BR-REC-28).
+      verwijderdeAutoTags: removedAuto.filter((naam) => !ownTagNames.includes(naam)).slice(0, 50),
       notities: form.notities.trim() || null,
       score: score.score,
       favoriet: form.favoriet,
@@ -345,7 +358,29 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         ))}
       </fieldset>
 
-      <label className="book-wide">Tags<input value={form.tags} placeholder="snel, ovenschotel" onChange={set("tags")} /></label>
+      <label className="book-wide">Eigen tags<input value={form.tags} placeholder="snel, ovenschotel" onChange={set("tags")} aria-describedby="recipe-tags-help" /></label>
+      <p id="recipe-tags-help" className="recipe-help book-wide">Gescheiden door komma's.</p>
+      <div className="book-wide recipe-autotags" role="group" aria-labelledby="recipe-autotags-title">
+        <p id="recipe-autotags-title" className="recipe-autotags-title">Automatische tags</p>
+        {activeAutoTags.length ? (
+          <ul className="recipe-tags">
+            {activeAutoTags.map((tag) => (
+              <li key={tag.naam} className="is-auto">
+                {tag.naam}
+                <button type="button" aria-label={`Tag ${tag.naam} weghalen`} onClick={() => setRemovedAuto((current) => [...new Set([...current, tag.naam])])}>×</button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="recipe-muted">Nog geen: ze volgen uit de titel, de ingrediënten en de macro's.</p>}
+        {removedShown.length > 0 && (
+          <p className="recipe-help">
+            Weggehaald (komt niet terug):{" "}
+            {removedShown.map((tag) => (
+              <button key={tag.naam} type="button" className="recipe-link-button" onClick={() => setRemovedAuto((current) => current.filter((naam) => naam !== tag.naam))}>{tag.naam} terugzetten</button>
+            ))}
+          </p>
+        )}
+      </div>
       <label>Score (0–10)<input inputMode="decimal" value={form.score} maxLength={4} onChange={set("score")} /></label>
       <label className="recipe-check">
         <input type="checkbox" checked={form.favoriet} onChange={(event) => setForm((current) => ({ ...current, favoriet: event.target.checked }))} />
