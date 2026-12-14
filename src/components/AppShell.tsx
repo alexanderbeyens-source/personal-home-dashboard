@@ -47,6 +47,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/gezondheid", label: "Gezondheid", icon: "heart" },
       { href: "/boeken", label: "Boeken", icon: "book" },
+      { href: "/recepten", label: "Recepten", icon: "pot" },
       { href: "/bakken", label: "Bakken", icon: "bread" },
     ],
   },

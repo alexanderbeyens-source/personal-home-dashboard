@@ -1,0 +1,207 @@
+import { useMemo, useState } from "react";
+import { AppShell, type PageProps } from "../components/AppShell";
+import { Icon } from "../components/Icon";
+import { Panel, ResourceState } from "../components/Panel";
+import { CookingMode } from "../recipes/CookingMode";
+import { RecipeDetail } from "../recipes/RecipeDetail";
+import { RecipeEditor, type PhotoChoice } from "../recipes/RecipeEditor";
+import { useRecipeRoute } from "../recipes/navigation";
+import { RecipePhoto, ScoreBadge } from "../recipes/parts";
+import {
+  NO_FILTERS,
+  filterRecipes,
+  formatMinutes,
+  hasFilters,
+  sortRecipes,
+  sourceLabel,
+  tagOptions,
+  type RecipeFilters,
+  type RecipeSort,
+} from "../recipes/recipes";
+import { useRecipes } from "../recipes/useRecipes";
+import type { Recipe } from "../types";
+
+const PAGE_SIZE = 24;
+
+function RecipeCard({ recipe, unsaved, preview, onOpen }: { recipe: Recipe; unsaved: boolean; preview: string | null | undefined; onOpen: () => void }) {
+  const time = recipe.tijden.totaal ?? recipe.tijden.voorbereiding;
+  const meta = [time ? formatMinutes(time.waarde) : null, sourceLabel(recipe)].filter(Boolean);
+  return (
+    <li className={`recipe-card${unsaved ? " is-unsaved" : ""}`}>
+      <a href={`/recepten/${recipe.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); onOpen(); }}>
+        <RecipePhoto recipe={recipe} preview={preview} size="card" />
+        <span className="recipe-card-text">
+          <strong>{recipe.titel.waarde}</strong>
+          <small>{meta.join(" · ")}</small>
+          {unsaved && <small className="book-unsaved">niet opgeslagen</small>}
+        </span>
+        <span className="recipe-card-badges">
+          {recipe.favoriet && <span className="recipe-card-fav" aria-label="Favoriet"><Icon name="star" size={16} /></span>}
+          <ScoreBadge score={recipe.score} />
+        </span>
+      </a>
+    </li>
+  );
+}
+
+export function RecipesPage(props: PageProps) {
+  const state = useRecipes(props.csrfToken);
+  const { resource, recipes, pending, unsavedIds, photos, photoStatus, mutate, setPhoto, retryPhoto, retryAll, discard, stale } = state;
+  const { route, navigate } = useRecipeRoute();
+  const [filters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
+  const [sort, setSort] = useState<RecipeSort>("nieuwste");
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const [cookPortions, setCookPortions] = useState<number | null>(null);
+
+  const all = useMemo(() => recipes ?? [], [recipes]);
+  const shown = useMemo(() => sortRecipes(filterRecipes(all, filters), sort), [all, filters, sort]);
+  const tags = useMemo(() => tagOptions(all), [all]);
+  const failed = pending.filter((change) => change.error !== null);
+  const filtered = hasFilters(filters);
+  const current = "id" in route ? all.find((recipe) => recipe.id === route.id) ?? null : null;
+  const preview = (id: string) => (photos.has(id) ? photos.get(id)!.preview : undefined);
+
+  function save(recipe: Recipe, photo: PhotoChoice | undefined, existing: Recipe | null) {
+    if (existing) {
+      const changes: Partial<Recipe> = {};
+      for (const key of ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "score", "favoriet"] as const) {
+        if (JSON.stringify(recipe[key]) !== JSON.stringify(existing[key])) (changes as Record<string, unknown>)[key] = recipe[key];
+      }
+      if (Object.keys(changes).length) mutate({ type: "update", id: existing.id, changes }, `Gewijzigd: ${recipe.titel.waarde}`);
+    } else {
+      mutate({ type: "add", recipe }, `Toegevoegd: ${recipe.titel.waarde}`);
+    }
+    if (photo) setPhoto(recipe.id, photo.data, photo.preview);
+    navigate({ view: "detail", id: recipe.id }, { replace: true });
+  }
+
+  const missing = (
+    <div className="recipe-missing">
+      <p className="empty-state">{recipes ? "Dit recept bestaat niet (meer)." : "Recept laden…"}</p>
+      <button type="button" className="button-ghost" onClick={() => navigate({ view: "lijst" })}>Naar alle recepten</button>
+    </div>
+  );
+
+  let content;
+  if (!recipes) {
+    content = (
+      <Panel title="Recepten" icon="pot" resource={resource} stale={stale}>
+        {resource.notConfigured
+          ? <p className="empty-state">Er is nog geen data-repository gekoppeld. Zet GITHUB_DATA_TOKEN en GITHUB_DATA_REPO op de server (dezelfde als voor Boeken).</p>
+          : <ResourceState loading={resource.loading} empty="De recepten konden niet geladen worden." />}
+      </Panel>
+    );
+  } else if (route.view === "nieuw" || route.view === "bewerken") {
+    const existing = route.view === "bewerken" ? current : null;
+    content = route.view === "bewerken" && !existing ? missing : (
+      <Panel title={existing ? "Recept bewerken" : "Nieuw recept"} icon="pot" resource={resource} stale={stale}>
+        <RecipeEditor
+          key={existing?.id ?? "nieuw"}
+          recipe={existing}
+          currentPhoto={existing ? preview(existing.id) : undefined}
+          onSave={(recipe, photo) => save(recipe, photo, existing)}
+          onCancel={() => (existing ? navigate({ view: "detail", id: existing.id }) : navigate({ view: "lijst" }))}
+          onDelete={existing ? () => { mutate({ type: "delete", id: existing.id }, `Verwijderd: ${existing.titel.waarde}`); navigate({ view: "lijst" }, { replace: true }); } : undefined}
+        />
+      </Panel>
+    );
+  } else if (route.view === "detail" || route.view === "koken") {
+    content = !current ? missing : (
+      <>
+        <RecipeDetail
+          key={current.id}
+          recipe={current}
+          unsaved={unsavedIds.has(current.id)}
+          photoPreview={preview(current.id)}
+          photoStatus={photoStatus.get(current.id)}
+          onBack={() => navigate({ view: "lijst" })}
+          onEdit={() => navigate({ view: "bewerken", id: current.id })}
+          onCook={(portions) => { setCookPortions(portions); navigate({ view: "koken", id: current.id }); }}
+          onToggleFavorite={() => mutate({ type: "update", id: current.id, changes: { favoriet: !current.favoriet } }, `${current.favoriet ? "Geen favoriet meer" : "Favoriet"}: ${current.titel.waarde}`)}
+          onRetryPhoto={() => void retryPhoto(current.id)}
+        />
+        {route.view === "koken" && <CookingMode recipe={current} initialPortions={cookPortions} onClose={() => navigate({ view: "detail", id: current.id }, { replace: true })} />}
+      </>
+    );
+  } else {
+    content = (
+      <Panel title="Mijn recepten" icon="pot" resource={resource} stale={stale}>
+        <div className="recipe-toolbar">
+          <label className="book-search">
+            <span className="visually-hidden">Zoek op titel, ingrediënt of tag</span>
+            <input type="search" value={filters.query} placeholder="Zoek op titel of ingrediënt" onChange={(event) => { setFilters({ ...filters, query: event.target.value }); setVisible(PAGE_SIZE); }} />
+          </label>
+          <label className="book-sort">
+            <span className="visually-hidden">Sorteren</span>
+            <select value={sort} onChange={(event) => setSort(event.target.value as RecipeSort)} aria-label="Sorteren">
+              <option value="nieuwste">Nieuwste eerst</option>
+              <option value="score">Hoogste score</option>
+              <option value="titel">Titel A–Z</option>
+              <option value="tijd">Snelste eerst</option>
+            </select>
+          </label>
+        </div>
+        <div className="recipe-chips" role="group" aria-label="Filters">
+          <button type="button" className={`recipe-chip${filters.favorieten ? " is-active" : ""}`} aria-pressed={filters.favorieten} onClick={() => setFilters({ ...filters, favorieten: !filters.favorieten })}>
+            <Icon name="star" size={14} /> Favorieten
+          </button>
+          {tags.slice(0, 12).map((tag) => {
+            const active = filters.tags.includes(tag.naam);
+            return (
+              <button key={tag.naam} type="button" className={`recipe-chip${active ? " is-active" : ""}`} aria-pressed={active} onClick={() => setFilters({ ...filters, tags: active ? filters.tags.filter((entry) => entry !== tag.naam) : [...filters.tags, tag.naam] })}>
+                {tag.naam}
+              </button>
+            );
+          })}
+          {filtered && <button type="button" className="recipe-chip is-clear" onClick={() => setFilters(NO_FILTERS)}>Wis filters</button>}
+        </div>
+        <p className="visually-hidden" role="status" aria-live="polite">{filtered ? `${shown.length} van ${all.length} recepten` : `${all.length} recepten`}</p>
+        {shown.length ? (
+          <>
+            <ul className="recipe-grid">
+              {shown.slice(0, visible).map((recipe) => (
+                <RecipeCard key={recipe.id} recipe={recipe} unsaved={unsavedIds.has(recipe.id)} preview={preview(recipe.id)} onOpen={() => navigate({ view: "detail", id: recipe.id })} />
+              ))}
+            </ul>
+            {shown.length > visible && (
+              <button className="button-secondary is-block" type="button" onClick={() => setVisible((value) => value + PAGE_SIZE)}>Toon meer ({shown.length - visible})</button>
+            )}
+          </>
+        ) : all.length ? (
+          <p className="empty-state">Geen recepten die hierbij passen. <button type="button" className="button-ghost" onClick={() => setFilters(NO_FILTERS)}>Wis filters</button></p>
+        ) : (
+          <div className="recipe-empty">
+            <p className="empty-state">Nog geen recepten. Voeg je eerste recept toe; importeren uit links en screenshots volgt in een volgende fase.</p>
+            <button type="button" className="button-primary" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button>
+          </div>
+        )}
+      </Panel>
+    );
+  }
+
+  return (
+    <AppShell
+      {...props}
+      title="Recepten"
+      intro={route.view === "lijst" ? <p>Je recepten staan in je privé data-repository op GitHub; elke wijziging is een commit.</p> : undefined}
+      actions={route.view === "lijst" && recipes ? <button type="button" className="button-primary" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button> : undefined}
+    >
+      {(failed.length > 0 || [...photoStatus.values()].some((status) => status.state === "fout")) && (
+        <div className="notice-list book-pending" role="alert">
+          {failed.length > 0 && <p><strong>Niet opgeslagen:</strong> {failed.map((change) => change.label).join(" · ")}</p>}
+          {failed.length > 0 && <p className="book-pending-reason">{failed[failed.length - 1].error}</p>}
+          {failed.length === 0 && <p><strong>Een foto is niet bewaard.</strong></p>}
+          <div className="book-actions">
+            <button className="button-primary" type="button" onClick={retryAll}>Opnieuw proberen</button>
+            {failed.map((change) => (
+              <button key={change.key} className="button-ghost" type="button" onClick={() => { if (window.confirm(`Wijziging "${change.label}" verwerpen?`)) discard(change.key); }}>
+                Verwerp "{change.label}"
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {content}
+    </AppShell>
+  );
+}

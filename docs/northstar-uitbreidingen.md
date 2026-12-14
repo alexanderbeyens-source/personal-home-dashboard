@@ -311,3 +311,11 @@ Tip: laat Claude Code na elke PR de acceptatiecriteria overlopen en per scenario
 **Later (na de drie onderdelen)**
 
 - **Kimchi-fermentatielogboek** als tweede module in de tab Bakken: per batch startdatum, zoutpercentage, ingrediënten en dagelijkse notities over smaak en zuurte, met een herinnering om te proeven. Wordt later uitgewerkt met eigen business rules en acceptatiecriteria.
+
+## 7. Recepten (tab Recepten)
+
+Beslist op 14 december 2026. De volledige specificatie (opslag, datamodel, business rules BR-REC-01 t.e.m. BR-REC-11 en acceptatiecriteria) staat in een apart document: [`docs/recepten.md`](recepten.md).
+
+- Opslag in `northstar-data/recepten/` (`recepten.json` en `fotos/`), zelfde token als Boeken.
+- Bouw in zes fasen, elk een eigen PR: basis, import zonder AI, macro's (NEVO + Open Food Facts), tags en "Wat kan ik maken?", AI-import (Gemini free tier met harde maandlimiet), bulkimport.
+- €0 extra kosten; AI blijft optioneel en de app werkt volledig zonder.

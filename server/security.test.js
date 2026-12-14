@@ -85,6 +85,8 @@ describe("protected API routes", () => {
       "/api/vehicle",
       "/api/books",
       "/api/books/search?q=dune",
+      "/api/recepten",
+      "/api/recepten/foto/00000000-0000-4000-8000-000000000001",
       "/api/fpl",
       "/api/fpl/details",
       "/api/smartcar/connect",
@@ -290,6 +292,53 @@ describe("protected API routes", () => {
     expect((await post("/api/books/finish", { id: "../../etc", csrfToken })).status).toBe(400);
     // Notes of a few thousand characters fit within the larger body limit for books.
     expect((await post("/api/books/add", { ...newBook, book: { ...newBook.book, notes: "x".repeat(4000) } })).status).toBe(503);
+  });
+
+  it("protects the recipe write and photo routes with origin, session, CSRF token and size checks", async () => {
+    const server = await startServer({ GITHUB_DATA_TOKEN: "", GITHUB_DATA_REPO: "" });
+    child = server.child;
+    const { baseUrl } = server;
+    const sessionToken = await encode({
+      token: { githubUserId: allowedGithubId },
+      secret: authSecret,
+      salt: sessionCookieName,
+    });
+    const csrfToken = "c".repeat(64);
+    const csrfCookie = `authjs.csrf-token=${encodeURIComponent(`${csrfToken}|${createHash("sha256").update(`${csrfToken}${authSecret}`).digest("hex")}`)}`;
+    const session = `${sessionCookieName}=${sessionToken}`;
+    const id = "00000000-0000-4000-8000-000000000001";
+    const post = (route, body, headers = {}) => fetch(`${baseUrl}${route}`, {
+      method: "POST",
+      headers: { origin: baseUrl, "content-type": "application/json", cookie: `${session}; ${csrfCookie}`, ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+    const newRecipe = { recipe: { id, titel: { waarde: "Pasta" } }, csrfToken };
+
+    expect((await fetch(`${baseUrl}/api/recepten/add`)).status).toBe(405);
+    expect((await fetch(`${baseUrl}/api/recepten`, { method: "POST" })).status).toBe(405);
+    expect((await fetch(`${baseUrl}/api/recepten/foto/${id}`, { method: "POST" })).status).toBe(405);
+    expect((await post("/api/recepten/add", newRecipe, { cookie: csrfCookie })).status).toBe(401);
+    expect((await post("/api/recepten/add", newRecipe, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post("/api/recepten/add", { ...newRecipe, csrfToken: "d".repeat(64) })).status).toBe(403);
+    expect((await post("/api/recepten/add", newRecipe, { cookie: session })).status).toBe(403);
+    expect((await post("/api/recepten/add", newRecipe, { "content-type": "text/plain" })).status).toBe(415);
+    expect((await post("/api/recepten/add", { ...newRecipe, padding: "x".repeat(300 * 1024) })).status).toBe(413);
+    expect((await post("/api/recepten/foto", { id, data: "x".repeat(700 * 1024), csrfToken })).status).toBe(413);
+    for (const route of ["/api/recepten/add", "/api/recepten/update", "/api/recepten/delete", "/api/recepten/foto"]) {
+      const body = route.endsWith("/add") ? newRecipe : route.endsWith("/foto") ? { id, data: null, csrfToken } : { id, csrfToken };
+      expect((await post(route, body, { cookie: csrfCookie })).status).toBe(401);
+      expect((await post(route, { ...body, csrfToken: "d".repeat(64) })).status).toBe(403);
+      const accepted = await post(route, body);
+      expect(accepted.status).toBe(503);
+      expect(await accepted.json()).toEqual({ error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" });
+    }
+    expect((await post("/api/recepten/delete", { id: "../../etc", csrfToken })).status).toBe(400);
+    expect((await post("/api/recepten/foto", { id: "../../etc", data: null, csrfToken })).status).toBe(400);
+    // The photo itself: a session is required, and an invalid id never reaches GitHub.
+    expect((await fetch(`${baseUrl}/api/recepten/foto/${id}`)).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/recepten/foto/../books`, { headers: { cookie: session } })).status).not.toBe(200);
+    expect((await fetch(`${baseUrl}/api/recepten/foto/geen-id`, { headers: { cookie: session } })).status).toBe(404);
+    expect((await fetch(`${baseUrl}/api/recepten/foto/${id}`, { headers: { cookie: session } })).status).toBe(503);
   });
 
   it("allows Open Library covers in the content security policy", async () => {

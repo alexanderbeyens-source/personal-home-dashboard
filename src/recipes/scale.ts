@@ -1,0 +1,81 @@
+// Portion scaling (BR-REC-03): quantities are multiplied live and rounded to something you can
+// measure; per-portion macros stay the same and the totals scale with the number of portions.
+
+import { LOCALE } from "../format";
+import type { MacroKey, Recipe, RecipeIngredient } from "../types";
+
+const MEASURED = new Set(["g", "ml", "mg", "cl", "dl"]);
+const LARGE = new Set(["kg", "l"]);
+const NICE_FRACTIONS: [number, string][] = [[0, ""], [0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"], [1, ""]];
+
+const decimal = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+const twoDecimals = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
+
+/** Rounds a scaled amount the way you would measure it: 333 g → 335 g, 1,5 ui → 1½ ui. */
+export function formatAmount(value: number, unit: string | null) {
+  if (unit && MEASURED.has(unit)) {
+    if (value < 10) return decimal.format(Math.round(value * 10) / 10);
+    if (value < 100) return decimal.format(Math.round(value));
+    if (value < 1000) return decimal.format(Math.round(value / 5) * 5);
+    return decimal.format(Math.round(value / 10) * 10);
+  }
+  if (unit && LARGE.has(unit)) return twoDecimals.format(Math.round(value * 100) / 100);
+  // Pieces and spoons: a fraction where it is close, otherwise one decimal.
+  const whole = Math.floor(value);
+  const rest = value - whole;
+  const nearest = NICE_FRACTIONS.reduce((best, entry) => (Math.abs(entry[0] - rest) < Math.abs(best[0] - rest) ? entry : best));
+  if (Math.abs(nearest[0] - rest) <= 0.04) {
+    const total = whole + (nearest[0] === 1 ? 1 : 0);
+    if (!nearest[1]) return String(total);
+    return `${whole > 0 ? whole : ""}${nearest[1]}`;
+  }
+  return decimal.format(Math.round(value * 10) / 10);
+}
+
+const PLURALS: Record<string, string> = {
+  teentje: "teentjes", blik: "blikken", snufje: "snufjes", scheutje: "scheutjes", takje: "takjes", plak: "plakken",
+  zakje: "zakjes", stengel: "stengels", kopje: "kopjes", pak: "pakken", bos: "bossen", stuk: "stuks",
+};
+
+/** The scaled quantity of an ingredient as text ("335 g", "2–3 teentjes"), or "" without quantity. */
+export function formatQuantity(ingredient: RecipeIngredient, factor: number) {
+  if (!ingredient.hoeveelheid) return "";
+  const unit = ingredient.eenheid?.waarde ?? null;
+  const from = formatAmount(ingredient.hoeveelheid.waarde * factor, unit);
+  const amount = ingredient.hoeveelheidTot !== null ? `${from}–${formatAmount(ingredient.hoeveelheidTot * factor, unit)}` : from;
+  if (!unit) return amount;
+  const largest = (ingredient.hoeveelheidTot ?? ingredient.hoeveelheid.waarde) * factor;
+  return `${amount} ${largest > 1 && PLURALS[unit] ? PLURALS[unit] : unit}`;
+}
+
+export function basePortions(recipe: Pick<Recipe, "porties">) {
+  return recipe.porties?.waarde ?? null;
+}
+
+/** The factor to go from the recipe's own number of portions to the chosen one. */
+export function scaleFactor(recipe: Pick<Recipe, "porties">, portions: number) {
+  const base = basePortions(recipe);
+  return base && portions > 0 ? portions / base : 1;
+}
+
+/** Steps of the portion stepper: halves below 2, then whole portions. */
+export function nextPortions(current: number, direction: 1 | -1) {
+  if (direction > 0) return current < 2 ? Math.min(2, current + 0.5) : Math.min(100, Math.floor(current) + 1);
+  if (current <= 2) return Math.max(0.5, current - 0.5);
+  return Math.ceil(current) - 1;
+}
+
+/** Macro totals for the chosen number of portions (null where the value is unknown, never 0). */
+export function macroTotals(recipe: Pick<Recipe, "macros">, portions: number): Record<MacroKey, number | null> | null {
+  const perPortion = recipe.macros.perPortie;
+  if (!perPortion) return null;
+  const total = (key: MacroKey) => {
+    const value = perPortion[key]?.waarde;
+    return typeof value === "number" ? Math.round(value * portions * 10) / 10 : null;
+  };
+  return { kcal: total("kcal"), eiwit: total("eiwit"), koolhydraten: total("koolhydraten"), vet: total("vet") };
+}
+
+export function formatNumber(value: number) {
+  return decimal.format(value);
+}
