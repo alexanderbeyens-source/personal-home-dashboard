@@ -22,6 +22,8 @@ import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js"
 import { booksConfigFromEnv, createBookLookup, createBookSearch, createBooksService } from "./books.js";
 import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.js";
 import { createRecipesService, recipesConfigFromEnv } from "./recipes.js";
+import { createRecipeImporter, imageType } from "./recipe-import.js";
+import { safeFetch } from "./safe-fetch.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
 
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -506,7 +508,18 @@ const recipesService = createRecipesService({
     if (!/^[0-9a-f]{40}$/.test(sha)) throw upstreamError("GitHub returned an invalid blob id.", { kind: "invalid-response" });
     return githubDataApi(config, "GET", `git/blobs/${sha}`, null, 40 * 1024 * 1024);
   },
-  onError: (error) => logFetchFailure("Recipes", "photo-cleanup", error),
+  onError: (error) => logFetchFailure("Recipes", "cleanup", error),
+});
+
+// Recipe import from a pasted link: only public addresses (server/safe-fetch.js), and the
+// link itself is never logged.
+const recipeImporter = createRecipeImporter({
+  fetchPage: (url, options) => safeFetch(url, options),
+  fetchJson: async (url) => {
+    const result = await safeFetch(url, { accept: "application/json", maxBytes: 256 * 1024 });
+    if (result.status !== 200) throw upstreamError("Data source returned an error status.", { status: result.status });
+    return JSON.parse(result.body.toString("utf8"));
+  },
 });
 
 // Daily newsletter: JSON files that the owner's scheduled task writes into the same data
@@ -881,6 +894,11 @@ async function routeApiUncached(url) {
     return recipesService.get({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/recepten/concepten") {
+    requireRecipesConfig();
+    return recipesService.getConcepts({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
   if (url.pathname === "/api/tasks") {
     if (!tasksConfigFromEnv(process.env)) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
     return tasksService.get({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1125,7 +1143,7 @@ async function handleRecipeWrite(request, response, url) {
   if (!body) return;
   const type = RECIPE_OPERATIONS[url.pathname];
   const operation = type === "add"
-    ? { type, recipe: body.recipe, confirmDuplicate: body.confirmDuplicate === true }
+    ? { type, recipe: body.recipe, confirmDuplicate: body.confirmDuplicate === true, conceptId: typeof body.conceptId === "string" && RECIPE_ID.test(body.conceptId) ? body.conceptId : null }
     : { type, id: body.id, changes: body.changes };
   if (type !== "add" && (typeof body.id !== "string" || !RECIPE_ID.test(body.id))) {
     return sendJson(response, 400, { error: "Ongeldig recept." });
@@ -1137,6 +1155,66 @@ async function handleRecipeWrite(request, response, url) {
   } catch (error) {
     if (error.code === "duplicate") return sendJson(response, 409, { error: error.message, code: "duplicate" });
     return sendApiError(response, url.pathname, error);
+  }
+}
+
+const CONCEPT_OPERATIONS = { "/api/recepten/concepten/add": "add", "/api/recepten/concepten/delete": "delete" };
+
+// The review queue (concepten.json): { concept } to review later, { id } when handled.
+async function handleConceptWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
+  if (!body) return;
+  const type = CONCEPT_OPERATIONS[url.pathname];
+  if (type === "delete" && (typeof body.id !== "string" || !RECIPE_ID.test(body.id))) {
+    return sendJson(response, 400, { error: "Ongeldig concept." });
+  }
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await recipesService.applyConcept(type === "add" ? { type, concept: body.concept } : { type, id: body.id }));
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+// Import failures name what to do next instead of the generic "temporarily unavailable".
+function sendImportError(response, pathname, error) {
+  if ((error.status ?? 502) < 500) return sendJson(response, error.status, { error: error.message, ...(error.code ? { code: error.code } : {}) });
+  logFetchFailure("Recipe import", pathname, error);
+  return sendJson(response, 502, { error: "De link kon niet opgehaald worden. Kopieer het recept en plak het hieronder." });
+}
+
+// Reads a pasted link: { url } → a draft for the review step (server/recipe-import.js).
+// A POST with the write protections: the server fetches a page on the owner's behalf.
+async function handleRecipeImport(request, response, url) {
+  const body = await readProtectedWrite(request, response);
+  if (!body) return;
+  if (typeof body.url !== "string" || body.url.length > 2000) return sendJson(response, 400, { error: "Dit is geen geldige link." });
+  try {
+    return sendJson(response, 200, await recipeImporter.importUrl(body.url));
+  } catch (error) {
+    return sendImportError(response, url.pathname, error);
+  }
+}
+
+// Fetches the photo of a source (from an import draft) so the browser can compress it:
+// { url } → { data: base64, type }. Only images, at most 4 MB.
+async function handleRecipeImportPhoto(request, response, url) {
+  const body = await readProtectedWrite(request, response);
+  if (!body) return;
+  if (typeof body.url !== "string" || body.url.length > 2000) return sendJson(response, 400, { error: "Ongeldige link van de foto." });
+  try {
+    const result = await safeFetch(body.url, { accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", maxBytes: 4 * 1024 * 1024, timeoutMs: 15000 });
+    if (result.status === 404 || result.status === 403 || result.status === 410) return sendJson(response, 404, { error: "De foto van de bron is niet meer beschikbaar." });
+    if (result.status !== 200) throw upstreamError("Photo source returned an error status.", { status: result.status });
+    const type = imageType(result.body);
+    if (!type) return sendJson(response, 400, { error: "Deze link is geen foto." });
+    return sendJson(response, 200, { data: result.body.toString("base64"), type });
+  } catch (error) {
+    if ((error.status ?? 502) >= 500) {
+      logFetchFailure("Recipe import", url.pathname, error);
+      return sendJson(response, 502, { error: "De foto van de bron kon niet opgehaald worden." });
+    }
+    return sendJson(response, error.status, { error: error.message });
   }
 }
 
@@ -1313,6 +1391,18 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/recepten/foto") {
     return handleRecipePhotoWrite(request, response, url);
+  }
+
+  if (Object.hasOwn(CONCEPT_OPERATIONS, url.pathname)) {
+    return handleConceptWrite(request, response, url);
+  }
+
+  if (url.pathname === "/api/recepten/import") {
+    return handleRecipeImport(request, response, url);
+  }
+
+  if (url.pathname === "/api/recepten/import/foto") {
+    return handleRecipeImportPhoto(request, response, url);
   }
 
   if (url.pathname.startsWith("/api/recepten/foto/")) {

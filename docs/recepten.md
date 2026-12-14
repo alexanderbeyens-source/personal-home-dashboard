@@ -8,8 +8,8 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 
 | Fase | Inhoud | Status |
 | --- | --- | --- |
-| 1. Basis | Opslag, handmatig toevoegen/bewerken/verwijderen, foto, lijst, zoeken, favorieten, score, eenheden omrekenen, porties schalen, kookmodus | deze PR |
-| 2. Import zonder AI | Link (Dagelijkse Kost en andere sites via JSON-LD, TikTok via oEmbed), tekst plakken, Instagram → caption plakken, reviewscherm, conceptenwachtrij | gepland |
+| 1. Basis | Opslag, handmatig toevoegen/bewerken/verwijderen, foto, lijst, zoeken, favorieten, score, eenheden omrekenen, porties schalen, kookmodus | klaar (PR #36) |
+| 2. Import zonder AI | Link (Dagelijkse Kost en andere sites via JSON-LD, TikTok via oEmbed), tekst plakken, Instagram → caption plakken, reviewscherm, wachtrij "Te beoordelen" | klaar (zie §6) |
 | 3. Macro's | NEVO + Open Food Facts, ingrediëntenbibliotheek, macro's met dekking | gepland |
 | 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | gepland |
 | 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | gepland, pas na akkoord |
@@ -21,6 +21,7 @@ Elke volgende fase start pas na akkoord van de eigenaar.
 
 - Privé data-repo `northstar-data`, map `recepten/` (instelbaar met `GITHUB_DATA_RECIPES_DIR`). Zelfde token en repo als Boeken (`GITHUB_DATA_TOKEN`, `GITHUB_DATA_REPO`).
 - `recepten/recepten.json`: `{ "version": 1, "recipes": [...] }`. Bestaat het bestand nog niet, dan toont de app een lege lijst; het bestand wordt pas bij het eerste recept aangemaakt.
+- `recepten/concepten.json`: `{ "version": 1, "concepten": [...] }`, de wachtrij "Te beoordelen" (fase 2). Een concept bevat het recept zoals de import het las (met herkomst per veld), de originele brontekst en de link van de bronfoto.
 - `recepten/fotos/<recept-id>-<willekeurig>.jpg|webp`: één gecomprimeerde foto per recept. Een nieuwe foto krijgt een nieuwe bestandsnaam; de oude wordt daarna verwijderd.
 - Elke wijziging is een commit op `main` van de data-repo (zoals Boeken). De app-repo blijft publiek en bevat geen receptdata.
 - Grote bestanden (> 1 MB) leest de backend via de git-blob-API, omdat de Contents API dan geen inhoud meer meestuurt.
@@ -116,3 +117,85 @@ Scenario: Toegang
 | Kookmodus | handmatig: Wake Lock kan niet in een test (werkt in Safari vanaf iOS 16.4) |
 | Ongeldige score | `server/recipes.test.js`, gedeelde validatie met Boeken |
 | Toegang | `server/security.test.js` |
+
+## 6. Fase 2 – Import zonder AI
+
+### Hoe het werkt
+
+1. Tik op **Importeren** en plak een link, de tekst van het recept, of allebei.
+2. **Ophalen** leest de link op de server:
+   - **Dagelijkse Kost en andere receptensites:** de pagina bevat gestructureerde receptgegevens (schema.org `Recipe`, JSON-LD). Titel, ingrediënten, stappen, porties, tijden, maker en foto worden overgenomen en het controlescherm opent meteen.
+   - **TikTok:** de app vraagt de caption op via de officiële, publieke oEmbed-dienst (zonder login of sleutel). Korte links (`vm.tiktok.com`) worden eerst gevolgd. Op 14 december 2026 gaf oEmbed vanaf onze server **geen** caption meer mee; de app vraagt dan om de caption te plakken. Komt de caption wel mee, dan staat ze al in het tekstvak.
+   - **Instagram:** de server haalt niets op, want Meta geeft captions alleen aan goedgekeurde apps. De app vraagt meteen om de caption te plakken; de link wordt bewaard als bron.
+   - **Een pagina zonder receptgegevens:** de app neemt de titel en de deelfoto (`og:image`) over en vraagt om de ingrediënten en de bereiding te plakken.
+3. **Verwerken** splitst geplakte tekst met vaste regels (`src/recipes/importText.ts`): kopjes als "Ingrediënten" en "Bereiding", hoeveelheden, genummerde stappen, "voor 4 personen". Emoji, opsommingstekens en hashtags vallen weg. Wat de regels niet kunnen plaatsen, komt niet in het recept; het blijft zichtbaar onder "Originele tekst".
+4. Het **controlescherm** toont alles bewerkbaar, met een samenvatting ("Gelezen uit de bron: 7 ingrediënten, 4 stappen; 1 waarde omgerekend"), de labels en de foto van de bron (op de server opgehaald en in de browser verkleind zoals een eigen foto).
+   - **Goedkeuren** bewaart het recept.
+   - **Later beoordelen** zet het in de wachtrij "Te beoordelen".
+   - **Annuleren** gooit de import weg, na bevestiging.
+5. **Te beoordelen** staat boven "Mijn recepten" zolang er concepten zijn. Een concept opent in hetzelfde controlescherm, met daarbij **Niet bewaren**.
+
+Screenshots: zonder AI leest de app geen beelden. Op de iPhone open je de screenshot in Foto's, houd je de tekst ingedrukt (Live Text), kies je "Kopieer" en plak je ze in het tekstvak. Automatisch lezen van screenshots komt in fase 5.
+
+### Business rules
+
+- **BR-REC-12 – Eerst controleren:** Een import wordt pas bewaard na "Goedkeuren" (of als concept na "Later beoordelen"). Niets komt in `recepten.json` zonder dat je het gezien hebt.
+- **BR-REC-13 – Herkomst bij import:** Waarden uit de bron (pagina of geplakte caption) krijgen herkomst "bron", omrekeningen "omgerekend" met het origineel. Wat je in het controlescherm wijzigt, wordt "handmatig" (BR-REC-01). Niets wordt geschat of verzonnen: ontbrekende porties of tijden blijven leeg.
+- **BR-REC-14 – Instagram:** De app haalt niets op bij Instagram en vraagt om de caption. De link (zonder trackingparameters) wordt de bron.
+- **BR-REC-15 – TikTok:** Alleen de publieke oEmbed-dienst. Zonder caption vraagt de app om ze te plakken; de link (zonder trackingparameters) blijft de bron.
+- **BR-REC-16 – Links veilig ophalen:** De server haalt alleen publieke websites op (`server/safe-fetch.js`):
+  - alleen http(s), op de gewone poort, zonder gebruikersnaam of wachtwoord in de link;
+  - geen adressen van het eigen netwerk; dat wordt gecontroleerd op het adres waarmee echt verbonden wordt, ook na elke doorverwijzing;
+  - hoogstens 4 doorverwijzingen, 3 MB per pagina, 4 MB per foto, 12–15 s per verzoek;
+  - de geplakte link komt nooit in de logs.
+- **BR-REC-17 – Wachtrij:** Hetzelfde geïmporteerde recept (zelfde link) staat maar één keer in de wachtrij. "Later beoordelen" op een bestaand concept werkt het bij. Goedkeuren haalt het concept uit de wachtrij. Lukt dat laatste niet, dan blijft het concept staan, en een tweede goedkeuring wordt opgevangen door BR-REC-04. "Niet bewaren" vraagt om bevestiging.
+- **BR-REC-18 – Dubbele link:** Staat een recept met dezelfde link (zonder rekening te houden met `www.`, een slash of parameters) al in je recepten, dan meldt het importscherm dat meteen, met een knop om het te openen. Importeren mag toch (BR-REC-04 vraagt nog eens bij het bewaren).
+
+### Acceptatiecriteria – fase 2
+
+```
+Scenario: Dagelijkse Kost-link
+  Given ik plak een link van dagelijksekost.vrt.be
+  When ik op "Ophalen" tik
+  Then toont het controlescherm titel, alle ingrediënten, stappen, porties en de foto
+  And zegt de samenvatting dat de waarden uit de bron gelezen zijn
+  And wordt er pas iets bewaard na "Goedkeuren"
+
+Scenario: TikTok-link
+  Given ik plak een TikTok-link
+  When TikTok de caption meegeeft
+  Then staat de caption in het tekstvak en wordt ze na "Verwerken" gesplitst
+  When TikTok de caption niet meegeeft
+  Then vraagt de app de caption te plakken en blijft mijn link de bron
+
+Scenario: Instagram-link
+  Given ik plak een Instagram-link
+  Then vraagt de app meteen om de caption of de tekst van een screenshot
+  And wordt de link zonder trackingparameters bewaard als bron
+
+Scenario: Imperiale eenheden in een caption
+  Given ik plak een caption met "2 tbsp olive oil"
+  Then toont het controlescherm "30 ml olive oil" met het label "omgerekend (2 tbsp)"
+
+Scenario: Later beoordelen
+  Given een import in het controlescherm
+  When ik op "Later beoordelen" tik
+  Then staat het recept onder "Te beoordelen" en niet in recepten.json
+  When ik het later open en goedkeur
+  Then staat het in mijn recepten en niet meer onder "Te beoordelen"
+
+Scenario: Link naar het eigen netwerk
+  Given ik (of iemand met mijn sessie) plak http://169.254.169.254/ of een link naar localhost
+  Then weigert de server met een foutmelding, zonder verbinding te maken
+```
+
+**Dekking door tests (fase 2)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Dagelijkse Kost-link | `server/recipe-import.test.js` (JSON-LD lezen) en `src/recipes/importText.test.ts` (herkomst); in de browser getest met een nagebootste server |
+| TikTok-link | `server/recipe-import.test.js` (met en zonder caption, korte link) |
+| Instagram-link | `server/recipe-import.test.js` |
+| Imperiale eenheden in een caption | `src/recipes/importText.test.ts` |
+| Later beoordelen | `server/recipes.test.js` (wachtrij en goedkeuren); in de browser getest |
+| Link naar het eigen netwerk | `server/recipe-import.test.js` en `server/security.test.js` |

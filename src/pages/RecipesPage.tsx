@@ -5,6 +5,8 @@ import { Panel, ResourceState } from "../components/Panel";
 import { CookingMode } from "../recipes/CookingMode";
 import { RecipeDetail } from "../recipes/RecipeDetail";
 import { RecipeEditor, type PhotoChoice } from "../recipes/RecipeEditor";
+import { RecipeImport, RecipeReview } from "../recipes/RecipeImport";
+import { conceptBody, reviewFromConcept, type ReviewInput } from "../recipes/importText";
 import { useRecipeRoute } from "../recipes/navigation";
 import { RecipePhoto, ScoreBadge } from "../recipes/parts";
 import {
@@ -18,6 +20,7 @@ import {
   type RecipeFilters,
   type RecipeSort,
 } from "../recipes/recipes";
+import { useConcepts } from "../recipes/useConcepts";
 import { useRecipes } from "../recipes/useRecipes";
 import type { Recipe } from "../types";
 
@@ -52,6 +55,9 @@ export function RecipesPage(props: PageProps) {
   const [sort, setSort] = useState<RecipeSort>("nieuwste");
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [cookPortions, setCookPortions] = useState<number | null>(null);
+  const [review, setReview] = useState<ReviewInput | null>(null);
+  const conceptsState = useConcepts(props.csrfToken);
+  const concepts = conceptsState.concepts ?? [];
 
   const all = useMemo(() => recipes ?? [], [recipes]);
   const shown = useMemo(() => sortRecipes(filterRecipes(all, filters), sort), [all, filters, sort]);
@@ -61,7 +67,7 @@ export function RecipesPage(props: PageProps) {
   const current = "id" in route ? all.find((recipe) => recipe.id === route.id) ?? null : null;
   const preview = (id: string) => (photos.has(id) ? photos.get(id)!.preview : undefined);
 
-  function save(recipe: Recipe, photo: PhotoChoice | undefined, existing: Recipe | null) {
+  function save(recipe: Recipe, photo: PhotoChoice | undefined, existing: Recipe | null, conceptId: string | null = null) {
     if (existing) {
       const changes: Partial<Recipe> = {};
       for (const key of ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "score", "favoriet"] as const) {
@@ -69,9 +75,10 @@ export function RecipesPage(props: PageProps) {
       }
       if (Object.keys(changes).length) mutate({ type: "update", id: existing.id, changes }, `Gewijzigd: ${recipe.titel.waarde}`);
     } else {
-      mutate({ type: "add", recipe }, `Toegevoegd: ${recipe.titel.waarde}`);
+      mutate({ type: "add", recipe, conceptId }, `Toegevoegd: ${recipe.titel.waarde}`);
+      if (conceptId) conceptsState.hide(conceptId);
     }
-    if (photo) setPhoto(recipe.id, photo.data, photo.preview);
+    if (photo) setPhoto(recipe.id, photo.data, photo.preview, photo.herkomst ?? "eigen");
     navigate({ view: "detail", id: recipe.id }, { replace: true });
   }
 
@@ -83,6 +90,7 @@ export function RecipesPage(props: PageProps) {
   );
 
   let content;
+  const concept = route.view === "concept" ? concepts.find((entry) => entry.id === route.id) ?? null : null;
   if (!recipes) {
     content = (
       <Panel title="Recepten" icon="pot" resource={resource} stale={stale}>
@@ -102,6 +110,52 @@ export function RecipesPage(props: PageProps) {
           onSave={(recipe, photo) => save(recipe, photo, existing)}
           onCancel={() => (existing ? navigate({ view: "detail", id: existing.id }) : navigate({ view: "lijst" }))}
           onDelete={existing ? () => { mutate({ type: "delete", id: existing.id }, `Verwijderd: ${existing.titel.waarde}`); navigate({ view: "lijst" }, { replace: true }); } : undefined}
+        />
+      </Panel>
+    );
+  } else if (route.view === "importeren") {
+    content = (
+      <Panel title={review ? "Recept controleren" : "Recept importeren"} icon="pot" resource={resource} stale={stale}>
+        {review ? (
+          <RecipeReview
+            key={review.recipe.id}
+            review={review}
+            csrfToken={props.csrfToken}
+            onApprove={(recipe, photo) => { setReview(null); save(recipe, photo, null); }}
+            onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); navigate({ view: "lijst" }, { replace: true }); }}
+            onCancel={() => setReview(null)}
+          />
+        ) : (
+          <RecipeImport
+            csrfToken={props.csrfToken}
+            recipes={all}
+            onReview={setReview}
+            onOpenRecipe={(id) => navigate({ view: "detail", id })}
+            onCancel={() => navigate({ view: "lijst" })}
+          />
+        )}
+      </Panel>
+    );
+  } else if (route.view === "concept") {
+    const reviewInput = concept ? reviewFromConcept(concept) : null;
+    content = !concept || !reviewInput ? (
+      <div className="recipe-missing">
+        <p className="empty-state">{conceptsState.concepts ? "Dit recept wacht niet (meer) op controle." : "Laden…"}</p>
+        <button type="button" className="button-ghost" onClick={() => navigate({ view: "lijst" })}>Naar alle recepten</button>
+      </div>
+    ) : (
+      <Panel title="Recept controleren" icon="pot" resource={resource} stale={stale}>
+        <RecipeReview
+          key={concept.id}
+          review={reviewInput}
+          csrfToken={props.csrfToken}
+          onApprove={(recipe, photo) => save(recipe, photo, null, concept.id)}
+          onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, reviewInput)); navigate({ view: "lijst" }, { replace: true }); }}
+          onReject={() => {
+            conceptsState.reject(concept.id).catch((caught: unknown) => window.alert(caught instanceof Error ? caught.message : "Verwijderen is mislukt."));
+            navigate({ view: "lijst" }, { replace: true });
+          }}
+          onCancel={() => navigate({ view: "lijst" })}
         />
       </Panel>
     );
@@ -125,6 +179,21 @@ export function RecipesPage(props: PageProps) {
     );
   } else {
     content = (
+      <div className="recipe-stack">
+      {concepts.length > 0 && (
+        <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource}>
+          <ul className="recipe-concepts">
+            {concepts.map((entry) => (
+              <li key={entry.id}>
+                <a href={`/recepten/concept/${entry.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); navigate({ view: "concept", id: entry.id }); }}>
+                  <strong>{entry.recept.titel.waarde || "Zonder titel"}</strong>
+                  <small>{[sourceLabel(entry.recept), `${entry.recept.ingredienten.length} ingrediënten`].filter(Boolean).join(" · ")}</small>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
       <Panel title="Mijn recepten" icon="pot" resource={resource} stale={stale}>
         <div className="recipe-toolbar">
           <label className="book-search">
@@ -171,11 +240,15 @@ export function RecipesPage(props: PageProps) {
           <p className="empty-state">Geen recepten die hierbij passen. <button type="button" className="button-ghost" onClick={() => setFilters(NO_FILTERS)}>Wis filters</button></p>
         ) : (
           <div className="recipe-empty">
-            <p className="empty-state">Nog geen recepten. Voeg je eerste recept toe; importeren uit links en screenshots volgt in een volgende fase.</p>
-            <button type="button" className="button-primary" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button>
+            <p className="empty-state">Nog geen recepten. Importeer een recept uit een link of tekst, of typ er zelf een.</p>
+            <div className="book-actions">
+              <button type="button" className="button-primary" onClick={() => navigate({ view: "importeren" })}>Importeren</button>
+              <button type="button" className="button-ghost" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button>
+            </div>
           </div>
         )}
       </Panel>
+      </div>
     );
   }
 
@@ -184,7 +257,12 @@ export function RecipesPage(props: PageProps) {
       {...props}
       title="Recepten"
       intro={route.view === "lijst" ? <p>Je recepten staan in je privé data-repository op GitHub; elke wijziging is een commit.</p> : undefined}
-      actions={route.view === "lijst" && recipes ? <button type="button" className="button-primary" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button> : undefined}
+      actions={route.view === "lijst" && recipes ? (
+        <>
+          <button type="button" className="button-primary" onClick={() => { setReview(null); navigate({ view: "importeren" }); }}>Importeren</button>
+          <button type="button" className="button-ghost" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button>
+        </>
+      ) : undefined}
     >
       {(failed.length > 0 || [...photoStatus.values()].some((status) => status.state === "fout")) && (
         <div className="notice-list book-pending" role="alert">

@@ -1645,3 +1645,42 @@ h2 .recipe-origin { font-size: 13px; vertical-align: middle; }
   .cook-body .cook-steps, .cook-body .cook-ingredients { display: grid !important; align-content: start; }
   .cook-body .cook-ingredients { overflow-y: auto; }
 }
+
+/* ---------- Recepten: importeren en controleren ---------- */
+.recipe-import { display: grid; gap: 16px; }
+.recipe-import-step { display: grid; gap: 10px; }
+.recipe-import-step label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.recipe-import-step input, .recipe-import-step textarea {
+  width: 100%; min-height: 44px; padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--raised);
+  font: inherit; font-size: 16px; color: var(--text);
+}
+.recipe-import-step textarea { padding: 10px 12px; min-height: 180px; resize: vertical; }
+.recipe-import-step .recipe-help { margin: 0; }
+.recipe-import-step > .button-primary { justify-self: start; }
+.recipe-import-notice { margin: 0; grid-column: 1 / -1; }
+.recipe-import-notice p { margin: 0; }
+.recipe-import-notice .button-ghost { min-height: 36px; margin-left: 4px; }
+.recipe-review { display: grid; gap: 14px; }
+.recipe-original { font-size: 14px; color: var(--text-soft); }
+.recipe-original summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.recipe-original pre {
+  margin: 0; padding: 12px; max-height: 320px; overflow: auto;
+  white-space: pre-wrap; word-break: break-word;
+  font: inherit; font-size: 14px; color: var(--text-soft);
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.recipe-concepts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.recipe-concepts a {
+  display: grid; gap: 2px; min-height: 44px; padding: 10px 12px;
+  border-radius: var(--radius-sm); border: 1px dashed var(--border-strong); background: var(--raised);
+  color: var(--text); text-decoration: none;
+}
+.recipe-concepts a:hover { border-color: var(--accent); }
+.recipe-concepts small { font-size: 13px; color: var(--muted); }
+@media (min-width: 760px) {
+  .recipe-import-step:first-child { grid-template-columns: 1fr auto; align-items: end; }
+  .recipe-import-step:first-child > .button-primary { min-height: 44px; }
+}
+.recipe-stack { display: grid; gap: var(--gap); }
