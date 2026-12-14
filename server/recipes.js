@@ -1,0 +1,486 @@
+import { randomUUID } from "node:crypto";
+import { localDate, parseScore } from "./books.js";
+
+// Recipes (tab Recepten) stored in the private data repository (northstar-data), next to
+// books.json: recepten/recepten.json for the recipes and recepten/fotos/ for compressed photos
+// (docs/recepten.md). Reads and writes go through the GitHub Contents API; every change is one
+// commit. Writes send the sha that was read; when the file changed in between the same operation
+// is applied again to the new version (BR-REC-05, as BR-BOEK-05).
+//
+// Every content field is a "Veld": a value plus its origin (herkomst), so the app can always
+// show whether a value comes from the source, was converted, estimated or entered by hand.
+
+export const HERKOMST = ["bron", "omgerekend", "geschat", "handmatig"];
+export const BETROUWBAARHEID = ["hoog", "midden", "laag"];
+export const BRON_TYPES = ["instagram", "tiktok", "dagelijksekost", "website", "tekst", "screenshot", "eigen"];
+export const TAG_CATEGORIES = ["keuken", "maaltijd", "eiwitbron", "dieet", "macro", "eigen"];
+export const MACRO_KEYS = ["kcal", "eiwit", "koolhydraten", "vet"];
+export const MAX_PHOTO_BYTES = 400 * 1024;
+
+const MAX_ATTEMPTS = 3;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHORT_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const PHOTO_PATH = /^fotos\/[0-9a-f-]{36}-[a-z0-9]{6,36}\.(jpg|webp)$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function recipesConfigFromEnv(env) {
+  const token = env.GITHUB_DATA_TOKEN?.trim();
+  const repo = env.GITHUB_DATA_REPO?.trim();
+  if (!token || !repo) return null;
+  const dir = (env.GITHUB_DATA_RECIPES_DIR?.trim() || "recepten").replace(/\/+$/, "");
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(dir)) {
+    const error = new Error("De receptenkoppeling is ongeldig ingesteld.");
+    error.status = 500;
+    error.kind = "config";
+    error.code = "invalid_config";
+    error.reason = "invalid-repo";
+    throw error;
+  }
+  return { token, repo, dir };
+}
+
+// ---------- Validation ----------
+
+function badRequest(message, extra = {}) {
+  const error = new Error(message);
+  error.status = 400;
+  Object.assign(error, extra);
+  return error;
+}
+
+const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const empty = (value) => value === undefined || value === null || value === "";
+
+function text(value, label, max, { required = false, multiline = false } = {}) {
+  if (empty(value)) {
+    if (required) throw badRequest(`${label} is verplicht.`);
+    return null;
+  }
+  if (typeof value !== "string") throw badRequest(`${label} is ongeldig.`);
+  const trimmed = multiline ? value.replace(/\r\n?/g, "\n").trim() : value.trim().replace(/\s+/g, " ");
+  if (!trimmed) {
+    if (required) throw badRequest(`${label} is verplicht.`);
+    return null;
+  }
+  if (trimmed.length > max) throw badRequest(`${label} is te lang (maximaal ${max} tekens).`);
+  return trimmed;
+}
+
+function number(value, label, { min, max, integer = false }) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
+    throw badRequest(`${label} is ongeldig.`);
+  }
+  return Math.round(value * 1000) / 1000;
+}
+
+/**
+ * Validates a Veld: { waarde, herkomst, betrouwbaarheid?, origineel? }. betrouwbaarheid belongs to
+ * estimated values only; origineel is the literal source text (e.g. "1 cup", "350 °F").
+ */
+function veld(input, label, parseValue, { required = false } = {}) {
+  if (empty(input)) {
+    if (required) throw badRequest(`${label} is verplicht.`);
+    return null;
+  }
+  if (!isRecord(input)) throw badRequest(`${label} is ongeldig.`);
+  const waarde = parseValue(input.waarde);
+  if (waarde === null) {
+    if (required) throw badRequest(`${label} is verplicht.`);
+    return null;
+  }
+  const herkomst = input.herkomst ?? "handmatig";
+  if (!HERKOMST.includes(herkomst)) throw badRequest(`Ongeldige herkomst bij ${label.toLowerCase()}.`);
+  const result = { waarde, herkomst };
+  if (herkomst === "geschat") {
+    const betrouwbaarheid = input.betrouwbaarheid ?? "laag";
+    if (!BETROUWBAARHEID.includes(betrouwbaarheid)) throw badRequest(`Ongeldige betrouwbaarheid bij ${label.toLowerCase()}.`);
+    result.betrouwbaarheid = betrouwbaarheid;
+  }
+  const origineel = text(input.origineel, `Origineel bij ${label.toLowerCase()}`, 300);
+  if (origineel) result.origineel = origineel;
+  return result;
+}
+
+const textVeld = (input, label, max, options) => veld(input, label, (value) => text(value, label, max, { multiline: options?.multiline }), options);
+const numberVeld = (input, label, range, options) => veld(input, label, (value) => (empty(value) ? null : number(value, label, range)), options);
+
+function list(value, label, max) {
+  if (empty(value)) return [];
+  if (!Array.isArray(value)) throw badRequest(`${label} is ongeldig.`);
+  if (value.length > max) throw badRequest(`Maximaal ${max} ${label.toLowerCase()}.`);
+  return value;
+}
+
+function validateBron(input) {
+  const bron = isRecord(input) ? input : {};
+  const type = bron.type ?? "eigen";
+  if (!BRON_TYPES.includes(type)) throw badRequest("Ongeldige bron.");
+  const url = text(bron.url, "Bronlink", 2000);
+  if (url) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw badRequest("De bronlink is geen geldige link.");
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) throw badRequest("De bronlink moet met http of https beginnen.");
+  }
+  const geimporteerdOp = typeof bron.geimporteerdOp === "string" && DATE.test(bron.geimporteerdOp) ? bron.geimporteerdOp : null;
+  return { type, url, auteur: text(bron.auteur, "Auteur van de bron", 100), geimporteerdOp };
+}
+
+function validateIngredient(input, index) {
+  if (!isRecord(input)) throw badRequest(`Ingrediënt ${index + 1} is ongeldig.`);
+  const label = `Ingrediënt ${index + 1}`;
+  const id = typeof input.id === "string" && SHORT_ID.test(input.id) ? input.id : null;
+  if (!id) throw badRequest(`${label} heeft geen geldig id.`);
+  const hoeveelheid = numberVeld(input.hoeveelheid, `Hoeveelheid van ${label.toLowerCase()}`, { min: 0, max: 100000 });
+  const hoeveelheidTot = empty(input.hoeveelheidTot) ? null : number(input.hoeveelheidTot, `Hoeveelheid van ${label.toLowerCase()}`, { min: 0, max: 100000 });
+  return {
+    id,
+    tekstOrigineel: text(input.tekstOrigineel, label, 300, { required: true }),
+    naam: textVeld(input.naam, `Naam van ${label.toLowerCase()}`, 150, { required: true }),
+    ingredientKey: text(input.ingredientKey, "Ingrediëntsleutel", 80),
+    hoeveelheid,
+    hoeveelheidTot: hoeveelheid && hoeveelheidTot !== null && hoeveelheidTot > hoeveelheid.waarde ? hoeveelheidTot : null,
+    eenheid: textVeld(input.eenheid, `Eenheid van ${label.toLowerCase()}`, 20),
+    gramEquivalent: numberVeld(input.gramEquivalent, `Gewicht van ${label.toLowerCase()}`, { min: 0, max: 100000 }),
+    groep: text(input.groep, "Groep", 80),
+    optioneel: input.optioneel === true,
+  };
+}
+
+function validateStep(input, index) {
+  if (!isRecord(input)) throw badRequest(`Stap ${index + 1} is ongeldig.`);
+  const step = { tekst: textVeld(input.tekst, `Stap ${index + 1}`, 2000, { required: true, multiline: true }) };
+  const temperatuurC = numberVeld(input.temperatuurC, `Temperatuur bij stap ${index + 1}`, { min: -50, max: 400 });
+  if (temperatuurC) step.temperatuurC = temperatuurC;
+  return step;
+}
+
+function validateMacros(input, label) {
+  if (empty(input)) return null;
+  if (!isRecord(input)) throw badRequest(`${label} zijn ongeldig.`);
+  const result = {};
+  let any = false;
+  for (const key of MACRO_KEYS) {
+    result[key] = numberVeld(input[key], `${label}: ${key}`, { min: 0, max: 20000 });
+    if (result[key]) any = true;
+  }
+  return any ? result : null;
+}
+
+function validateTags(input) {
+  const seen = new Set();
+  const tags = [];
+  for (const entry of list(input, "Tags", 30)) {
+    const tag = isRecord(entry) ? entry : { naam: entry };
+    const naam = text(tag.naam, "Tag", 40, { required: true }).toLowerCase();
+    if (seen.has(naam)) continue;
+    seen.add(naam);
+    const categorie = tag.categorie ?? "eigen";
+    if (!TAG_CATEGORIES.includes(categorie)) throw badRequest("Ongeldige tagcategorie.");
+    const herkomst = tag.herkomst ?? "handmatig";
+    if (herkomst !== "auto" && herkomst !== "handmatig") throw badRequest("Ongeldige herkomst bij een tag.");
+    tags.push({ naam, categorie, herkomst });
+  }
+  return tags;
+}
+
+function validateFoto(input) {
+  if (empty(input)) return null;
+  if (!isRecord(input) || typeof input.pad !== "string" || !PHOTO_PATH.test(input.pad)) throw badRequest("Ongeldige foto.");
+  const herkomst = input.herkomst === "bron" ? "bron" : "eigen";
+  return { pad: input.pad, herkomst };
+}
+
+const isoOrNull = (value) => (typeof value === "string" && ISO_TIME.test(value) ? value : null);
+
+/** Validates and normalises a complete recipe. Throws a 400 error with a Dutch message. */
+export function validateRecipe(input) {
+  if (!isRecord(input)) throw badRequest("Ongeldig recept.");
+  if (typeof input.id !== "string" || !UUID.test(input.id)) throw badRequest("Ongeldig recept-id.");
+  const tijden = isRecord(input.tijden) ? input.tijden : {};
+  const macros = isRecord(input.macros) ? input.macros : {};
+  const ingredienten = list(input.ingredienten, "Ingrediënten", 100).map(validateIngredient);
+  const ingredientIds = new Set();
+  for (const ingredient of ingredienten) {
+    if (ingredientIds.has(ingredient.id)) throw badRequest("Twee ingrediënten hebben hetzelfde id.");
+    ingredientIds.add(ingredient.id);
+  }
+  const dekking = empty(macros.dekking) ? null : number(macros.dekking, "Dekking van de macro's", { min: 0, max: 1 });
+  return {
+    id: input.id.toLowerCase(),
+    titel: textVeld(input.titel, "Titel", 200, { required: true }),
+    bron: validateBron(input.bron),
+    foto: validateFoto(input.foto),
+    porties: numberVeld(input.porties, "Aantal porties", { min: 0.5, max: 100 }),
+    tijden: {
+      voorbereiding: numberVeld(tijden.voorbereiding, "Voorbereidingstijd", { min: 0, max: 2880, integer: true }),
+      totaal: numberVeld(tijden.totaal, "Totale tijd", { min: 0, max: 2880, integer: true }),
+    },
+    ingredienten,
+    stappen: list(input.stappen, "Stappen", 60).map(validateStep),
+    macros: {
+      perPortie: validateMacros(macros.perPortie, "Macro's per portie"),
+      per100g: validateMacros(macros.per100g, "Macro's per 100 g"),
+      dekking,
+    },
+    tags: validateTags(input.tags),
+    verwijderdeAutoTags: [...new Set(list(input.verwijderdeAutoTags, "Verwijderde tags", 50).map((tag) => text(tag, "Tag", 40, { required: true }).toLowerCase()))],
+    notities: text(input.notities, "Notities", 4000, { multiline: true }),
+    score: parseScore(input.score),
+    favoriet: input.favoriet === true,
+    aangemaakt: isoOrNull(input.aangemaakt),
+    gewijzigd: isoOrNull(input.gewijzigd),
+    // Reserved for "gezondere variant" (not in v1).
+    varianten: [],
+  };
+}
+
+const normalizeKey = (value) => value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+
+/** BR-REC-04: same source link, or same title (ignoring case, accents and spaces). */
+export function findDuplicate(recipes, recipe) {
+  const title = normalizeKey(recipe.titel.waarde);
+  return recipes.find((entry) => entry.id !== recipe.id && ((recipe.bron.url && entry.bron.url === recipe.bron.url) || normalizeKey(entry.titel.waarde) === title)) ?? null;
+}
+
+// ---------- Operations ----------
+
+export const EDITABLE = ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "score", "favoriet"];
+
+function notFound() {
+  const error = new Error("Dit recept bestaat niet (meer).");
+  error.status = 404;
+  return error;
+}
+
+/**
+ * Applies one operation and returns { recipes, message, removedPhoto }. message is null when
+ * nothing changes (e.g. an add that an earlier attempt already saved). Operations carry only
+ * what changes, so re-applying them to a newer file keeps other edits.
+ */
+export function applyOperation(recipes, operation, nowIso) {
+  const index = typeof operation?.id === "string" ? recipes.findIndex((recipe) => recipe.id === operation.id.toLowerCase()) : -1;
+  const current = index >= 0 ? recipes[index] : null;
+  const replace = (recipe) => recipes.map((entry, position) => (position === index ? recipe : entry));
+
+  switch (operation?.type) {
+    case "add": {
+      const recipe = validateRecipe({ ...operation.recipe, foto: null, aangemaakt: nowIso, gewijzigd: nowIso });
+      if (!recipe.bron.geimporteerdOp) recipe.bron.geimporteerdOp = nowIso.slice(0, 10);
+      if (recipes.some((entry) => entry.id === recipe.id)) return { recipes, message: null };
+      const duplicate = findDuplicate(recipes, recipe);
+      if (duplicate && operation.confirmDuplicate !== true) {
+        const error = new Error(`"${duplicate.titel.waarde}" staat al in je recepten. Wil je het toch nog eens toevoegen?`);
+        error.status = 409;
+        error.code = "duplicate";
+        throw error;
+      }
+      return { recipes: [...recipes, recipe], message: `Recept toegevoegd via Northstar: ${recipe.titel.waarde}` };
+    }
+    case "update": {
+      if (!current) throw notFound();
+      const changes = isRecord(operation.changes) ? operation.changes : {};
+      const patch = Object.fromEntries(Object.entries(changes).filter(([key]) => EDITABLE.includes(key)));
+      const next = validateRecipe({ ...current, ...patch });
+      if (JSON.stringify(next) === JSON.stringify(current)) return { recipes, message: null };
+      return { recipes: replace({ ...next, gewijzigd: nowIso }), message: `Recept gewijzigd via Northstar: ${next.titel.waarde}` };
+    }
+    case "photo": {
+      // Internal only: set by the photo route after the image file is committed.
+      if (!current) throw notFound();
+      const foto = validateFoto(operation.foto);
+      if (JSON.stringify(foto) === JSON.stringify(current.foto)) return { recipes, message: null };
+      return {
+        recipes: replace({ ...current, foto, gewijzigd: nowIso }),
+        message: `Foto ${foto ? "gewijzigd" : "verwijderd"} via Northstar: ${current.titel.waarde}`,
+        removedPhoto: current.foto?.pad ?? null,
+      };
+    }
+    case "delete": {
+      if (!current) return { recipes, message: null };
+      return {
+        recipes: recipes.filter((_, position) => position !== index),
+        message: `Recept verwijderd via Northstar: ${current.titel.waarde}`,
+        removedPhoto: current.foto?.pad ?? null,
+      };
+    }
+    default:
+      throw badRequest("Onbekende bewerking.");
+  }
+}
+
+export function serializeRecipes(recipes) {
+  return `${JSON.stringify({ version: 1, recipes }, null, 2)}\n`;
+}
+
+function parseFile(content) {
+  let json;
+  try {
+    json = JSON.parse(content);
+  } catch {
+    json = null;
+  }
+  if (!Array.isArray(json?.recipes)) {
+    // Never overwrite a file we cannot read: that would lose data.
+    const error = new Error("recepten.json in de data-repository is geen geldige receptenlijst.");
+    error.status = 502;
+    error.kind = "invalid-response";
+    throw error;
+  }
+  return json.recipes.flatMap((entry) => {
+    try {
+      return [validateRecipe(entry)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// ---------- Photos ----------
+
+/** Detects a JPEG or WebP image by its first bytes; anything else is refused. */
+export function photoType(buffer) {
+  if (buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "jpg";
+  if (buffer.length > 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return "webp";
+  return null;
+}
+
+export function decodePhoto(data) {
+  if (typeof data !== "string" || !data || data.length > Math.ceil((MAX_PHOTO_BYTES * 4) / 3) + 8 || !/^[A-Za-z0-9+/]+=*$/.test(data)) {
+    throw badRequest("De foto is ongeldig of groter dan 400 KB.");
+  }
+  const buffer = Buffer.from(data, "base64");
+  if (buffer.length > MAX_PHOTO_BYTES) throw badRequest("De foto is groter dan 400 KB.");
+  const type = photoType(buffer);
+  if (!type) throw badRequest("Alleen JPEG- of WebP-foto's worden aanvaard.");
+  return { buffer, type };
+}
+
+// ---------- Service ----------
+
+/**
+ * github(method, path, body?) must return { status, json } for a path inside the configured
+ * directory of the data repository; blob(sha) returns { status, json } for a git blob (files
+ * over 1 MB, which the Contents API returns without content).
+ */
+export function createRecipesService({ github, blob, now = () => Date.now(), uuid = randomUUID, ttlMs = 60 * 1000, onError = () => {} }) {
+  const FILE = "recepten.json";
+  let cache = null;
+  let inFlight = null;
+  const photoCache = new Map();
+
+  function upstream(status) {
+    const error = new Error("GitHub returned an error status.");
+    error.status = 502;
+    error.upstreamStatus = status;
+    return error;
+  }
+
+  async function readFile() {
+    const { status, json } = await github("GET", FILE);
+    if (status === 404) return { recipes: [], sha: null };
+    if (status !== 200 || typeof json?.sha !== "string") throw upstream(status);
+    let content = typeof json.content === "string" ? json.content : "";
+    // Files over 1 MB come without content from the Contents API; fetch the blob instead.
+    if (!content && json.size > 0) {
+      const large = await blob(json.sha);
+      if (large.status !== 200 || typeof large.json?.content !== "string") throw upstream(large.status);
+      content = large.json.content;
+    }
+    return { recipes: parseFile(Buffer.from(content, "base64").toString("utf8")), sha: json.sha };
+  }
+
+  function publish(recipes) {
+    const value = { recipes, today: localDate(now()), stale: false, updatedAt: new Date(now()).toISOString() };
+    cache = { value, expiresAt: now() + ttlMs };
+    return value;
+  }
+
+  async function deletePhoto(path) {
+    // Best effort: a leftover photo file costs nothing and never breaks the recipes.
+    try {
+      const { status, json } = await github("GET", path);
+      if (status !== 200 || typeof json?.sha !== "string") return;
+      await github("DELETE", path, { message: `Oude receptfoto opgeruimd via Northstar`, sha: json.sha });
+      photoCache.delete(path);
+    } catch (error) {
+      onError(error);
+    }
+  }
+
+  async function commit(operation) {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      const file = await readFile();
+      const result = applyOperation(file.recipes, operation, new Date(now()).toISOString());
+      if (!result.message) return publish(file.recipes);
+      const { status } = await github("PUT", FILE, {
+        message: result.message,
+        content: Buffer.from(serializeRecipes(result.recipes), "utf8").toString("base64"),
+        ...(file.sha ? { sha: file.sha } : {}),
+      });
+      if (status === 200 || status === 201) {
+        if (result.removedPhoto) await deletePhoto(result.removedPhoto);
+        return publish(result.recipes);
+      }
+      if (status !== 409 && status !== 422) throw upstream(status);
+    }
+    const error = new Error("De recepten werden tegelijk gewijzigd; probeer opnieuw.");
+    error.status = 409;
+    throw error;
+  }
+
+  async function get({ refresh = false } = {}) {
+    if (!refresh && cache && cache.expiresAt > now()) return cache.value;
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      try {
+        return publish((await readFile()).recipes);
+      } catch (error) {
+        if (cache) return { ...cache.value, stale: true };
+        throw error;
+      } finally {
+        inFlight = null;
+      }
+    })();
+    return inFlight;
+  }
+
+  /** Stores a compressed photo as its own file, then points the recipe to it (one commit each). */
+  async function setPhoto({ id, data, herkomst = "eigen" }) {
+    if (typeof id !== "string" || !UUID.test(id)) throw badRequest("Ongeldig recept.");
+    const { recipes } = await get();
+    if (!recipes.some((recipe) => recipe.id === id.toLowerCase())) throw notFound();
+    if (data === null) return commit({ type: "photo", id, foto: null });
+    const { buffer, type } = decodePhoto(data);
+    const path = `fotos/${id.toLowerCase()}-${uuid().replace(/-/g, "").slice(0, 12)}.${type}`;
+    const { status } = await github("PUT", path, { message: "Receptfoto toegevoegd via Northstar", content: buffer.toString("base64") });
+    if (status !== 200 && status !== 201) throw upstream(status);
+    photoCache.set(path, { buffer, type });
+    return commit({ type: "photo", id, foto: { pad: path, herkomst: herkomst === "bron" ? "bron" : "eigen" } });
+  }
+
+  /** The photo of a recipe as bytes, or null when the recipe has none. */
+  async function photo(id) {
+    if (typeof id !== "string" || !UUID.test(id)) return null;
+    const { recipes } = await get();
+    const path = recipes.find((recipe) => recipe.id === id.toLowerCase())?.foto?.pad;
+    if (!path) return null;
+    const cached = photoCache.get(path);
+    if (cached) return { ...cached, path };
+    const { status, json } = await github("GET", path);
+    if (status === 404) return null;
+    if (status !== 200 || typeof json?.content !== "string") throw upstream(status);
+    const buffer = Buffer.from(json.content, "base64");
+    const type = photoType(buffer);
+    if (!type) return null;
+    if (photoCache.size >= 30) photoCache.delete(photoCache.keys().next().value);
+    photoCache.set(path, { buffer, type });
+    return { buffer, type, path };
+  }
+
+  return { get, apply: commit, setPhoto, photo };
+}

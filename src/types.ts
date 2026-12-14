@@ -647,3 +647,80 @@ export interface FplDetails extends FplSummary {
   } | null;
   fixtures: { gameweeks: number[]; teams: { id: number; name: string; shortName: string; cells: FplTeamFixture[][] }[] };
 }
+
+// ---------- Recepten (server/recipes.js, docs/recepten.md) ----------
+
+/** Where a value comes from: the source, a deterministic conversion, an estimate, or the owner. */
+export type Herkomst = "bron" | "omgerekend" | "geschat" | "handmatig";
+export type Betrouwbaarheid = "hoog" | "midden" | "laag";
+
+/** A value with its origin; origineel is the literal source text (e.g. "1 cup"). */
+export interface Veld<T> {
+  waarde: T;
+  herkomst: Herkomst;
+  /** Only for estimated values. */
+  betrouwbaarheid?: Betrouwbaarheid;
+  origineel?: string;
+}
+
+export type BronType = "instagram" | "tiktok" | "dagelijksekost" | "website" | "tekst" | "screenshot" | "eigen";
+export type TagCategorie = "keuken" | "maaltijd" | "eiwitbron" | "dieet" | "macro" | "eigen";
+export type MacroKey = "kcal" | "eiwit" | "koolhydraten" | "vet";
+export type Macros = Record<MacroKey, Veld<number> | null>;
+
+export interface RecipeIngredient {
+  id: string;
+  /** The line as entered or imported, always kept. */
+  tekstOrigineel: string;
+  naam: Veld<string>;
+  /** Link to the ingredient library (from phase 3); basis for matching and macros. */
+  ingredientKey: string | null;
+  hoeveelheid: Veld<number> | null;
+  /** Upper bound of a range such as "2-3 teentjes". */
+  hoeveelheidTot: number | null;
+  eenheid: Veld<string> | null;
+  gramEquivalent: Veld<number> | null;
+  /** Group heading such as "Voor de saus". */
+  groep: string | null;
+  optioneel: boolean;
+}
+
+export interface RecipeStep {
+  tekst: Veld<string>;
+  temperatuurC?: Veld<number>;
+}
+
+export interface RecipeTag {
+  naam: string;
+  categorie: TagCategorie;
+  herkomst: "auto" | "handmatig";
+}
+
+export interface Recipe {
+  id: string;
+  titel: Veld<string>;
+  bron: { type: BronType; url: string | null; auteur: string | null; geimporteerdOp: string | null };
+  foto: { pad: string; herkomst: "bron" | "eigen" } | null;
+  porties: Veld<number> | null;
+  tijden: { voorbereiding: Veld<number> | null; totaal: Veld<number> | null };
+  ingredienten: RecipeIngredient[];
+  stappen: RecipeStep[];
+  macros: { perPortie: Macros | null; per100g: Macros | null; dekking: number | null };
+  tags: RecipeTag[];
+  verwijderdeAutoTags: string[];
+  notities: string | null;
+  /** 0–10, one decimal. */
+  score: number | null;
+  favoriet: boolean;
+  aangemaakt: string | null;
+  gewijzigd: string | null;
+  /** Reserved for "gezondere variant" (not in v1). */
+  varianten: never[];
+}
+
+export interface RecipesData {
+  recipes: Recipe[];
+  today: string;
+  stale: boolean;
+  updatedAt: string;
+}

@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_PHOTO_BYTES,
+  applyOperation,
+  createRecipesService,
+  decodePhoto,
+  findDuplicate,
+  photoType,
+  recipesConfigFromEnv,
+  serializeRecipes,
+  validateRecipe,
+} from "./recipes.js";
+
+const NOW = Date.parse("2026-12-15T10:00:00Z");
+const NOW_ISO = new Date(NOW).toISOString();
+let counter = 0;
+const uuid = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
+
+const recipe = (overrides = {}) => ({
+  id: uuid(),
+  titel: { waarde: "Pasta ragù", herkomst: "handmatig" },
+  porties: { waarde: 4, herkomst: "handmatig" },
+  ingredienten: [
+    { id: "i1", tekstOrigineel: "1 cup melk", naam: { waarde: "melk", herkomst: "handmatig" }, hoeveelheid: { waarde: 240, herkomst: "omgerekend", origineel: "1 cup" }, eenheid: { waarde: "ml", herkomst: "omgerekend", origineel: "cup" } },
+    { id: "i2", tekstOrigineel: "1 ui", naam: { waarde: "ui", herkomst: "handmatig" }, hoeveelheid: { waarde: 1, herkomst: "handmatig" } },
+  ],
+  stappen: [{ tekst: { waarde: "Bak 25 min op 175 °C.", herkomst: "omgerekend", origineel: "Bak 25 min op 350°F." } }],
+  ...overrides,
+});
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 1)]);
+const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), Buffer.alloc(50, 2)]);
+
+// In-memory stand-in for the GitHub Contents API of one directory, with sha checks like GitHub.
+function fakeGithub(initialRecipes = null) {
+  const files = new Map();
+  let version = 0;
+  if (initialRecipes) files.set("recepten.json", { content: Buffer.from(serializeRecipes(initialRecipes)), sha: `sha-${++version}` });
+  const state = { files, puts: [], deletes: [], beforePut: null, large: false };
+  const github = async (method, path, body) => {
+    if (method === "PUT" && state.beforePut && path === "recepten.json") {
+      const hook = state.beforePut;
+      state.beforePut = null;
+      hook(state);
+    }
+    const file = files.get(path);
+    if (method === "GET") {
+      if (!file) return { status: 404, json: { message: "Not Found" } };
+      if (state.large && path === "recepten.json") return { status: 200, json: { content: "", encoding: "none", size: file.content.length, sha: file.sha } };
+      return { status: 200, json: { content: file.content.toString("base64"), sha: file.sha } };
+    }
+    if (method === "DELETE") {
+      state.deletes.push(path);
+      if (!file || body.sha !== file.sha) return { status: 409, json: {} };
+      files.delete(path);
+      return { status: 200, json: {} };
+    }
+    state.puts.push({ path, body });
+    if (!file && body.sha) return { status: 404, json: {} };
+    if (file && !body.sha) return { status: 422, json: {} };
+    if (file && body.sha !== file.sha) return { status: 409, json: {} };
+    files.set(path, { content: Buffer.from(body.content, "base64"), sha: `sha-${++version}` });
+    return { status: file ? 200 : 201, json: {} };
+  };
+  const blob = async (sha) => {
+    const file = [...files.values()].find((entry) => entry.sha === sha);
+    return file ? { status: 200, json: { content: file.content.toString("base64") } } : { status: 404, json: {} };
+  };
+  const recipes = () => JSON.parse(files.get("recepten.json").content.toString("utf8")).recipes;
+  const service = (options = {}) => createRecipesService({ github, blob, now: () => NOW, uuid, ...options });
+  return { github, blob, state, recipes, service };
+}
+
+describe("recipesConfigFromEnv", () => {
+  it("hergebruikt het token en de repo van de data-repository", () => {
+    expect(recipesConfigFromEnv({})).toBeNull();
+    expect(recipesConfigFromEnv({ GITHUB_DATA_TOKEN: "t", GITHUB_DATA_REPO: "me/northstar-data" })).toEqual({ token: "t", repo: "me/northstar-data", dir: "recepten" });
+    expect(recipesConfigFromEnv({ GITHUB_DATA_TOKEN: "t", GITHUB_DATA_REPO: "me/data", GITHUB_DATA_RECIPES_DIR: "eten/recepten/" }).dir).toBe("eten/recepten");
+    expect(() => recipesConfigFromEnv({ GITHUB_DATA_TOKEN: "t", GITHUB_DATA_REPO: "me/data", GITHUB_DATA_RECIPES_DIR: "../x" })).toThrow(expect.objectContaining({ code: "invalid_config" }));
+  });
+});
+
+describe("validateRecipe", () => {
+  it("bewaart de herkomst en het origineel per veld", () => {
+    const result = validateRecipe(recipe());
+    expect(result.ingredienten[0].hoeveelheid).toEqual({ waarde: 240, herkomst: "omgerekend", origineel: "1 cup" });
+    expect(result.stappen[0].tekst.origineel).toBe("Bak 25 min op 350°F.");
+    expect(result).toMatchObject({ favoriet: false, score: null, tags: [], varianten: [], foto: null, bron: { type: "eigen", url: null } });
+  });
+
+  it("vereist een titel en geeft geschatte velden een betrouwbaarheid", () => {
+    expect(() => validateRecipe(recipe({ titel: { waarde: "  " } }))).toThrow("Titel is verplicht.");
+    const estimated = validateRecipe(recipe({ porties: { waarde: 2, herkomst: "geschat" } }));
+    expect(estimated.porties).toEqual({ waarde: 2, herkomst: "geschat", betrouwbaarheid: "laag" });
+    expect(() => validateRecipe(recipe({ porties: { waarde: 2, herkomst: "verzonnen" } }))).toThrow("Ongeldige herkomst");
+    expect(validateRecipe(recipe({ porties: { waarde: 2, herkomst: "handmatig", betrouwbaarheid: "hoog" } })).porties).toEqual({ waarde: 2, herkomst: "handmatig" });
+  });
+
+  it("Scenario: Ongeldige score: weigert 11 en 7,25", () => {
+    for (const score of [11, 7.25]) expect(() => validateRecipe(recipe({ score }))).toThrow("Score tussen 0 en 10, één decimaal");
+    expect(validateRecipe(recipe({ score: 8.5 })).score).toBe(8.5);
+  });
+
+  it("weigert een bronlink die geen http(s) is en ongeldige foto-paden", () => {
+    expect(() => validateRecipe(recipe({ bron: { type: "website", url: "javascript:alert(1)" } }))).toThrow("http of https");
+    expect(() => validateRecipe(recipe({ foto: { pad: "../books.json" } }))).toThrow("Ongeldige foto.");
+  });
+
+  it("ontdubbelt tags en zet ze in kleine letters", () => {
+    const result = validateRecipe(recipe({ tags: [{ naam: "Snel" }, "snel", { naam: "Italiaans", categorie: "keuken", herkomst: "auto" }] }));
+    expect(result.tags).toEqual([{ naam: "snel", categorie: "eigen", herkomst: "handmatig" }, { naam: "italiaans", categorie: "keuken", herkomst: "auto" }]);
+  });
+
+  it("bewaart macro's per portie en laat lege macro's weg", () => {
+    const result = validateRecipe(recipe({ macros: { perPortie: { kcal: { waarde: 520, herkomst: "handmatig" }, eiwit: { waarde: 32 } } } }));
+    expect(result.macros.perPortie).toEqual({ kcal: { waarde: 520, herkomst: "handmatig" }, eiwit: { waarde: 32, herkomst: "handmatig" }, koolhydraten: null, vet: null });
+    expect(validateRecipe(recipe({ macros: { perPortie: { kcal: null } } })).macros.perPortie).toBeNull();
+  });
+});
+
+describe("applyOperation", () => {
+  it("voegt toe met datum, en een herhaalde add verandert niets", () => {
+    const input = recipe();
+    const { recipes, message } = applyOperation([], { type: "add", recipe: input }, NOW_ISO);
+    expect(message).toBe("Recept toegevoegd via Northstar: Pasta ragù");
+    expect(recipes[0]).toMatchObject({ aangemaakt: NOW_ISO, gewijzigd: NOW_ISO, bron: { geimporteerdOp: "2026-12-15" } });
+    expect(applyOperation(recipes, { type: "add", recipe: input }, NOW_ISO).message).toBeNull();
+  });
+
+  it("BR-REC-04: vraagt bevestiging bij een dubbel recept (titel of bronlink)", () => {
+    const { recipes } = applyOperation([], { type: "add", recipe: recipe({ bron: { type: "website", url: "https://example.com/a" } }) }, NOW_ISO);
+    expect(findDuplicate(recipes, validateRecipe(recipe({ titel: { waarde: "PASTA  ragu" } })))).not.toBeNull();
+    expect(() => applyOperation(recipes, { type: "add", recipe: recipe({ titel: { waarde: "Iets anders" }, bron: { type: "website", url: "https://example.com/a" } }) }, NOW_ISO)).toThrow(expect.objectContaining({ code: "duplicate", status: 409 }));
+    expect(applyOperation(recipes, { type: "add", recipe: recipe(), confirmDuplicate: true }, NOW_ISO).recipes).toHaveLength(2);
+  });
+
+  it("wijzigt alleen bewerkbare velden en negeert foto en id", () => {
+    const { recipes } = applyOperation([], { type: "add", recipe: recipe() }, NOW_ISO);
+    const id = recipes[0].id;
+    const later = "2026-12-16T09:00:00.000Z";
+    const updated = applyOperation(recipes, { type: "update", id, changes: { favoriet: true, foto: { pad: "fotos/x.jpg" }, id: "other" } }, later);
+    expect(updated.recipes[0]).toMatchObject({ id, favoriet: true, foto: null, gewijzigd: later, aangemaakt: NOW_ISO });
+    expect(applyOperation(updated.recipes, { type: "update", id, changes: { favoriet: true } }, later).message).toBeNull();
+    expect(() => applyOperation(recipes, { type: "update", id: uuid(), changes: {} }, NOW_ISO)).toThrow("Dit recept bestaat niet (meer).");
+  });
+
+  it("verwijdert en meldt de foto die opgeruimd moet worden", () => {
+    const { recipes } = applyOperation([], { type: "add", recipe: recipe() }, NOW_ISO);
+    const id = recipes[0].id;
+    const pad = `fotos/${id}-abcdef123456.jpg`;
+    const withPhoto = applyOperation(recipes, { type: "photo", id, foto: { pad } }, NOW_ISO).recipes;
+    const result = applyOperation(withPhoto, { type: "delete", id }, NOW_ISO);
+    expect(result).toMatchObject({ recipes: [], removedPhoto: pad });
+    expect(applyOperation([], { type: "delete", id }, NOW_ISO).message).toBeNull();
+  });
+});
+
+describe("photos", () => {
+  it("herkent JPEG en WebP en weigert al de rest", () => {
+    expect(photoType(JPEG)).toBe("jpg");
+    expect(photoType(WEBP)).toBe("webp");
+    expect(photoType(Buffer.from("<svg></svg>"))).toBeNull();
+    expect(() => decodePhoto(Buffer.from("<svg onload=x>").toString("base64"))).toThrow("Alleen JPEG- of WebP-foto's");
+    expect(() => decodePhoto(Buffer.concat([JPEG, Buffer.alloc(MAX_PHOTO_BYTES)]).toString("base64"))).toThrow("400 KB");
+    expect(() => decodePhoto("niet base64!")).toThrow();
+  });
+});
+
+describe("createRecipesService", () => {
+  it("geeft een lege lijst zolang recepten.json niet bestaat, en maakt het bestand bij de eerste toevoeging", async () => {
+    const fake = fakeGithub();
+    const service = fake.service();
+    expect((await service.get()).recipes).toEqual([]);
+    expect(fake.state.puts).toHaveLength(0);
+    const result = await service.apply({ type: "add", recipe: recipe() });
+    expect(result.recipes).toHaveLength(1);
+    expect(fake.recipes()[0].titel.waarde).toBe("Pasta ragù");
+    expect(fake.state.puts[0].body.sha).toBeUndefined();
+  });
+
+  it("Scenario: Gelijktijdige wijziging: beide wijzigingen blijven bewaard", async () => {
+    const first = validateRecipe(recipe({ titel: { waarde: "Eerste" } }));
+    const second = validateRecipe(recipe({ titel: { waarde: "Tweede" } }));
+    const fake = fakeGithub([first, second]);
+    const service = fake.service();
+    // Between our read and our write, the iPad marks the second recipe as favourite.
+    fake.state.beforePut = (state) => {
+      const file = state.files.get("recepten.json");
+      const list = JSON.parse(file.content.toString("utf8")).recipes;
+      list[1].favoriet = true;
+      state.files.set("recepten.json", { content: Buffer.from(serializeRecipes(list)), sha: "sha-ipad" });
+    };
+    await service.apply({ type: "update", id: first.id, changes: { score: 9 } });
+    expect(fake.recipes().map((entry) => [entry.score, entry.favoriet])).toEqual([[9, false], [null, true]]);
+  });
+
+  it("leest een groot bestand via de blob-API", async () => {
+    const fake = fakeGithub([validateRecipe(recipe())]);
+    fake.state.large = true;
+    expect((await fake.service().get()).recipes).toHaveLength(1);
+  });
+
+  it("weigert een onleesbaar bestand in plaats van het te overschrijven", async () => {
+    const fake = fakeGithub();
+    fake.state.files.set("recepten.json", { content: Buffer.from("{ kapot"), sha: "sha-x" });
+    await expect(fake.service().apply({ type: "add", recipe: recipe() })).rejects.toMatchObject({ status: 502 });
+    expect(fake.state.puts).toHaveLength(0);
+  });
+
+  it("bewaart een foto als apart bestand, koppelt ze aan het recept en ruimt de vorige op", async () => {
+    const fake = fakeGithub();
+    const service = fake.service();
+    const { recipes } = await service.apply({ type: "add", recipe: recipe() });
+    const id = recipes[0].id;
+
+    const first = await service.setPhoto({ id, data: JPEG.toString("base64") });
+    const firstPath = first.recipes[0].foto.pad;
+    expect(firstPath).toMatch(new RegExp(`^fotos/${id}-[a-z0-9]{12}\\.jpg$`));
+    expect(fake.state.files.get(firstPath).content.equals(JPEG)).toBe(true);
+    expect((await service.photo(id)).buffer.equals(JPEG)).toBe(true);
+
+    const second = await service.setPhoto({ id, data: WEBP.toString("base64"), herkomst: "bron" });
+    expect(second.recipes[0].foto).toMatchObject({ herkomst: "bron" });
+    expect(second.recipes[0].foto.pad).toMatch(/\.webp$/);
+    expect(fake.state.files.has(firstPath)).toBe(false);
+
+    await service.apply({ type: "delete", id });
+    expect(fake.state.files.has(second.recipes[0].foto.pad)).toBe(false);
+    expect(await service.photo(id)).toBeNull();
+  });
+
+  it("weigert een foto voor een onbekend recept zonder iets te schrijven", async () => {
+    const fake = fakeGithub([]);
+    await expect(fake.service().setPhoto({ id: uuid(), data: JPEG.toString("base64") })).rejects.toMatchObject({ status: 404 });
+    expect(fake.state.puts).toHaveLength(0);
+  });
+
+  it("toont de laatste geslaagde lijst als GitHub tijdelijk faalt", async () => {
+    const fake = fakeGithub([validateRecipe(recipe())]);
+    let down = false;
+    const github = (...args) => (down ? Promise.resolve({ status: 500, json: null }) : fake.github(...args));
+    const service = createRecipesService({ github, blob: fake.blob, now: () => NOW, uuid });
+    expect((await service.get()).stale).toBe(false);
+    down = true;
+    const result = await service.get({ refresh: true });
+    expect(result).toMatchObject({ stale: true });
+    expect(result.recipes).toHaveLength(1);
+    await expect(createRecipesService({ github, blob: fake.blob, now: () => NOW, uuid }).get()).rejects.toMatchObject({ status: 502 });
+  });
+});

@@ -1,0 +1,172 @@
+import { useState } from "react";
+import { Icon } from "../components/Icon";
+import type { MacroKey, Recipe, RecipeIngredient } from "../types";
+import { HerkomstLabel, HerkomstLegend, RecipePhoto, ScoreBadge } from "./parts";
+import { formatMinutes, sourceLabel } from "./recipes";
+import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor } from "./scale";
+import type { PhotoStatus } from "./useRecipes";
+
+const MACROS: { key: MacroKey; label: string; unit: string }[] = [
+  { key: "kcal", label: "Energie", unit: "kcal" },
+  { key: "eiwit", label: "Eiwit", unit: "g" },
+  { key: "koolhydraten", label: "Koolhydraten", unit: "g" },
+  { key: "vet", label: "Vet", unit: "g" },
+];
+
+/** Ingredients grouped under their heading ("Voor de saus"), in recipe order. */
+export function groupIngredients(ingredients: RecipeIngredient[]) {
+  const groups: { groep: string | null; items: RecipeIngredient[] }[] = [];
+  for (const ingredient of ingredients) {
+    const last = groups[groups.length - 1];
+    if (last && last.groep === ingredient.groep) last.items.push(ingredient);
+    else groups.push({ groep: ingredient.groep, items: [ingredient] });
+  }
+  return groups;
+}
+
+export function PortionStepper({ portions, onChange, base }: { portions: number; onChange: (value: number) => void; base: number | null }) {
+  if (base === null) return <p className="recipe-help">Vul het aantal porties in bij Bewerken om te kunnen schalen.</p>;
+  return (
+    <div className="recipe-portions" role="group" aria-label="Aantal porties">
+      <button type="button" className="icon-button" aria-label="Minder porties" disabled={portions <= 0.5} onClick={() => onChange(nextPortions(portions, -1))}>−</button>
+      <output aria-live="polite"><strong>{formatNumber(portions)}</strong> {portions === 1 ? "portie" : "porties"}</output>
+      <button type="button" className="icon-button" aria-label="Meer porties" disabled={portions >= 100} onClick={() => onChange(nextPortions(portions, 1))}>+</button>
+      {portions !== base && <button type="button" className="button-ghost recipe-reset" onClick={() => onChange(base)}>Terug naar {formatNumber(base)}</button>}
+    </div>
+  );
+}
+
+export function RecipeDetail({ recipe, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto }: {
+  recipe: Recipe;
+  unsaved: boolean;
+  photoPreview: string | null | undefined;
+  photoStatus: PhotoStatus | undefined;
+  onEdit: () => void;
+  onCook: (portions: number) => void;
+  onToggleFavorite: () => void;
+  onBack: () => void;
+  onRetryPhoto: () => void;
+}) {
+  const base = basePortions(recipe);
+  const [portions, setPortions] = useState(base ?? 1);
+  const factor = scaleFactor(recipe, portions);
+  const totals = macroTotals(recipe, portions);
+  const perPortion = recipe.macros.perPortie;
+  const time = recipe.tijden.totaal ?? recipe.tijden.voorbereiding;
+
+  return (
+    <article className="recipe-detail" aria-labelledby="recipe-title">
+      <div className="recipe-detail-top">
+        <button type="button" className="button-ghost recipe-back" onClick={onBack}><span aria-hidden="true">←</span> Alle recepten</button>
+      </div>
+      <div className="recipe-hero">
+        <RecipePhoto recipe={recipe} preview={photoPreview} size="hero" />
+        <div className="recipe-hero-text">
+          <h2 id="recipe-title">{recipe.titel.waarde} <HerkomstLabel value={recipe.titel} showOriginal={false} /></h2>
+          <p className="recipe-meta">
+            {time && <span><Icon name="clock" size={15} /> {formatMinutes(time.waarde)} <HerkomstLabel value={time} showOriginal={false} /></span>}
+            {recipe.bron.url
+              ? <a href={recipe.bron.url} target="_blank" rel="noopener noreferrer">{sourceLabel(recipe)} ↗</a>
+              : <span>{sourceLabel(recipe)}</span>}
+            {recipe.bron.auteur && <span>{recipe.bron.auteur}</span>}
+          </p>
+          {recipe.tags.length > 0 && (
+            <ul className="recipe-tags" aria-label="Tags">
+              {recipe.tags.map((tag) => <li key={tag.naam} className={tag.herkomst === "auto" ? "is-auto" : undefined}>{tag.naam}{tag.herkomst === "auto" && <span className="visually-hidden"> (automatisch)</span>}</li>)}
+            </ul>
+          )}
+          {unsaved && <p className="book-unsaved">niet opgeslagen</p>}
+          {photoStatus?.state === "bezig" && <p className="recipe-help" role="status">Foto bewaren…</p>}
+          {photoStatus?.state === "fout" && (
+            <p className="book-error" role="alert">Foto niet bewaard: {photoStatus.error} <button type="button" className="button-ghost" onClick={onRetryPhoto}>Opnieuw proberen</button></p>
+          )}
+          <div className="book-actions recipe-detail-actions">
+            <button type="button" className="button-primary" onClick={() => onCook(portions)}><Icon name="flame" size={17} /> Kookmodus</button>
+            <button type="button" className={`button-ghost recipe-fav${recipe.favoriet ? " is-active" : ""}`} aria-pressed={recipe.favoriet} onClick={onToggleFavorite}>
+              <Icon name="star" size={16} /> {recipe.favoriet ? "Favoriet" : "Maak favoriet"}
+            </button>
+            <button type="button" className="button-ghost" onClick={onEdit}>Bewerken</button>
+            <ScoreBadge score={recipe.score} />
+          </div>
+        </div>
+      </div>
+
+      <div className="recipe-columns">
+        <section className="recipe-block" aria-labelledby="recipe-ingredients-title">
+          <div className="recipe-block-head">
+            <h3 id="recipe-ingredients-title">Ingrediënten</h3>
+            <PortionStepper portions={portions} onChange={setPortions} base={base} />
+          </div>
+          {recipe.ingredienten.length ? groupIngredients(recipe.ingredienten).map((group, index) => (
+            <div key={`${group.groep ?? ""}-${index}`}>
+              {group.groep && <h4 className="recipe-group">{group.groep}</h4>}
+              <ul className="recipe-ingredients">
+                {group.items.map((ingredient) => (
+                  <li key={ingredient.id}>
+                    <span className="recipe-amount">{formatQuantity(ingredient, factor)}</span>
+                    <span>
+                      {ingredient.naam.waarde}
+                      {ingredient.optioneel && <span className="recipe-muted"> (optioneel)</span>}
+                      {" "}<HerkomstLabel value={ingredient.hoeveelheid} />
+                      <HerkomstLabel value={ingredient.naam} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )) : <p className="empty-state">Nog geen ingrediënten.</p>}
+        </section>
+
+        <section className="recipe-block" aria-labelledby="recipe-steps-title">
+          <h3 id="recipe-steps-title">Bereiding</h3>
+          {recipe.stappen.length ? (
+            <ol className="recipe-steps">
+              {recipe.stappen.map((step, index) => (
+                <li key={index}>
+                  <span>{step.tekst.waarde}</span>
+                  {step.tekst.herkomst === "omgerekend" && step.tekst.origineel
+                    ? <span className="recipe-step-original"><HerkomstLabel value={step.tekst} showOriginal={false} /> origineel: {step.tekst.origineel}</span>
+                    : <HerkomstLabel value={step.tekst} />}
+                </li>
+              ))}
+            </ol>
+          ) : <p className="empty-state">Nog geen bereidingsstappen.</p>}
+        </section>
+      </div>
+
+      <section className="recipe-block" aria-labelledby="recipe-macros-title">
+        <h3 id="recipe-macros-title">Macro's</h3>
+        {perPortion ? (
+          <table className="recipe-macros">
+            <thead>
+              <tr><th scope="col"><span className="visually-hidden">Voedingsstof</span></th><th scope="col">Per portie</th>{totals && base !== null && <th scope="col">Totaal ({formatNumber(portions)} {portions === 1 ? "portie" : "porties"})</th>}{recipe.macros.per100g && <th scope="col">Per 100 g</th>}</tr>
+            </thead>
+            <tbody>
+              {MACROS.map((macro) => {
+                const value = perPortion[macro.key];
+                const per100 = recipe.macros.per100g?.[macro.key];
+                const total = totals?.[macro.key];
+                return (
+                  <tr key={macro.key}>
+                    <th scope="row">{macro.label}</th>
+                    <td>{value ? <>{formatNumber(value.waarde)} {macro.unit} <HerkomstLabel value={value} /></> : <span className="recipe-muted">onbekend</span>}</td>
+                    {totals && base !== null && <td>{total !== null && total !== undefined ? `${formatNumber(total)} ${macro.unit}` : <span className="recipe-muted">onbekend</span>}</td>}
+                    {recipe.macros.per100g && <td>{per100 ? `${formatNumber(per100.waarde)} ${macro.unit}` : <span className="recipe-muted">onbekend</span>}</td>}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : <p className="empty-state">Nog geen macro's. Je kunt ze per portie invullen bij Bewerken; automatisch berekenen volgt in een volgende fase.</p>}
+      </section>
+
+      {recipe.notities && (
+        <section className="recipe-block" aria-labelledby="recipe-notes-title">
+          <h3 id="recipe-notes-title">Notities</h3>
+          <p className="recipe-notes">{recipe.notities}</p>
+        </section>
+      )}
+      <HerkomstLegend />
+    </article>
+  );
+}

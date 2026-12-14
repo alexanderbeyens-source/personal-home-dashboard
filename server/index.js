@@ -21,6 +21,7 @@ import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
 import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js";
 import { booksConfigFromEnv, createBookLookup, createBookSearch, createBooksService } from "./books.js";
 import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.js";
+import { createRecipesService, recipesConfigFromEnv } from "./recipes.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
 
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -462,6 +463,52 @@ function requireBooksConfig() {
   if (!booksConfigFromEnv(process.env)) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
 }
 
+// Recipes (tab Recepten): recepten.json and photos in a folder of the same data repository.
+// Same token rules as books.json: the token only goes to api.github.com and is never logged.
+async function githubDataApi(config, method, apiPath, body, maxBytes) {
+  const response = await fetch(`https://api.github.com/repos/${config.repo}/${apiPath}`, {
+    method,
+    signal: AbortSignal.timeout(20000),
+    redirect: "error",
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${config.token}`,
+      "x-github-api-version": "2022-11-28",
+      "user-agent": "NorthstarHomeDashboard/0.1",
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await readLimitedBody(response, maxBytes);
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: response.status, json };
+}
+
+function requireRecipesConfig() {
+  const config = recipesConfigFromEnv(process.env);
+  if (!config) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
+  return config;
+}
+
+const recipesService = createRecipesService({
+  github: (method, path, body) => {
+    const config = requireRecipesConfig();
+    const fullPath = `${config.dir}/${path}`.split("/").map(encodeURIComponent).join("/");
+    return githubDataApi(config, method, `contents/${fullPath}`, body, 4 * 1024 * 1024);
+  },
+  blob: (sha) => {
+    const config = requireRecipesConfig();
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw upstreamError("GitHub returned an invalid blob id.", { kind: "invalid-response" });
+    return githubDataApi(config, "GET", `git/blobs/${sha}`, null, 40 * 1024 * 1024);
+  },
+  onError: (error) => logFetchFailure("Recipes", "photo-cleanup", error),
+});
+
 // Daily newsletter: JSON files that the owner's scheduled task writes into the same data
 // repository (docs/nieuwsbrief-formaat.md). Read-only; same token rules as books.json.
 async function githubNewsletterRequest(path) {
@@ -829,6 +876,11 @@ async function routeApiUncached(url) {
     return bookSearch(url.searchParams.get("q"));
   }
 
+  if (url.pathname === "/api/recepten") {
+    requireRecipesConfig();
+    return recipesService.get({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
   if (url.pathname === "/api/tasks") {
     if (!tasksConfigFromEnv(process.env)) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
     return tasksService.get({ refresh: url.searchParams.get("refresh") === "1" });
@@ -919,6 +971,9 @@ async function serveStatic(pathname, response) {
 const MAX_WRITE_BODY_BYTES = 2048;
 // A book carries notes (up to 4000 characters), so its write routes accept a larger body.
 const MAX_BOOK_WRITE_BODY_BYTES = 24 * 1024;
+// A recipe carries up to 100 ingredients and 60 steps; a photo is at most 400 KB (base64 ≈ 535 KB).
+const MAX_RECIPE_WRITE_BODY_BYTES = 256 * 1024;
+const MAX_PHOTO_WRITE_BODY_BYTES = 600 * 1024;
 
 function readRequestBody(request, maxBytes) {
   return new Promise((resolve, reject) => {
@@ -963,7 +1018,7 @@ function sendApiError(response, pathname, error) {
   return sendJson(response, status, { error: error.message || "Invalid request." });
 }
 
-// The only state-changing API routes (task toggle and add, reading list changes). Each requires, in this
+// The only state-changing API routes (task toggle and add, reading list and recipe changes). Each requires, in this
 // order: POST, a configured server, rate limit, same Origin as AUTH_URL, JSON content
 // type, a small body, a valid allow-listed session and Auth.js's double-submit CSRF token.
 // Returns the parsed body, or null after it has already sent the rejection.
@@ -1056,6 +1111,81 @@ async function handleBookWrite(request, response, url) {
     return sendJson(response, 200, await booksService.apply(operation));
   } catch (error) {
     if (error.code === "duplicate") return sendJson(response, 409, { error: error.message, code: "duplicate" });
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+const RECIPE_OPERATIONS = { "/api/recepten/add": "add", "/api/recepten/update": "update", "/api/recepten/delete": "delete" };
+const RECIPE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Recipe changes. Like books, the body names only what changes; the service re-applies it to
+// the newest recepten.json when the file changed in between (BR-REC-05).
+async function handleRecipeWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
+  if (!body) return;
+  const type = RECIPE_OPERATIONS[url.pathname];
+  const operation = type === "add"
+    ? { type, recipe: body.recipe, confirmDuplicate: body.confirmDuplicate === true }
+    : { type, id: body.id, changes: body.changes };
+  if (type !== "add" && (typeof body.id !== "string" || !RECIPE_ID.test(body.id))) {
+    return sendJson(response, 400, { error: "Ongeldig recept." });
+  }
+
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await recipesService.apply(operation));
+  } catch (error) {
+    if (error.code === "duplicate") return sendJson(response, 409, { error: error.message, code: "duplicate" });
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+// Sets or removes the photo of a recipe: { id, data: base64 JPEG/WebP | null }.
+async function handleRecipePhotoWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_PHOTO_WRITE_BODY_BYTES);
+  if (!body) return;
+  if (typeof body.id !== "string" || !RECIPE_ID.test(body.id) || (body.data !== null && typeof body.data !== "string")) {
+    return sendJson(response, 400, { error: "Ongeldige foto." });
+  }
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await recipesService.setPhoto({ id: body.id, data: body.data, herkomst: body.herkomst }));
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+// Serves the photo of a recipe from the private data repository. Same protection as the other
+// API routes; the browser may cache it because the path changes with every new photo (?v=).
+async function handleRecipePhoto(request, response, url) {
+  if (request.method !== "GET") {
+    response.setHeader("allow", "GET");
+    return sendJson(response, 405, { error: "Method not allowed." });
+  }
+  if (!authConfig) return sendJson(response, 503, { error: "Aanmelden is niet geconfigureerd op deze server." });
+  if (isRateLimited(request, "api", 120, 60_000)) return sendRateLimitResponse(response);
+  let user;
+  try {
+    user = await getAuthenticatedUser(request);
+  } catch (error) {
+    console.error("Session validation failed:", error.name);
+    return sendJson(response, 503, { error: "Authenticatie is tijdelijk niet beschikbaar." });
+  }
+  if (!user) return sendJson(response, 401, { error: "Aanmelden vereist." });
+
+  const id = url.pathname.slice("/api/recepten/foto/".length);
+  if (!RECIPE_ID.test(id)) return sendJson(response, 404, { error: "Foto niet gevonden." });
+  try {
+    requireRecipesConfig();
+    const photo = await recipesService.photo(id);
+    if (!photo) return sendJson(response, 404, { error: "Foto niet gevonden." });
+    response.writeHead(200, {
+      "content-type": photo.type === "webp" ? "image/webp" : "image/jpeg",
+      "content-length": photo.buffer.length,
+      "cache-control": "private, max-age=604800",
+    });
+    return response.end(photo.buffer);
+  } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
 }
@@ -1175,6 +1305,18 @@ async function handleRequest(request, response) {
 
   if (Object.hasOwn(BOOK_OPERATIONS, url.pathname)) {
     return handleBookWrite(request, response, url);
+  }
+
+  if (Object.hasOwn(RECIPE_OPERATIONS, url.pathname)) {
+    return handleRecipeWrite(request, response, url);
+  }
+
+  if (url.pathname === "/api/recepten/foto") {
+    return handleRecipePhotoWrite(request, response, url);
+  }
+
+  if (url.pathname.startsWith("/api/recepten/foto/")) {
+    return handleRecipePhoto(request, response, url);
   }
 
   if (url.pathname.startsWith("/api/")) {

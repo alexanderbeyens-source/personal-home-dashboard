@@ -1,0 +1,283 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import type { MacroKey, Macros, Recipe, RecipeTag, Veld } from "../types";
+import { formatScore } from "../books/books";
+import { HerkomstLabel, RecipePhoto } from "./parts";
+import { compressPhoto } from "./photo";
+import { formatQuantity } from "./scale";
+import { newId, parseScoreInput, shortId, sourceTypeFromUrl } from "./recipes";
+import { ingredientsToText, parseIngredients, parseSteps, stepsToText } from "./units";
+
+const MACRO_FIELDS: { key: MacroKey; label: string; unit: string }[] = [
+  { key: "kcal", label: "Energie", unit: "kcal" },
+  { key: "eiwit", label: "Eiwit", unit: "g" },
+  { key: "koolhydraten", label: "Koolhydraten", unit: "g" },
+  { key: "vet", label: "Vet", unit: "g" },
+];
+
+const numberText = (value: number | null | undefined) => (typeof value === "number" ? String(value).replace(".", ",") : "");
+
+function parseNumberInput(value: string, label: string, { min, max, integer = false }: { min: number; max: number; integer?: boolean }): { ok: true; value: number | null } | { ok: false; error: string } {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const number = Number(trimmed.replace(",", "."));
+  if (!Number.isFinite(number) || number < min || number > max || (integer && !Number.isInteger(number))) {
+    return { ok: false, error: `${label}: geef een getal tussen ${min} en ${max}${integer ? " (zonder komma)" : ""}.` };
+  }
+  return { ok: true, value: number };
+}
+
+/** An unchanged value keeps its origin; a new or changed value becomes "handmatig" (BR-REC-01). */
+function keepOrManual<T>(previous: Veld<T> | null | undefined, value: T | null): Veld<T> | null {
+  if (value === null) return null;
+  if (previous && previous.waarde === value) return previous;
+  return { waarde: value, herkomst: "handmatig" };
+}
+
+interface FormState {
+  titel: string;
+  url: string;
+  porties: string;
+  voorbereiding: string;
+  totaal: string;
+  ingredienten: string;
+  stappen: string;
+  macros: Record<MacroKey, string>;
+  tags: string;
+  notities: string;
+  score: string;
+  favoriet: boolean;
+}
+
+function initialForm(recipe: Recipe | null): FormState {
+  const macros = recipe?.macros.perPortie;
+  return {
+    titel: recipe?.titel.waarde ?? "",
+    url: recipe?.bron.url ?? "",
+    porties: numberText(recipe?.porties?.waarde),
+    voorbereiding: numberText(recipe?.tijden.voorbereiding?.waarde),
+    totaal: numberText(recipe?.tijden.totaal?.waarde),
+    ingredienten: recipe ? ingredientsToText(recipe.ingredienten) : "",
+    stappen: recipe ? stepsToText(recipe.stappen) : "",
+    macros: { kcal: numberText(macros?.kcal?.waarde), eiwit: numberText(macros?.eiwit?.waarde), koolhydraten: numberText(macros?.koolhydraten?.waarde), vet: numberText(macros?.vet?.waarde) },
+    tags: recipe?.tags.map((tag) => tag.naam).join(", ") ?? "",
+    notities: recipe?.notities ?? "",
+    score: recipe?.score !== null && recipe?.score !== undefined ? formatScore(recipe.score) : "",
+    favoriet: recipe?.favoriet ?? false,
+  };
+}
+
+export interface PhotoChoice {
+  data: string | null;
+  preview: string | null;
+}
+
+export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto }: {
+  recipe: Recipe | null;
+  /** The recipe to save, and a new photo choice (undefined = unchanged, data null = remove). */
+  onSave: (recipe: Recipe, photo: PhotoChoice | undefined) => void;
+  onCancel: () => void;
+  onDelete?: () => void;
+  /** Preview of a photo that is still waiting to be sent. */
+  currentPhoto?: string | null;
+}) {
+  const initial = useMemo(() => initialForm(recipe), [recipe]);
+  const [form, setForm] = useState<FormState>(initial);
+  const [photo, setPhoto] = useState<PhotoChoice | undefined>(undefined);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const id = useMemo(() => recipe?.id ?? newId(), [recipe]);
+  const dirty = photo !== undefined || JSON.stringify(form) !== JSON.stringify(initial);
+
+  // Unsaved input is not lost by accident (closing the tab or reloading asks first).
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+
+  const ingredients = useMemo(() => parseIngredients(form.ingredienten, shortId, "handmatig", recipe?.ingredienten ?? []), [form.ingredienten, recipe]);
+  const steps = useMemo(() => parseSteps(form.stappen, "handmatig", recipe?.stappen ?? []), [form.stappen, recipe]);
+  const convertedSteps = steps.filter((step) => step.tekst.herkomst === "omgerekend").length;
+
+  const set = (key: Exclude<keyof FormState, "macros" | "favoriet">) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    setForm((current) => ({ ...current, [key]: event.target.value }));
+    setError(null);
+  };
+
+  async function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPhotoBusy(true);
+    setError(null);
+    try {
+      const compressed = await compressPhoto(file);
+      setPhoto({ data: compressed.data, preview: compressed.preview });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Deze foto kon niet gelezen worden.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!form.titel.trim()) return setError("Geef het recept een titel.");
+    const url = form.url.trim();
+    if (url && !/^https?:\/\/\S+$/i.test(url)) return setError("De bronlink moet met http:// of https:// beginnen.");
+    const porties = parseNumberInput(form.porties, "Porties", { min: 0.5, max: 100 });
+    if (!porties.ok) return setError(porties.error);
+    const voorbereiding = parseNumberInput(form.voorbereiding, "Voorbereidingstijd", { min: 0, max: 2880, integer: true });
+    if (!voorbereiding.ok) return setError(voorbereiding.error);
+    const totaal = parseNumberInput(form.totaal, "Totale tijd", { min: 0, max: 2880, integer: true });
+    if (!totaal.ok) return setError(totaal.error);
+    const score = parseScoreInput(form.score);
+    if (!score.ok) return setError(score.error);
+
+    const previousMacros = recipe?.macros.perPortie ?? null;
+    const macros = {} as Macros;
+    for (const field of MACRO_FIELDS) {
+      const parsed = parseNumberInput(form.macros[field.key], field.label, { min: 0, max: 20000 });
+      if (!parsed.ok) return setError(parsed.error);
+      macros[field.key] = keepOrManual(previousMacros?.[field.key], parsed.value);
+    }
+    const hasMacros = MACRO_FIELDS.some((field) => macros[field.key] !== null);
+
+    const tagNames = [...new Set(form.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
+    if (tagNames.some((tag) => tag.length > 40)) return setError("Een tag is hoogstens 40 tekens.");
+    const previousTags = new Map((recipe?.tags ?? []).map((tag) => [tag.naam, tag]));
+    const tags: RecipeTag[] = tagNames.slice(0, 30).map((naam) => previousTags.get(naam) ?? { naam, categorie: "eigen", herkomst: "handmatig" });
+    // An automatic tag you remove does not come back (phase 4).
+    const removedAuto = (recipe?.tags ?? []).filter((tag) => tag.herkomst === "auto" && !tagNames.includes(tag.naam)).map((tag) => tag.naam);
+
+    const sourceType = url ? (recipe?.bron.url === url ? recipe.bron.type : sourceTypeFromUrl(url)) : recipe && recipe.bron.type !== "eigen" && !recipe.bron.url ? recipe.bron.type : "eigen";
+    onSave({
+      id,
+      titel: keepOrManual(recipe?.titel, form.titel.trim().replace(/\s+/g, " ")) as Veld<string>,
+      bron: { type: sourceType, url: url || null, auteur: recipe?.bron.auteur ?? null, geimporteerdOp: recipe?.bron.geimporteerdOp ?? null },
+      foto: recipe?.foto ?? null,
+      porties: keepOrManual(recipe?.porties, porties.value),
+      tijden: { voorbereiding: keepOrManual(recipe?.tijden.voorbereiding, voorbereiding.value), totaal: keepOrManual(recipe?.tijden.totaal, totaal.value) },
+      ingredienten: ingredients,
+      stappen: steps,
+      macros: { perPortie: hasMacros ? macros : null, per100g: recipe?.macros.per100g ?? null, dekking: recipe?.macros.dekking ?? null },
+      tags,
+      verwijderdeAutoTags: [...new Set([...(recipe?.verwijderdeAutoTags ?? []), ...removedAuto])],
+      notities: form.notities.trim() || null,
+      score: score.score,
+      favoriet: form.favoriet,
+      aangemaakt: recipe?.aangemaakt ?? null,
+      gewijzigd: recipe?.gewijzigd ?? null,
+      varianten: [],
+    }, photo);
+  }
+
+  function cancel() {
+    if (dirty && !window.confirm("Je wijzigingen zijn nog niet bewaard. Toch sluiten?")) return;
+    onCancel();
+  }
+
+  const shownPhoto = photo !== undefined ? photo.preview : currentPhoto;
+
+  return (
+    <form className="book-form recipe-editor" onSubmit={submit} aria-label={recipe ? `${recipe.titel.waarde} bewerken` : "Nieuw recept"} noValidate>
+      <label className="book-wide">Titel<input value={form.titel} maxLength={200} onChange={set("titel")} autoComplete="off" required /></label>
+
+      <div className="book-wide recipe-photo-field">
+        <RecipePhoto recipe={{ id, foto: recipe?.foto ?? null, titel: { waarde: form.titel || "?", herkomst: "handmatig" } }} preview={shownPhoto} size="thumb" />
+        <div className="recipe-photo-actions">
+          <label className="button-ghost recipe-file">
+            {photoBusy ? "Foto verkleinen…" : shownPhoto || recipe?.foto ? "Andere foto" : "Foto kiezen"}
+            <input type="file" accept="image/*" onChange={(event) => void choosePhoto(event)} disabled={photoBusy} />
+          </label>
+          {(shownPhoto || (recipe?.foto && photo === undefined)) && (
+            <button className="button-ghost" type="button" onClick={() => setPhoto({ data: null, preview: null })}>Foto weghalen</button>
+          )}
+        </div>
+      </div>
+
+      <label className="book-wide">Bronlink<input type="url" inputMode="url" value={form.url} maxLength={2000} placeholder="https://…" onChange={set("url")} /></label>
+      <div className="recipe-form-row book-wide">
+        <label>Porties<input inputMode="decimal" value={form.porties} maxLength={5} placeholder="bv. 4" onChange={set("porties")} /></label>
+        <label>Voorbereiding (min)<input inputMode="numeric" value={form.voorbereiding} maxLength={4} onChange={set("voorbereiding")} /></label>
+        <label>Totale tijd (min)<input inputMode="numeric" value={form.totaal} maxLength={4} onChange={set("totaal")} /></label>
+      </div>
+
+      <label className="book-wide">
+        Ingrediënten
+        <textarea value={form.ingredienten} rows={8} onChange={set("ingredienten")} placeholder={"200 g spaghetti\n1 ui\n1 cup melk\nVoor de saus:\n2 el olijfolie"} aria-describedby="recipe-ingredients-help" />
+      </label>
+      <p id="recipe-ingredients-help" className="recipe-help book-wide">Eén ingrediënt per regel. Cups, oz, tbsp en lb worden metrisch. Een regel als "Voor de saus:" start een groep.</p>
+      {ingredients.length > 0 && (
+        <ul className="recipe-preview book-wide" aria-label="Zo leest de app je ingrediënten">
+          {ingredients.map((ingredient) => (
+            <li key={ingredient.id}>
+              {ingredient.groep && <span className="recipe-preview-group">{ingredient.groep} · </span>}
+              <strong>{formatQuantity(ingredient, 1)}</strong> {ingredient.naam.waarde}
+              {ingredient.optioneel && <span className="recipe-muted"> (optioneel)</span>}
+              {" "}<HerkomstLabel value={ingredient.hoeveelheid} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <label className="book-wide">
+        Bereiding
+        <textarea value={form.stappen} rows={8} onChange={set("stappen")} placeholder={"Snij de ui fijn.\nBak de ui glazig in de olie.\n…"} aria-describedby="recipe-steps-help" />
+      </label>
+      <p id="recipe-steps-help" className="recipe-help book-wide">
+        Eén stap per regel; nummers mogen, die vallen weg. {steps.length > 0 && `${steps.length} ${steps.length === 1 ? "stap" : "stappen"}.`}
+        {convertedSteps > 0 && ` ${convertedSteps} ${convertedSteps === 1 ? "temperatuur" : "temperaturen"} omgerekend naar °C.`}
+      </p>
+
+      <fieldset className="book-wide recipe-macro-fields">
+        <legend>Macro's per portie <span className="recipe-muted">(optioneel; automatisch berekenen volgt later)</span></legend>
+        {MACRO_FIELDS.map((field) => (
+          <label key={field.key}>
+            {field.label} ({field.unit})
+            <input
+              inputMode="decimal"
+              value={form.macros[field.key]}
+              maxLength={7}
+              onChange={(event) => { setForm((current) => ({ ...current, macros: { ...current.macros, [field.key]: event.target.value } })); setError(null); }}
+            />
+          </label>
+        ))}
+      </fieldset>
+
+      <label className="book-wide">Tags<input value={form.tags} placeholder="snel, ovenschotel" onChange={set("tags")} /></label>
+      <label>Score (0–10)<input inputMode="decimal" value={form.score} maxLength={4} onChange={set("score")} /></label>
+      <label className="recipe-check">
+        <input type="checkbox" checked={form.favoriet} onChange={(event) => setForm((current) => ({ ...current, favoriet: event.target.checked }))} />
+        Favoriet
+      </label>
+      <label className="book-wide">Notities<textarea value={form.notities} maxLength={4000} rows={3} onChange={set("notities")} placeholder="Wat je de volgende keer anders doet…" /></label>
+
+      {error && <p ref={errorRef} tabIndex={-1} className="book-error book-wide" role="alert">{error}</p>}
+      <div className="book-actions book-wide recipe-editor-actions">
+        <button className="button-primary" type="submit" disabled={photoBusy}>{recipe ? "Opslaan" : "Recept bewaren"}</button>
+        <button className="button-ghost" type="button" onClick={cancel}>Annuleren</button>
+        {onDelete && recipe && (
+          <button
+            className="button-ghost is-danger"
+            type="button"
+            onClick={() => {
+              // BR-REC-08
+              if (window.confirm(`"${recipe.titel.waarde}" verwijderen uit je recepten?`)) onDelete();
+            }}
+          >
+            Verwijderen
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
