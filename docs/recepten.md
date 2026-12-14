@@ -10,7 +10,7 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | --- | --- | --- |
 | 1. Basis | Opslag, handmatig toevoegen/bewerken/verwijderen, foto, lijst, zoeken, favorieten, score, eenheden omrekenen, porties schalen, kookmodus | klaar (PR #36) |
 | 2. Import zonder AI | Link (Dagelijkse Kost en andere sites via JSON-LD, TikTok via oEmbed), tekst plakken, Instagram → caption plakken, reviewscherm, wachtrij "Te beoordelen" | klaar (zie §6) |
-| 3. Macro's | NEVO + Open Food Facts, ingrediëntenbibliotheek, macro's met dekking | gepland |
+| 3. Macro's | NEVO + Open Food Facts, ingrediëntenbibliotheek, macro's met dekking | klaar (zie §7) |
 | 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | gepland |
 | 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | gepland, pas na akkoord |
 | 6. Bulkimport | Data-export Instagram/TikTok → concepten | gepland |
@@ -22,6 +22,8 @@ Elke volgende fase start pas na akkoord van de eigenaar.
 - Privé data-repo `northstar-data`, map `recepten/` (instelbaar met `GITHUB_DATA_RECIPES_DIR`). Zelfde token en repo als Boeken (`GITHUB_DATA_TOKEN`, `GITHUB_DATA_REPO`).
 - `recepten/recepten.json`: `{ "version": 1, "recipes": [...] }`. Bestaat het bestand nog niet, dan toont de app een lege lijst; het bestand wordt pas bij het eerste recept aangemaakt.
 - `recepten/concepten.json`: `{ "version": 1, "concepten": [...] }`, de wachtrij "Te beoordelen" (fase 2). Een concept bevat het recept zoals de import het las (met herkomst per veld), de originele brontekst en de link van de bronfoto.
+- `recepten/ingredienten.json`: `{ "version": 1, "ingredienten": [...] }`, de ingrediëntenbibliotheek (fase 3, zie §7).
+- `recepten/import/`: bestanden die je zelf uploadt, zoals de NEVO-tabel (fase 3). De app leest die map alleen.
 - `recepten/fotos/<recept-id>-<willekeurig>.jpg|webp`: één gecomprimeerde foto per recept. Een nieuwe foto krijgt een nieuwe bestandsnaam; de oude wordt daarna verwijderd.
 - Elke wijziging is een commit op `main` van de data-repo (zoals Boeken). De app-repo blijft publiek en bevat geen receptdata.
 - Grote bestanden (> 1 MB) leest de backend via de git-blob-API, omdat de Contents API dan geen inhoud meer meestuurt.
@@ -199,3 +201,78 @@ Scenario: Link naar het eigen netwerk
 | Imperiale eenheden in een caption | `src/recipes/importText.test.ts` |
 | Later beoordelen | `server/recipes.test.js` (wachtrij en goedkeuren); in de browser getest |
 | Link naar het eigen netwerk | `server/recipe-import.test.js` en `server/security.test.js` |
+
+## 7. Fase 3 – Macro's
+
+### NEVO toevoegen (eenmalig, door de eigenaar)
+
+De NEVO-tabel (RIVM) is gratis, maar je moet ze zelf downloaden en de gebruiksvoorwaarden aanvaarden. Ze komt alleen in de **privé** data-repo, nooit in de publieke app-repo.
+
+1. Ga naar NEVO-online van het RIVM, kies de downloadpagina en download de volledige NEVO-tabel (zip) na het aanvaarden van de voorwaarden.
+2. Pak de zip uit. Er zit een CSV-bestand in met `NEVO` in de naam (bv. `NEVO2025_v9.0.csv`).
+3. Open `northstar-data` op github.com, ga naar de map `recepten/` en kies **Add file → Upload files**. Typ `import/` voor de bestandsnaam, zodat het bestand in `recepten/import/` komt, en bewaar (commit).
+4. Klaar. De server leest het binnen 10 minuten (of na een herstart). Staan er meerdere NEVO-bestanden, dan gebruikt hij het laatste op naam (de nieuwste versie).
+
+Zolang er geen NEVO-bestand is, werkt zoeken via Open Food Facts gewoon, en zegt de app dat NEVO ontbreekt.
+
+### Hoe het werkt
+
+- **Ingrediëntenbibliotheek** (`recepten/ingredienten.json`): per ingrediënt één koppeling. Een regel bevat `key` (genormaliseerde naam, bv. `kippenborst`), `naam`, `bron` (`{ type: "nevo" | "off" | "handmatig", code, naam, versie }`), `per100g` (`kcal`, `eiwit`, `koolhydraten`, `vet`; ontbrekend = `null`), `stukgewicht` (g per stuk, optioneel), `dichtheid` (g/ml, optioneel) en `gewijzigd`.
+- **Koppelen** gebeurt in het bewerk- en controlescherm, in het blok "Voedingswaarden": per ingrediënt zie je de koppeling en het gebruikte gewicht. "Koppelen" zoekt in NEVO (eerst) en Open Food Facts (merkproducten). Je keuze geldt meteen voor elk recept met dat ingrediënt.
+- **Routes:** `GET /api/recepten/ingredienten`, `POST /api/recepten/ingredienten/set|delete` (sessie, origin en CSRF zoals elke schrijfactie), `GET /api/voeding/zoek?q=…` en `GET /api/voeding/voorstel?naam=…` (meerdere namen). Naar Open Food Facts gaat alleen de zoekterm, met een algemene User-Agent.
+- In elk recept bewaart elk ingrediënt zijn koppeling (`ingredientKey`) en zijn gewicht (`gramEquivalent`, met herkomst). `macros.perPortie`, `macros.per100g` en `macros.dekking` worden bij het bewaren berekend.
+
+### Business rules
+
+- **BR-REC-19 – Gewicht van een ingrediënt:** gram en kg uit het recept tellen zoals ze staan. Een volume wordt gram via de dichtheid (vaste tabel, of die van het ingrediënt; een onbekende vloeistof telt als water) en krijgt "omgerekend". Stuks gebruiken jouw stukgewicht ("geschat · hoog") of een typisch gewicht ("geschat · midden"; "rode paprika" weegt als "paprika"). Een snufje of scheutje telt niet mee. Bij een bereik ("2–3") telt het midden. Zonder bruikbaar gewicht telt het ingrediënt niet mee, en de app zegt dat.
+- **BR-REC-20 – Dekking:** de dekking is het gekoppelde gewicht gedeeld door het totale bekende gewicht. Ze staat altijd bij de macro's. Onder 95 % is de betrouwbaarheid hoogstens "midden", onder 80 % "laag". Is niets gekoppeld, dan zijn er geen macro's (nooit nullen).
+- **BR-REC-21 – Herkomst van de macro's:** berekende macro's zijn "geschat", met de laagste betrouwbaarheid van alle onderdelen (gewichten, automatische koppelingen, dekking). Alleen als elk gewicht exact is en de dekking 100 % is, zijn ze "omgerekend".
+- **BR-REC-22 – Eigen waarden winnen:** een macro die je zelf invult ("handmatig") vervangt het berekende getal voor dat veld. Per 100 g en dekking vervallen dan, omdat ze de berekening beschrijven.
+- **BR-REC-23 – Automatisch koppelen:** voor een ingrediënt zonder koppeling vraagt de app NEVO om een voorstel. Alleen een zekere match (exacte naam of synoniem, duidelijk beter dan de tweede) wordt automatisch gebruikt, gemarkeerd als "automatisch gekoppeld" en hoogstens "geschat · hoog". Bij het bewaren van het recept komt die koppeling in de bibliotheek. Twijfelgevallen koppel je zelf.
+- **BR-REC-24 – Open Food Facts:** alleen een aanvulling, voor merkproducten of wat NEVO niet heeft. Is de dienst onbereikbaar, dan zegt de app dat; NEVO werkt verder.
+- **BR-REC-25 – Kookverlies:** macro's per 100 g gelden voor het rauwe gewicht van de gekoppelde ingrediënten. Gewichtsverlies bij het koken wordt niet meegerekend; dat staat bij de macro's.
+- **BR-REC-26 – Bronvermelding:** bij berekende macro's staan de gebruikte bronnen ("NEVO-online <versie>, RIVM", "Open Food Facts").
+
+### Acceptatiecriteria – fase 3
+
+```
+Scenario: Macro's met bron
+  Given een recept met gekoppelde ingrediënten en 2 porties
+  Then toont het recept kcal, eiwit, koolhydraten en vet per portie, voor 2 porties en per 100 g
+  And staat de NEVO-bron eronder
+
+Scenario: Geschat stukgewicht
+  Given het ingrediënt "1 ui" zonder eigen stukgewicht
+  Then telt het als 150 g met het label "geschat · midden"
+  And zijn de macro's van het recept ook "geschat · midden"
+
+Scenario: Eenmaal koppelen
+  Given ik koppel "kippenborst" één keer
+  When ik een volgend recept met "2 kippenborsten" invoer
+  Then is het meteen gekoppeld, zonder te zoeken
+
+Scenario: Onvolledige koppeling
+  Given een ingrediënt met een bekend gewicht is niet gekoppeld
+  Then toont de app "Gebaseerd op 81 % van het gewicht" in plaats van een stil getal
+  And is de betrouwbaarheid hoogstens "midden"
+
+Scenario: Niets gekoppeld
+  Then toont het recept geen macro's, en geen nullen
+
+Scenario: Eigen waarde
+  Given ik vul zelf 450 kcal per portie in
+  Then bewaart het recept 450 kcal met "handmatig" en de andere velden berekend
+```
+
+**Dekking door tests (fase 3)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Macro's met bron | `src/recipes/nutrition.test.ts` (per portie, per 100 g); bron en tabel in de browser getest met een nagebootste server |
+| Geschat stukgewicht | `src/recipes/nutrition.test.ts` |
+| Eenmaal koppelen | `src/recipes/nutrition.test.ts` en `server/nutrition.test.js` (bibliotheek bewaren) |
+| Onvolledige koppeling | `src/recipes/nutrition.test.ts` (dekking 0,67 → laag); in de browser getest (81 %) |
+| Niets gekoppeld | `src/recipes/nutrition.test.ts` |
+| Eigen waarde | in de browser getest (het formulier zelf heeft geen unit-test) |
+| NEVO lezen en matchen | `server/nutrition.test.js` (met verzonnen testwaarden, geen NEVO-data) |
+| Routes beveiligd | `server/security.test.js` |

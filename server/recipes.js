@@ -379,6 +379,69 @@ export function serializeConcepts(concepten) {
   return `${JSON.stringify({ version: 1, concepten }, null, 2)}\n`;
 }
 
+// ---------- Ingredient library (phase 3) ----------
+
+export const LIBRARY_SOURCES = ["nevo", "off", "handmatig"];
+const LIBRARY_KEY = /^[a-z0-9]+(?: [a-z0-9]+)*$/;
+
+function amount(value, label, max) {
+  return empty(value) ? null : number(value, label, { min: 0, max });
+}
+
+/**
+ * One entry of recepten/ingredienten.json: an ingredient (by its normalised key, e.g. "ui") linked
+ * to a food from NEVO or Open Food Facts, with its macros per 100 g and, when known, the weight of
+ * one piece and the density. Linking once makes the same ingredient link itself in every recipe.
+ */
+export function validateLibraryEntry(input) {
+  if (!isRecord(input)) throw badRequest("Ongeldig ingrediënt.");
+  const key = text(input.key, "Ingrediëntsleutel", 80, { required: true });
+  if (!LIBRARY_KEY.test(key)) throw badRequest("Ongeldige ingrediëntsleutel.");
+  const bron = isRecord(input.bron) ? input.bron : {};
+  if (!LIBRARY_SOURCES.includes(bron.type)) throw badRequest("Ongeldige bron van de voedingswaarden.");
+  const per100g = isRecord(input.per100g) ? input.per100g : {};
+  const macros = Object.fromEntries(MACRO_KEYS.map((macro) => [macro, amount(per100g[macro], `Voedingswaarde ${macro}`, macro === "kcal" ? 950 : 100)]));
+  if (Object.values(macros).every((value) => value === null)) throw badRequest("Een gekoppeld ingrediënt heeft voedingswaarden nodig.");
+  return {
+    key,
+    naam: text(input.naam, "Naam", 150, { required: true }),
+    bron: { type: bron.type, code: text(bron.code, "Code", 40), naam: text(bron.naam, "Naam in de bron", 150), versie: text(bron.versie, "Versie", 40) },
+    per100g: macros,
+    stukgewicht: amount(input.stukgewicht, "Gewicht per stuk", 10000),
+    dichtheid: empty(input.dichtheid) ? null : number(input.dichtheid, "Dichtheid", { min: 0.1, max: 3 }),
+    gewijzigd: isoOrNull(input.gewijzigd),
+  };
+}
+
+/** set (one or more entries, replacing the same key) and delete. */
+export function applyLibraryOperation(entries, operation, nowIso) {
+  if (operation?.type === "set") {
+    const incoming = list(operation.entries, "Ingrediënten", 100).map(validateLibraryEntry);
+    let changed = false;
+    const next = [...entries];
+    for (const entry of incoming) {
+      const index = next.findIndex((existing) => existing.key === entry.key);
+      const comparable = (value) => JSON.stringify({ ...value, gewijzigd: null });
+      if (index >= 0 && comparable(next[index]) === comparable(entry)) continue;
+      changed = true;
+      if (index >= 0) next[index] = { ...entry, gewijzigd: nowIso };
+      else next.push({ ...entry, gewijzigd: nowIso });
+    }
+    if (!changed) return { entries, message: null };
+    return { entries: next.sort((a, b) => a.key.localeCompare(b.key)), message: `Ingrediënten gekoppeld via Northstar: ${incoming.map((entry) => entry.key).join(", ").slice(0, 120)}` };
+  }
+  if (operation?.type === "delete") {
+    const key = typeof operation.key === "string" ? operation.key : "";
+    if (!entries.some((entry) => entry.key === key)) return { entries, message: null };
+    return { entries: entries.filter((entry) => entry.key !== key), message: `Koppeling verwijderd via Northstar: ${key}` };
+  }
+  throw badRequest("Onbekende bewerking.");
+}
+
+export function serializeLibrary(entries) {
+  return `${JSON.stringify({ version: 1, ingredienten: entries }, null, 2)}\n`;
+}
+
 export function serializeRecipes(recipes) {
   return `${JSON.stringify({ version: 1, recipes }, null, 2)}\n`;
 }
@@ -408,6 +471,7 @@ function parseList(content, key, validate, fileName) {
 
 const RECIPES_FILE = { name: "recepten.json", key: "recipes", validate: validateRecipe, serialize: serializeRecipes };
 const CONCEPTS_FILE = { name: "concepten.json", key: "concepten", validate: validateConcept, serialize: serializeConcepts };
+const LIBRARY_FILE = { name: "ingredienten.json", key: "ingredienten", validate: validateLibraryEntry, serialize: serializeLibrary };
 
 // ---------- Photos ----------
 
@@ -520,6 +584,15 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
 
   const get = (options) => getFile(RECIPES_FILE, options);
   const getConcepts = (options) => getFile(CONCEPTS_FILE, options);
+  const getLibrary = (options) => getFile(LIBRARY_FILE, options);
+
+  async function applyLibrary(operation) {
+    const nowIso = new Date(now()).toISOString();
+    return (await commitFile(LIBRARY_FILE, (list) => {
+      const result = applyLibraryOperation(list, operation, nowIso);
+      return { list: result.entries, message: result.message };
+    })).value;
+  }
 
   async function applyConcept(operation) {
     const nowIso = new Date(now()).toISOString();
@@ -581,5 +654,19 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     return { buffer, type, path };
   }
 
-  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept };
+  /** Entries of recepten/import/ (the NEVO upload); empty when the folder does not exist. */
+  async function listImportDir() {
+    const { status, json } = await github("GET", "import");
+    if (status === 404) return [];
+    if (status !== 200 || !Array.isArray(json)) throw upstream(status);
+    return json.filter((entry) => typeof entry?.name === "string" && typeof entry?.sha === "string").map((entry) => ({ name: entry.name, sha: entry.sha, size: entry.size, type: entry.type }));
+  }
+
+  async function readBlob(sha) {
+    const { status, json } = await blob(sha);
+    if (status !== 200 || typeof json?.content !== "string") throw upstream(status);
+    return Buffer.from(json.content, "base64");
+  }
+
+  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, listImportDir, readBlob };
 }

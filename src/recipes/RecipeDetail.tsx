@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "../components/Icon";
-import type { MacroKey, Recipe, RecipeIngredient } from "../types";
+import type { LibraryEntry, MacroKey, Recipe, RecipeIngredient } from "../types";
 import { HerkomstLabel, HerkomstLegend, RecipePhoto, ScoreBadge } from "./parts";
 import { formatMinutes, sourceLabel } from "./recipes";
 import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor } from "./scale";
@@ -36,8 +36,10 @@ export function PortionStepper({ portions, onChange, base }: { portions: number;
   );
 }
 
-export function RecipeDetail({ recipe, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto }: {
+export function RecipeDetail({ recipe, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto }: {
   recipe: Recipe;
+  /** The ingredient library, to name the sources of the calculated macros. */
+  library?: Map<string, LibraryEntry>;
   unsaved: boolean;
   photoPreview: string | null | undefined;
   photoStatus: PhotoStatus | undefined;
@@ -52,6 +54,17 @@ export function RecipeDetail({ recipe, unsaved, photoPreview, photoStatus, onEdi
   const factor = scaleFactor(recipe, portions);
   const totals = macroTotals(recipe, portions);
   const perPortion = recipe.macros.perPortie;
+  const per100g = recipe.macros.per100g;
+  const calculated = per100g !== null || recipe.macros.dekking !== null;
+  // One label for the whole table when every value has the same origin (the usual case for a calculation).
+  const labels = new Set(MACROS.map((macro) => perPortion?.[macro.key]).filter(Boolean).map((value) => `${value!.herkomst}|${value!.betrouwbaarheid ?? ""}`));
+  const sharedOrigin = labels.size === 1 ? MACROS.map((macro) => perPortion?.[macro.key]).find(Boolean) ?? null : null;
+  // Name every source the linked ingredients use (NEVO asks for this attribution).
+  const sources = [...new Set(recipe.ingredienten.flatMap((ingredient) => {
+    const entry = ingredient.gramEquivalent && ingredient.ingredientKey ? library?.get(ingredient.ingredientKey) : undefined;
+    if (!entry) return [];
+    return [entry.bron.type === "nevo" ? `NEVO-online${entry.bron.versie ? ` ${entry.bron.versie}` : ""}, RIVM` : entry.bron.type === "off" ? "Open Food Facts" : "eigen waarden"];
+  }))];
   const time = recipe.tijden.totaal ?? recipe.tijden.voorbereiding;
 
   return (
@@ -136,28 +149,46 @@ export function RecipeDetail({ recipe, unsaved, photoPreview, photoStatus, onEdi
 
       <section className="recipe-block" aria-labelledby="recipe-macros-title">
         <h3 id="recipe-macros-title">Macro's</h3>
-        {perPortion ? (
-          <table className="recipe-macros">
-            <thead>
-              <tr><th scope="col"><span className="visually-hidden">Voedingsstof</span></th><th scope="col">Per portie</th>{totals && base !== null && <th scope="col">Totaal ({formatNumber(portions)} {portions === 1 ? "portie" : "porties"})</th>}{recipe.macros.per100g && <th scope="col">Per 100 g</th>}</tr>
-            </thead>
-            <tbody>
-              {MACROS.map((macro) => {
-                const value = perPortion[macro.key];
-                const per100 = recipe.macros.per100g?.[macro.key];
-                const total = totals?.[macro.key];
-                return (
-                  <tr key={macro.key}>
-                    <th scope="row">{macro.label}</th>
-                    <td>{value ? <>{formatNumber(value.waarde)} {macro.unit} <HerkomstLabel value={value} /></> : <span className="recipe-muted">onbekend</span>}</td>
-                    {totals && base !== null && <td>{total !== null && total !== undefined ? `${formatNumber(total)} ${macro.unit}` : <span className="recipe-muted">onbekend</span>}</td>}
-                    {recipe.macros.per100g && <td>{per100 ? `${formatNumber(per100.waarde)} ${macro.unit}` : <span className="recipe-muted">onbekend</span>}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        ) : <p className="empty-state">Nog geen macro's. Je kunt ze per portie invullen bij Bewerken; automatisch berekenen volgt in een volgende fase.</p>}
+        {perPortion || per100g ? (
+          <>
+            <div className="recipe-macros-scroll">
+            <table className="recipe-macros">
+              <thead>
+                <tr>
+                  <th scope="col"><span className="visually-hidden">Voedingsstof</span></th>
+                  {perPortion && <th scope="col">Per portie</th>}
+                  {perPortion && totals && base !== null && <th scope="col">Totaal ({formatNumber(portions)} {portions === 1 ? "portie" : "porties"})</th>}
+                  {per100g && <th scope="col">Per 100 g</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {MACROS.map((macro) => {
+                  const value = perPortion?.[macro.key];
+                  const per100 = per100g?.[macro.key];
+                  const total = totals?.[macro.key];
+                  return (
+                    <tr key={macro.key}>
+                      <th scope="row">{macro.label}</th>
+                      {perPortion && <td>{value ? <>{formatNumber(value.waarde)} {macro.unit}{!sharedOrigin && <> <HerkomstLabel value={value} /></>}</> : <span className="recipe-muted">onbekend</span>}</td>}
+                      {perPortion && totals && base !== null && <td>{total !== null && total !== undefined ? `${formatNumber(total)} ${macro.unit}` : <span className="recipe-muted">onbekend</span>}</td>}
+                      {per100g && <td>{per100 ? `${formatNumber(per100.waarde)} ${macro.unit}` : <span className="recipe-muted">onbekend</span>}</td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            </div>
+            {sharedOrigin && (sharedOrigin.herkomst === "geschat" || sharedOrigin.herkomst === "omgerekend") && <p className="recipe-macro-note">Herkomst: <HerkomstLabel value={sharedOrigin} /></p>}
+            {calculated && (
+              <p className="recipe-macro-note">
+                {recipe.macros.dekking !== null && <>Berekend op {Math.round(recipe.macros.dekking * 100)} % van het gewicht van de ingrediënten{recipe.macros.dekking < 1 ? "; de rest is niet gekoppeld en telt niet mee" : ""}. </>}
+                Rauw gewicht: gewichtsverlies bij het koken is niet meegerekend.
+                {!perPortion && " Vul de porties in om per portie te zien."}
+                {sources.length > 0 && <> Bron: {sources.join(" · ")}.</>}
+              </p>
+            )}
+          </>
+        ) : <p className="empty-state">Nog geen macro's. Koppel bij Bewerken de ingrediënten aan een voedingsmiddel, of vul zelf waarden per portie in.</p>}
       </section>
 
       {recipe.notities && (

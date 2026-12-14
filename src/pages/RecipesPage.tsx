@@ -6,6 +6,7 @@ import { CookingMode } from "../recipes/CookingMode";
 import { RecipeDetail } from "../recipes/RecipeDetail";
 import { RecipeEditor, type PhotoChoice } from "../recipes/RecipeEditor";
 import { RecipeImport, RecipeReview } from "../recipes/RecipeImport";
+import { useNutrition } from "../recipes/useNutrition";
 import { conceptBody, reviewFromConcept, type ReviewInput } from "../recipes/importText";
 import { useRecipeRoute } from "../recipes/navigation";
 import { RecipePhoto, ScoreBadge } from "../recipes/parts";
@@ -57,6 +58,7 @@ export function RecipesPage(props: PageProps) {
   const [cookPortions, setCookPortions] = useState<number | null>(null);
   const [review, setReview] = useState<ReviewInput | null>(null);
   const conceptsState = useConcepts(props.csrfToken);
+  const nutrition = useNutrition(props.csrfToken);
   const concepts = conceptsState.concepts ?? [];
 
   const all = useMemo(() => recipes ?? [], [recipes]);
@@ -107,6 +109,7 @@ export function RecipesPage(props: PageProps) {
           key={existing?.id ?? "nieuw"}
           recipe={existing}
           currentPhoto={existing ? preview(existing.id) : undefined}
+          nutrition={nutrition}
           onSave={(recipe, photo) => save(recipe, photo, existing)}
           onCancel={() => (existing ? navigate({ view: "detail", id: existing.id }) : navigate({ view: "lijst" }))}
           onDelete={existing ? () => { mutate({ type: "delete", id: existing.id }, `Verwijderd: ${existing.titel.waarde}`); navigate({ view: "lijst" }, { replace: true }); } : undefined}
@@ -121,6 +124,7 @@ export function RecipesPage(props: PageProps) {
             key={review.recipe.id}
             review={review}
             csrfToken={props.csrfToken}
+            nutrition={nutrition}
             onApprove={(recipe, photo) => { setReview(null); save(recipe, photo, null); }}
             onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); navigate({ view: "lijst" }, { replace: true }); }}
             onCancel={() => setReview(null)}
@@ -149,6 +153,7 @@ export function RecipesPage(props: PageProps) {
           key={concept.id}
           review={reviewInput}
           csrfToken={props.csrfToken}
+          nutrition={nutrition}
           onApprove={(recipe, photo) => save(recipe, photo, null, concept.id)}
           onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, reviewInput)); navigate({ view: "lijst" }, { replace: true }); }}
           onReject={() => {
@@ -165,6 +170,7 @@ export function RecipesPage(props: PageProps) {
         <RecipeDetail
           key={current.id}
           recipe={current}
+          library={nutrition.library}
           unsaved={unsavedIds.has(current.id)}
           photoPreview={preview(current.id)}
           photoStatus={photoStatus.get(current.id)}

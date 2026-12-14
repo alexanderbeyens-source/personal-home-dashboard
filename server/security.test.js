@@ -87,6 +87,9 @@ describe("protected API routes", () => {
       "/api/books/search?q=dune",
       "/api/recepten",
       "/api/recepten/concepten",
+      "/api/recepten/ingredienten",
+      "/api/voeding/zoek?q=ui",
+      "/api/voeding/voorstel?naam=ui",
       "/api/recepten/foto/00000000-0000-4000-8000-000000000001",
       "/api/fpl",
       "/api/fpl/details",
@@ -340,6 +343,32 @@ describe("protected API routes", () => {
     expect((await fetch(`${baseUrl}/api/recepten/foto/../books`, { headers: { cookie: session } })).status).not.toBe(200);
     expect((await fetch(`${baseUrl}/api/recepten/foto/geen-id`, { headers: { cookie: session } })).status).toBe(404);
     expect((await fetch(`${baseUrl}/api/recepten/foto/${id}`, { headers: { cookie: session } })).status).toBe(503);
+  });
+
+  it("protects the ingredient library routes with origin, session and CSRF token", async () => {
+    const server = await startServer({ GITHUB_DATA_TOKEN: "", GITHUB_DATA_REPO: "" });
+    child = server.child;
+    const { baseUrl } = server;
+    const sessionToken = await encode({ token: { githubUserId: allowedGithubId }, secret: authSecret, salt: sessionCookieName });
+    const csrfToken = "c".repeat(64);
+    const csrfCookie = `authjs.csrf-token=${encodeURIComponent(`${csrfToken}|${createHash("sha256").update(`${csrfToken}${authSecret}`).digest("hex")}`)}`;
+    const session = `${sessionCookieName}=${sessionToken}`;
+    const post = (route, body, headers = {}) => fetch(`${baseUrl}${route}`, {
+      method: "POST",
+      headers: { origin: baseUrl, "content-type": "application/json", cookie: `${session}; ${csrfCookie}`, ...headers },
+      body: JSON.stringify(body),
+    });
+    for (const [route, body] of [["/api/recepten/ingredienten/set", { entries: [], csrfToken }], ["/api/recepten/ingredienten/delete", { key: "ui", csrfToken }]]) {
+      expect((await fetch(`${baseUrl}${route}`)).status).toBe(405);
+      expect((await post(route, body, { cookie: csrfCookie })).status).toBe(401);
+      expect((await post(route, body, { origin: "https://evil.example" })).status).toBe(403);
+      expect((await post(route, { ...body, csrfToken: "d".repeat(64) })).status).toBe(403);
+      const accepted = await post(route, body);
+      expect(accepted.status).toBe(503);
+      expect(await accepted.json()).toMatchObject({ code: "not_configured" });
+    }
+    // Lookups need a session too, and do not reach NEVO or Open Food Facts without configuration.
+    expect((await fetch(`${baseUrl}/api/voeding/zoek?q=ui`, { headers: { cookie: session } })).status).toBe(503);
   });
 
   it("protects the recipe import routes and never fetches the server's own network", async () => {

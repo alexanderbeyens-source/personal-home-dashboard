@@ -757,3 +757,55 @@ export interface RecipeConceptsData {
   stale: boolean;
   updatedAt: string;
 }
+
+/** A food from NEVO or Open Food Facts, macros per 100 g (null = not known). */
+export interface Food {
+  bron: "nevo" | "off";
+  code: string | null;
+  naam: string;
+  naamEn?: string | null;
+  merk?: string | null;
+  groep: string | null;
+  synoniemen: string[];
+  per100g: Record<MacroKey, number | null>;
+  score?: number;
+}
+
+export interface NevoStatus {
+  beschikbaar: boolean;
+  versie: string | null;
+  aantal: number;
+}
+
+export interface FoodSearchResult {
+  query: string;
+  nevo: NevoStatus;
+  nevoResultaten: Food[];
+  /** null when Open Food Facts could not be reached. */
+  offResultaten: Food[] | null;
+}
+
+export interface FoodSuggestions {
+  nevo: NevoStatus;
+  voorstellen: Record<string, { zeker: boolean; kandidaten: Food[] }>;
+}
+
+/** An ingredient linked to a food (recepten/ingredienten.json). */
+export interface LibraryEntry {
+  key: string;
+  naam: string;
+  bron: { type: "nevo" | "off" | "handmatig"; code: string | null; naam: string | null; versie: string | null };
+  per100g: Record<MacroKey, number | null>;
+  /** Grams per piece ("1 ui"), entered or confirmed by you. */
+  stukgewicht: number | null;
+  /** g per ml, for volumes. */
+  dichtheid: number | null;
+  gewijzigd: string | null;
+}
+
+export interface IngredientLibraryData {
+  ingredienten: LibraryEntry[];
+  today: string;
+  stale: boolean;
+  updatedAt: string;
+}
