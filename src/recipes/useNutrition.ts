@@ -77,6 +77,7 @@ export function useNutrition(csrfToken: string): NutritionState {
               next.set(name, {
                 key: name, naam: name,
                 bron: { type: "nevo", code: food.code, naam: food.naam, versie: result.nevo.versie },
+                groep: food.groep ?? null,
                 per100g: food.per100g, stukgewicht: null, dichtheid: null, gewijzigd: null,
               });
             }

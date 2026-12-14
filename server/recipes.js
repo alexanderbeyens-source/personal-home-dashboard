@@ -405,6 +405,8 @@ export function validateLibraryEntry(input) {
   return {
     key,
     naam: text(input.naam, "Naam", 150, { required: true }),
+    // NEVO food group ("Vlees en gevogelte"…), used for automatic tags such as vegetarian.
+    groep: text(input.groep, "Voedingsmiddelengroep", 80),
     bron: { type: bron.type, code: text(bron.code, "Code", 40), naam: text(bron.naam, "Naam in de bron", 150), versie: text(bron.versie, "Versie", 40) },
     per100g: macros,
     stukgewicht: amount(input.stukgewicht, "Gewicht per stuk", 10000),

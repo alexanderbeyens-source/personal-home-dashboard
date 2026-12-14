@@ -795,6 +795,8 @@ export interface LibraryEntry {
   key: string;
   naam: string;
   bron: { type: "nevo" | "off" | "handmatig"; code: string | null; naam: string | null; versie: string | null };
+  /** The NEVO food group, when known; used for automatic tags. */
+  groep?: string | null;
   per100g: Record<MacroKey, number | null>;
   /** Grams per piece ("1 ui"), entered or confirmed by you. */
   stukgewicht: number | null;

@@ -15,7 +15,7 @@ const normalize = (value: string) => value.toLowerCase().normalize("NFD").replac
 
 // Words that describe preparation or size, not the ingredient: "2 fijngehakte rode uien" → "rode ui".
 const NOISE = new Set([
-  "gehakt", "gehakte", "fijngehakt", "fijngehakte", "fijngesneden", "gesneden", "geraspt", "geraspte", "gesnipperd", "gesnipperde",
+  "gehakte", "fijngehakt", "fijngehakte", "fijngesneden", "gesneden", "geraspt", "geraspte", "gesnipperd", "gesnipperde",
   "vers", "verse", "biologisch", "biologische", "bio", "groot", "grote", "klein", "kleine", "middelgroot", "middelgrote",
   "gepeld", "gepelde", "geschild", "geschilde", "gekookt", "gekookte", "ongezouten", "zacht", "zachte", "koud", "koude", "lauw", "lauwe",
   "warm", "warme", "fijn", "fijne", "grof", "grove", "in", "blokjes", "ringen", "reepjes", "plakjes", "partjes", "stukjes", "of", "naar", "smaak", "eventueel",
@@ -308,6 +308,7 @@ export function entryFromFood(key: string, food: Food, versie: string | null, st
     key,
     naam: key,
     bron: { type: food.bron, code: food.code, naam: food.merk ? `${food.naam} (${food.merk})` : food.naam, versie: food.bron === "nevo" ? versie : null },
+    groep: food.groep ?? null,
     per100g: food.per100g,
     stukgewicht,
     dichtheid: null,

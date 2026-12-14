@@ -112,6 +112,8 @@ describe("ingredient library", () => {
 
   it("bewaart een koppeling met bron, waarden per 100 g en het gewicht per stuk", () => {
     expect(validateLibraryEntry(entry())).toMatchObject({ key: "ui", bron: { type: "nevo", code: "1" }, stukgewicht: 150, dichtheid: null });
+    expect(validateLibraryEntry(entry({ groep: "Groenten" })).groep).toBe("Groenten");
+    expect(validateLibraryEntry(entry()).groep).toBeNull();
     expect(() => validateLibraryEntry(entry({ key: "Ui!" }))).toThrow();
     expect(() => validateLibraryEntry(entry({ per100g: {} }))).toThrow();
     expect(() => validateLibraryEntry(entry({ per100g: { kcal: 5000 } }))).toThrow();

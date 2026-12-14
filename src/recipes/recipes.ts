@@ -2,7 +2,9 @@
 // and the optimistic changes that stay visible as "niet opgeslagen" until the server confirms
 // them (BR-REC-06, like BR-BOEK-06).
 
-import type { Herkomst, Recipe, Veld } from "../types";
+import type { Herkomst, Recipe, RecipeTag, TagCategorie, Veld } from "../types";
+import { canonical, ingredientMatchKey } from "./pantry";
+import { categoryOf } from "./tags";
 
 export { SCORE_ERROR, parseScoreInput } from "../books/books";
 
@@ -47,19 +49,39 @@ export interface RecipeFilters {
 export const NO_FILTERS: RecipeFilters = { query: "", favorieten: false, tags: [] };
 export const hasFilters = (filters: RecipeFilters) => Boolean(filters.query.trim() || filters.favorieten || filters.tags.length);
 
-/** Every word of the query must occur in the title, an ingredient or a tag. */
-export function matchesQuery(recipe: Recipe, query: string) {
+/** The tags of a recipe as shown; the page passes one that adds the automatic tags. */
+export type TagsOf = (recipe: Recipe) => RecipeTag[];
+const storedTags: TagsOf = (recipe) => recipe.tags;
+
+/**
+ * Every word of the query must occur in the title, an ingredient or a tag. Ingredients also
+ * match by their normalised name, so "kipfilet" finds "kippenborst" (BR-REC-30).
+ */
+export function matchesQuery(recipe: Recipe, query: string, tagsOf: TagsOf = storedTags) {
   const words = normalize(query).split(" ").filter(Boolean);
   if (!words.length) return true;
-  const haystack = normalize([recipe.titel.waarde, ...recipe.ingredienten.map((ingredient) => ingredient.naam.waarde), ...recipe.tags.map((tag) => tag.naam)].join(" | "));
-  return words.every((word) => haystack.includes(word));
+  const haystack = normalize([
+    recipe.titel.waarde,
+    ...recipe.ingredienten.map((ingredient) => ingredient.naam.waarde),
+    ...recipe.ingredienten.map(ingredientMatchKey),
+    ...tagsOf(recipe).map((tag) => tag.naam),
+  ].join(" | "));
+  return words.every((word) => haystack.includes(word) || haystack.includes(canonical(word) || word));
 }
 
-export function filterRecipes(recipes: Recipe[], filters: RecipeFilters) {
-  return recipes.filter((recipe) =>
-    matchesQuery(recipe, filters.query)
-    && (!filters.favorieten || recipe.favoriet)
-    && filters.tags.every((tag) => recipe.tags.some((entry) => entry.naam === tag)));
+/** Tag filters: any of the chosen tags within one category, and every category (BR-REC-29). */
+export function filterRecipes(recipes: Recipe[], filters: RecipeFilters, tagsOf: TagsOf = storedTags) {
+  return recipes.filter((recipe) => {
+    if (!matchesQuery(recipe, filters.query, tagsOf) || (filters.favorieten && !recipe.favoriet)) return false;
+    if (!filters.tags.length) return true;
+    const tags = tagsOf(recipe);
+    const byCategory = new Map<TagCategorie, string[]>();
+    for (const naam of filters.tags) {
+      const category = categoryOf(naam);
+      byCategory.set(category, [...(byCategory.get(category) ?? []), naam]);
+    }
+    return [...byCategory.values()].every((names) => names.some((naam) => tags.some((tag) => tag.naam === naam)));
+  });
 }
 
 const totalTime = (recipe: Recipe) => recipe.tijden.totaal?.waarde ?? recipe.tijden.voorbereiding?.waarde ?? null;
@@ -74,10 +96,15 @@ export function sortRecipes(recipes: Recipe[], sort: RecipeSort) {
 }
 
 /** Tags in use, most used first. */
-export function tagOptions(recipes: Recipe[]) {
-  const counts = new Map<string, number>();
-  for (const recipe of recipes) for (const tag of recipe.tags) counts.set(tag.naam, (counts.get(tag.naam) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "nl")).map(([naam, count]) => ({ naam, count }));
+export function tagOptions(recipes: Recipe[], tagsOf: TagsOf = storedTags) {
+  const counts = new Map<string, { naam: string; categorie: TagCategorie; count: number }>();
+  for (const recipe of recipes) {
+    for (const tag of tagsOf(recipe)) {
+      const current = counts.get(tag.naam);
+      counts.set(tag.naam, { naam: tag.naam, categorie: current?.categorie ?? tag.categorie, count: (current?.count ?? 0) + 1 });
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.naam.localeCompare(b.naam, "nl"));
 }
 
 export function formatMinutes(minutes: number) {
