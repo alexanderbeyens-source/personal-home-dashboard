@@ -11,7 +11,7 @@ import { localDate, parseScore } from "./books.js";
 // Every content field is a "Veld": a value plus its origin (herkomst), so the app can always
 // show whether a value comes from the source, was converted, estimated or entered by hand.
 
-export const HERKOMST = ["bron", "omgerekend", "geschat", "handmatig"];
+export const HERKOMST = ["bron", "omgerekend", "vertaald", "geschat", "handmatig"];
 export const BETROUWBAARHEID = ["hoog", "midden", "laag"];
 export const BRON_TYPES = ["instagram", "tiktok", "dagelijksekost", "website", "tekst", "screenshot", "eigen"];
 export const TAG_CATEGORIES = ["keuken", "maaltijd", "eiwitbron", "dieet", "macro", "eigen"];
@@ -702,11 +702,19 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
   }
 
   /** Entries of recepten/import/ (the NEVO upload); empty when the folder does not exist. */
+  /**
+   * The files the owner uploads (the NEVO table): recepten/import/ and, because a file is easily
+   * uploaded one folder higher, recepten/ itself.
+   */
   async function listImportDir() {
-    const { status, json } = await github("GET", "import");
-    if (status === 404) return [];
-    if (status !== 200 || !Array.isArray(json)) throw upstream(status);
-    return json.filter((entry) => typeof entry?.name === "string" && typeof entry?.sha === "string").map((entry) => ({ name: entry.name, sha: entry.sha, size: entry.size, type: entry.type }));
+    const list = async (path) => {
+      const { status, json } = await github("GET", path);
+      if (status === 404) return [];
+      if (status !== 200 || !Array.isArray(json)) throw upstream(status);
+      return json.filter((entry) => typeof entry?.name === "string" && typeof entry?.sha === "string").map((entry) => ({ name: entry.name, sha: entry.sha, size: entry.size, type: entry.type }));
+    };
+    const [imported, root] = await Promise.all([list("import"), list("")]);
+    return [...imported, ...root.filter((entry) => !imported.some((other) => other.sha === entry.sha))];
   }
 
   async function readBlob(sha) {

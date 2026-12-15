@@ -126,8 +126,9 @@ export const RESPONSE_SCHEMA = {
       items: { type: "object", properties: { veld: { type: "string", enum: ESTIMABLE }, betrouwbaarheid: { type: "string", enum: RELIABILITY } }, required: ["veld", "betrouwbaarheid"] },
     },
     keuken: { type: "object", properties: { naam: nullable("string"), betrouwbaarheid: { type: "string", enum: RELIABILITY } }, required: ["naam", "betrouwbaarheid"] },
+    namenNl: { type: "array", items: { type: "object", properties: { regel: { type: "string" }, naam: { type: "string" } }, required: ["regel", "naam"] } },
   },
-  required: ["isRecept", "titel", "porties", "voorbereidingMinuten", "totaalMinuten", "ingredienten", "stappen", "geschat", "keuken"],
+  required: ["isRecept", "titel", "porties", "voorbereidingMinuten", "totaalMinuten", "ingredienten", "stappen", "geschat", "keuken", "namenNl"],
 };
 
 export const INSTRUCTIONS = [
@@ -139,6 +140,7 @@ export const INSTRUCTIONS = [
   "- Eén stap per element, zonder nummer vooraan.",
   "- Titel, porties en tijden: neem ze over als ze er staan. Staan ze er niet, maar kun je ze redelijk schatten, vul ze dan in en zet het veld in \"geschat\" met een betrouwbaarheid (hoog, midden of laag). Kun je het niet schatten, gebruik null.",
   "- \"keuken\": de keuken van het gerecht in het Nederlands in kleine letters (bv. \"italiaans\", \"mexicaans\", \"aziatisch\", \"indisch\", \"belgisch\"), of null bij twijfel.",
+  "- \"namenNl\": voor elke ingrediëntregel die NIET in het Nederlands staat: de regel precies zoals in \"ingredienten\" en de naam van het ingrediënt in het Nederlands zoals in België gebruikelijk, zonder hoeveelheid, eenheid of bereiding (bv. regel \"2 cups chopped onion\", naam \"ui\"). Merknamen en productnamen vertaal je niet (\"Philadelphia cream cheese\" wordt \"Philadelphia roomkaas\", \"Sriracha\" blijft \"Sriracha\"). Regels die al in het Nederlands staan, laat je weg.",
   "- Staat er geen recept in de bron, zet isRecept op false en laat de lijsten leeg.",
 ].join("\n");
 
@@ -188,8 +190,25 @@ export function parseAnswer(json) {
     stappen,
     geschat,
     keuken: keukenNaam && RELIABILITY.includes(answer.keuken?.betrouwbaarheid) && /^[a-z -]+$/.test(keukenNaam) ? { naam: keukenNaam, betrouwbaarheid: answer.keuken.betrouwbaarheid } : null,
+    namenNl: dutchNames(answer.namenNl, ingredienten),
     afgekapt: candidate?.finishReason === "MAX_TOKENS",
   };
+}
+
+/**
+ * The Dutch names the AI gave, keyed by ingredient line. Only lines that are in the answer, and
+ * only names that differ from the line itself, count; at most one name per line.
+ */
+function dutchNames(value, ingredienten) {
+  const names = {};
+  const lines = new Set(ingredienten);
+  for (const entry of Array.isArray(value) ? value : []) {
+    const regel = cleanLine(entry?.regel, 300);
+    const naam = cleanLine(entry?.naam, 80);
+    if (!regel || !naam || !lines.has(regel) || Object.hasOwn(names, regel) || naam.toLowerCase() === regel.toLowerCase()) continue;
+    names[regel] = naam;
+  }
+  return names;
 }
 
 // ---------- Service ----------

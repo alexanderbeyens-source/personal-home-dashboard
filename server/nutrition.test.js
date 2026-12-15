@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createNutritionService, decodeNevo, matchScore, offFood, parseNevoCsv, proposal, searchFoods } from "./nutrition.js";
+import { OFF_REGION, OFF_SHOPS, createNutritionService, decodeNevo, matchScore, offFood, offTerm, parseNevoCsv, proposal, searchFoods, shopOf } from "./nutrition.js";
 import { applyLibraryOperation, validateLibraryEntry } from "./recipes.js";
 
 // A synthetic table with the layout of the NEVO-online CSV (pipe-delimited, decimal commas,
@@ -62,12 +62,65 @@ describe("matching", () => {
   });
 });
 
+describe("NEVO first for fresh produce", () => {
+  // Test foods with the group names of NEVO 2025 (names as NEVO writes them, values left out).
+  const food = (naam, groep, synoniemen = []) => ({ bron: "nevo", code: naam, naam, naamEn: null, groep, synoniemen, per100g: { kcal: 1, eiwit: 0, koolhydraten: 0, vet: 0 } });
+  const foods = [
+    food("Stroop appel- peren", "Suiker, snoep, zoet beleg en zoete sauzen", ["Appel- en perenstroop"]),
+    food("Appel z schil gem", "Fruit"),
+    food("Paprika rauw gem", "Groente"),
+    food("Paprika rode rauw", "Groente"),
+    food("Paprika rode gekookt", "Groente"),
+    food("Aardappelen rauw", "Aardappelen en knolgewassen"),
+    food("Aardappel zoete rauw", "Aardappelen en knolgewassen"),
+    food("Knoflook rauw", "Groente"),
+    food("Peterselie vers", "Kruiden en specerijen"),
+    food("Erwten kikker- blik/glas", "Peulvruchten", ["Kikkererwten blik/glas"]),
+    food("Kikkererwten geroosterd leblebi Turks", "Hartige snacks en zoutjes"),
+  ];
+  const top = (query) => searchFoods(foods, query, 1)[0]?.food.naam;
+  const sure = (query) => {
+    const result = proposal(foods, query);
+    return result.zeker ? result.kandidaten[0].naam : null;
+  };
+
+  it("kiest de groente of het fruit zelf, niet een saus of snoep met die naam", () => {
+    expect(top("appel")).toBe("Appel z schil gem");
+    expect(top("kikkererwten")).toBe("Erwten kikker- blik/glas");
+  });
+
+  it("koppelt gewone groenten automatisch aan de rauwe versie", () => {
+    expect(sure("paprika")).toBe("Paprika rauw gem");
+    expect(sure("rode paprika")).toBe("Paprika rode rauw");
+    expect(sure("aardappel")).toBe("Aardappelen rauw");
+    expect(sure("verse peterselie")).toBe("Peterselie vers");
+    expect(sure("look")).toBe("Knoflook rauw");
+    expect(matchScore("zoete aardappel", foods[6])).toBe(99);
+  });
+});
+
 describe("Open Food Facts", () => {
   it("neemt naam, merk en macro's per 100 g over, en laat onbekende waarden leeg", () => {
     expect(offFood({ code: "5410000000000", product_name: "Griekse yoghurt", brands: ["xx:Merk"], nutriments: { "energy-kcal_100g": 97, proteins_100g: 9, fat_100g: 5 } })).toEqual({
-      bron: "off", code: "5410000000000", naam: "Griekse yoghurt", merk: "Merk", groep: null, synoniemen: [], naamEn: null, per100g: { kcal: 97, eiwit: 9, koolhydraten: null, vet: 5 },
+      bron: "off", code: "5410000000000", naam: "Griekse yoghurt", merk: "Merk", winkel: null, groep: null, synoniemen: [], naamEn: null, per100g: { kcal: 97, eiwit: 9, koolhydraten: null, vet: 5 },
     });
     expect(offFood({ code: "123456", product_name: "Zonder waarden", nutriments: {} })).toBeNull();
+  });
+
+  it("herkent de huismerken en winkels van Delhaize en Albert Heijn", () => {
+    expect(shopOf(["xx:delhaize"])).toBe("Delhaize");
+    expect(shopOf(["Delhaize 365"])).toBe("Delhaize");
+    expect(shopOf(["xx:ah"])).toBe("AH");
+    expect(shopOf(["xx:albert-heijn"])).toBe("AH");
+    expect(shopOf(["Albert Heijn"])).toBe("AH");
+    expect(shopOf(["xx:danone", "Carrefour"])).toBeNull();
+    expect(shopOf(["ahold"])).toBeNull();
+    expect(offFood({ code: "8710400000000", product_name: "Magere kwark", brands: ["xx:albert-heijn"], nutriments: { proteins_100g: 9 } }).winkel).toBe("AH");
+  });
+
+  it("haalt zoektekens uit de zoekterm, zodat die de filter niet kan veranderen", () => {
+    expect(offTerm('kwark) OR brands:"x" (')).toBe("kwark brands x");
+    expect(offTerm("griekse yoghurt")).toBe("griekse yoghurt");
   });
 });
 
@@ -98,6 +151,30 @@ describe("nutrition service", () => {
     expect(result.voorstellen.melk.zeker).toBe(false);
     await nutrition.search("tomaat");
     expect(readBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it("zoekt in Open Food Facts eerst bij Delhaize en AH, dan in België en Nederland, dan de rest", async () => {
+    const hit = (code, naam, brand) => ({ code, product_name: naam, brands: [brand], nutriments: { "energy-kcal_100g": 50 } });
+    const off = vi.fn(async (query) => {
+      if (query.endsWith(OFF_SHOPS)) return [hit("1000001", "Kwark Delhaize", "xx:delhaize")];
+      if (query.endsWith(OFF_REGION)) return [hit("1000002", "Kwark NL", "xx:merk"), hit("1000003", "Magere kwark", "xx:albert-heijn")];
+      return [hit("1000004", "Quark", "xx:andere"), hit("1000001", "Kwark Delhaize", "xx:delhaize")];
+    });
+    const { nutrition } = service([], { off });
+    const result = await nutrition.search("kwark");
+    expect(off.mock.calls.map(([query]) => query)).toEqual([`kwark AND ${OFF_SHOPS}`, `kwark AND ${OFF_REGION}`, "kwark"]);
+    expect(result.offResultaten.map((food) => [food.naam, food.winkel])).toEqual([["Kwark Delhaize", "Delhaize"], ["Magere kwark", "AH"], ["Kwark NL", null], ["Quark", null]]);
+  });
+
+  it("vraagt Open Food Facts niets bij groente met een goede NEVO-match, tenzij je dat vraagt", async () => {
+    const produce = ["NEVO-versie/NEVO-version|Voedingsmiddelgroep/Food group|NEVO-code/NEVO-code|Voedingsmiddelnaam/Dutch food name|Engelse naam/Food name|Synoniem/Synonym|Hoeveelheid/Quantity|ENERCJ (kJ)|ENERCC (kcal)|PROT (g)|CHO (g)|FAT (g)", "NEVO-Online 2099|Groente|1|Courgette rauw|Courgette raw||per 100g|60|15|1|2|0,2"].join("\n");
+    const off = vi.fn(async () => []);
+    const nutrition = createNutritionService({ listDir: async () => [{ name: "NEVO2099.csv", sha: "a", type: "file" }], readBlob: async () => Buffer.from(produce), searchOff: off });
+    const result = await nutrition.search("courgette");
+    expect(result).toMatchObject({ offOvergeslagen: true, offResultaten: [], nevoResultaten: [{ naam: "Courgette rauw" }] });
+    expect(off).not.toHaveBeenCalled();
+    expect((await nutrition.search("courgette", { alsOff: true })).offOvergeslagen).toBe(false);
+    expect(off).toHaveBeenCalled();
   });
 
   it("meldt dat Open Food Facts onbereikbaar is in plaats van 'geen resultaten'", async () => {

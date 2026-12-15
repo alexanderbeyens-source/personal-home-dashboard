@@ -502,7 +502,7 @@ function requireRecipesConfig() {
 const recipesService = createRecipesService({
   github: (method, path, body) => {
     const config = requireRecipesConfig();
-    const fullPath = `${config.dir}/${path}`.split("/").map(encodeURIComponent).join("/");
+    const fullPath = (path ? `${config.dir}/${path}` : config.dir).split("/").map(encodeURIComponent).join("/");
     return githubDataApi(config, method, `contents/${fullPath}`, body, 4 * 1024 * 1024);
   },
   blob: (sha) => {
@@ -522,7 +522,7 @@ const nutritionService = createNutritionService({
   },
   readBlob: (sha) => recipesService.readBlob(sha),
   searchOff: async (query) => {
-    const json = await fetchJson(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&page_size=8&fields=code,product_name,product_name_nl,brands,nutriments`);
+    const json = await fetchJson(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&page_size=8&fields=code,product_name,product_name_nl,brands,stores,nutriments`);
     return Array.isArray(json?.hits) ? json.hits : [];
   },
   onError: (error) => logFetchFailure("Nutrition", "lookup", error),
@@ -953,7 +953,7 @@ async function routeApiUncached(url) {
 
   if (url.pathname === "/api/voeding/zoek") {
     requireRecipesConfig();
-    return nutritionService.search(url.searchParams.get("q"));
+    return nutritionService.search(url.searchParams.get("q"), { alsOff: url.searchParams.get("off") === "1" });
   }
 
   if (url.pathname === "/api/voeding/voorstel") {

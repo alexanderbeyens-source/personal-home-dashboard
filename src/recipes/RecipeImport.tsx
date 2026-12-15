@@ -259,12 +259,13 @@ function AiSettings({ status, csrfToken, onChanged }: { status: NonNullable<Retu
 function originSummary(recipe: Recipe) {
   const all = [recipe.titel, recipe.porties, recipe.tijden.voorbereiding, recipe.tijden.totaal, ...recipe.ingredienten.flatMap((ingredient) => [ingredient.naam, ingredient.hoeveelheid]), ...recipe.stappen.map((step) => step.tekst)].filter(Boolean);
   const converted = recipe.ingredienten.filter((ingredient) => ingredient.hoeveelheid?.herkomst === "omgerekend").length + recipe.stappen.filter((step) => step.tekst.herkomst === "omgerekend").length;
-  const fromSource = all.some((value) => value!.herkomst === "bron" || value!.herkomst === "omgerekend");
+  const fromSource = all.some((value) => value!.herkomst === "bron" || value!.herkomst === "omgerekend" || value!.herkomst === "vertaald");
+  const translated = recipe.ingredienten.filter((ingredient) => ingredient.naam.herkomst === "vertaald").length;
   const parts = [
     `${recipe.ingredienten.length} ${recipe.ingredienten.length === 1 ? "ingrediënt" : "ingrediënten"}`,
     `${recipe.stappen.length} ${recipe.stappen.length === 1 ? "stap" : "stappen"}`,
   ];
-  return `${fromSource ? "Gelezen uit de bron" : "Niets gelezen uit de bron"}: ${parts.join(", ")}${converted ? `; ${converted} ${converted === 1 ? "waarde" : "waarden"} omgerekend naar metrisch` : ""}.`;
+  return `${fromSource ? "Gelezen uit de bron" : "Niets gelezen uit de bron"}: ${parts.join(", ")}${converted ? `; ${converted} ${converted === 1 ? "waarde" : "waarden"} omgerekend naar metrisch` : ""}${translated ? `; ${translated} ${translated === 1 ? "ingrediënt" : "ingrediënten"} vertaald naar het Nederlands` : ""}.`;
 }
 
 type SourcePhotoState = { state: "geen" } | { state: "laden" } | { state: "klaar"; photo: PhotoChoice } | { state: "fout"; error: string };

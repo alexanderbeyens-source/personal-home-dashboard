@@ -5,6 +5,7 @@
 // use in the kitchen, and the macro calculation (phase 3) converts them to grams.
 
 import type { Herkomst, RecipeIngredient, RecipeStep, Veld } from "../types";
+import { translateName } from "./translate";
 
 type ImperialUnit = { unit: "ml" | "g"; factor: number };
 
@@ -104,10 +105,19 @@ export function fahrenheitToCelsius(fahrenheit: number) {
 
 const veld = <T,>(waarde: T, herkomst: Herkomst, origineel?: string): Veld<T> => (origineel ? { waarde, herkomst, origineel } : { waarde, herkomst });
 
-const cleanLine = (line: string) => line
+export const cleanLine = (line: string) => line
   .replace(/^\s*(?:[-–•*▢☐✓✔·]|\d+[.)](?=\s))\s*/u, "")
   .replace(/\s+/g, " ")
   .trim();
+
+/**
+ * The name of an imported ingredient in Dutch: "chopped onion" becomes "ui", labelled "vertaald"
+ * with the original next to it. Typed names stay as you typed them.
+ */
+function nameField(naam: string, herkomst: Herkomst): Veld<string> {
+  const dutch = herkomst === "bron" ? translateName(naam) : null;
+  return dutch ? { waarde: dutch, herkomst: "vertaald", origineel: naam } : veld(naam, herkomst);
+}
 
 export type ParsedLine = { kind: "groep"; groep: string } | { kind: "ingredient"; ingredient: RecipeIngredient };
 
@@ -151,7 +161,7 @@ export function parseIngredientLine(line: string, id: string, herkomst: Herkomst
   const ingredient: RecipeIngredient = {
     id,
     tekstOrigineel: text.slice(0, 300),
-    naam: veld(naam.slice(0, 150), herkomst),
+    naam: nameField(naam.slice(0, 150), herkomst),
     ingredientKey: null,
     hoeveelheid: null,
     hoeveelheidTot: null,

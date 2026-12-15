@@ -120,7 +120,7 @@ export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, pho
                   <li key={ingredient.id}>
                     <span className="recipe-amount">{formatQuantity(ingredient, factor)}</span>
                     <span>
-                      {ingredient.naam.waarde}
+                      {ingredient.naam.waarde}{" "}<HerkomstLabel value={ingredient.naam} />
                       {ingredient.optioneel && <span className="recipe-muted"> (optioneel)</span>}
                       {" "}<HerkomstLabel value={ingredient.hoeveelheid} />
                       <HerkomstLabel value={ingredient.naam} />

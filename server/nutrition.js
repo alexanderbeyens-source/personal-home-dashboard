@@ -123,8 +123,13 @@ export function parseNevoCsv(text) {
 
 // ---------- Search ----------
 
-const RAW = new Set(["rauw", "onbereid", "vers", "gemiddeld", "raw", "fresh"]);
-const PREPARED = new Set(["gekookt", "gebakken", "gefrituurd", "gegrild", "gestoofd", "bereid", "ingeblikt", "gedroogd", "gepaneerd", "gerookt", "diepvries", "cooked", "fried"]);
+// "gem" is how NEVO abbreviates "gemiddeld" (average): "Paprika rauw gem".
+const RAW = new Set(["rauw", "onbereid", "vers", "verse", "gemiddeld", "gem", "raw", "fresh"]);
+/** Belgian words NEVO (Dutch) names differently. */
+const BELGIAN = { look: "knoflook", selder: "selderij", witloof: "witlof", boontjes: "sperziebonen", pompelmoes: "grapefruit", "princessenbonen": "sperziebonen" };
+/** NEVO groups of fresh produce: for these NEVO is the first choice (owner's decision). */
+export const PRODUCE_GROUPS = new Set(["Groente", "Fruit", "Aardappelen en knolgewassen", "Peulvruchten", "Kruiden en specerijen", "Noten en zaden"]);
+const PREPARED = new Set(["blik", "glas", "blikglas", "gekookt", "gebakken", "gefrituurd", "gegrild", "gestoofd", "bereid", "ingeblikt", "gedroogd", "gepaneerd", "gerookt", "diepvries", "cooked", "fried"]);
 
 const tokens = (value) => normalizeFoodName(value).split(" ").filter(Boolean);
 
@@ -149,33 +154,49 @@ function singular(word) {
  * starts with the term and only adds words like "rauw"; prepared variants rank lower.
  */
 export function matchScore(query, food) {
-  const words = tokens(query);
+  const words = tokens(query).map((word) => BELGIAN[word] ?? word);
   if (!words.length) return 0;
-  // The last word may be plural: "rode uien" also tries "rode ui".
-  const variants = singular(words.at(-1)).map((form) => [...words.slice(0, -1), form]);
+  // "verse peterselie" searches for "peterselie": fresh is what NEVO calls raw anyway.
+  const variant = words.some((word) => !RAW.has(word)) ? words.filter((word) => !RAW.has(word)) : words;
+  // Raw or prepared is read from the food's own name too: a synonym may leave it out.
+  const ownWords = tokens(food.naam);
   const names = [food.naam, ...(food.synoniemen ?? []), ...(food.naamEn ? [food.naamEn] : [])];
   let best = 0;
   for (const [index, name] of names.entries()) {
     const nameWords = tokens(name);
     const fromSynonym = index > 0;
-    for (const variant of variants) {
-      const joined = variant.join(" ");
-      let score = 0;
-      if (nameWords.join(" ") === joined) score = fromSynonym ? 92 : 100;
-      else if (nameWords.slice(0, variant.length).join(" ") === joined) {
-        const extra = nameWords.slice(variant.length);
-        score = extra.every((word) => RAW.has(word)) ? 96 : 78 - Math.min(extra.length, 6) * 2;
-      } else if (variant.every((word) => nameWords.some((nameWord) => nameWord === word))) score = 60 - Math.min(nameWords.length, 8);
-      else if (variant.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word) && word.length >= 3))) score = 40 - Math.min(nameWords.length, 8);
-      if (score && score < 100) {
-        if (nameWords.some((word) => RAW.has(word))) score += 3;
-        if (nameWords.some((word) => PREPARED.has(word))) score -= 6;
-        if (fromSynonym) score -= 2;
-      }
-      best = Math.max(best, score);
+    let score = 0;
+    if (nameWords.length === variant.length && startsWith(nameWords, variant)) score = fromSynonym ? 92 : 100;
+    else if (startsWith(nameWords, variant)) {
+      const extra = nameWords.slice(variant.length);
+      score = extra.every((word) => RAW.has(word)) ? 96 : 78 - Math.min(extra.length, 6) * 2;
+    } else if (variant.length > 1 && sameWord(nameWords[0], variant.at(-1)) && variant.slice(0, -1).every((word) => nameWords.slice(1).some((nameWord) => sameWord(nameWord, word)))) {
+      // NEVO puts the noun first: "rode paprika" is "Paprika rode rauw".
+      const extra = nameWords.slice(1).filter((nameWord) => !variant.some((word) => sameWord(nameWord, word)));
+      score = extra.every((word) => RAW.has(word)) ? 96 : 78 - Math.min(extra.length, 6) * 2;
+    } else if (variant.every((word) => nameWords.some((nameWord) => sameWord(nameWord, word)))) score = 60 - Math.min(nameWords.length, 8);
+    else if (variant.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word) && word.length >= 3))) score = 40 - Math.min(nameWords.length, 8);
+    if (score && score < 100) {
+      // Vegetables, fruit and the like: the NEVO product itself goes before sauces, drinks or
+      // sweets that only carry its name ("appel" → the apple, not apple syrup).
+      if (score >= 70 && PRODUCE_GROUPS.has(food.groep)) score += 10;
+      if ([...nameWords, ...ownWords].some((word) => RAW.has(word))) score += 3;
+      if ([...nameWords, ...ownWords].some((word) => PREPARED.has(word))) score -= 6;
+      if (fromSynonym) score -= 2;
+      score = Math.min(99, score);
     }
+    best = Math.max(best, score);
   }
   return best;
+}
+
+/** Same word, also when one is the plural of the other ("aardappelen" = "aardappel"). */
+function sameWord(a, b) {
+  return a === b || singular(a).includes(b) || singular(b).includes(a);
+}
+
+function startsWith(nameWords, variant) {
+  return variant.length <= nameWords.length && variant.every((word, index) => sameWord(nameWords[index], word));
 }
 
 /** The best foods for a term, best first. */
@@ -212,7 +233,25 @@ export function offFood(hit) {
   const brands = (Array.isArray(hit.brands) ? hit.brands : String(hit.brands ?? "").split(","))
     .map((brand) => String(brand).replace(/^[a-z]{2}:/, "").trim())
     .filter(Boolean);
-  return { bron: "off", code, naam, merk: brands[0]?.slice(0, 60) ?? null, groep: null, synoniemen: [], naamEn: null, per100g };
+  const stores = (Array.isArray(hit.stores) ? hit.stores : String(hit.stores ?? "").split(",")).map((store) => String(store).trim());
+  return { bron: "off", code, naam, merk: brands[0]?.slice(0, 60) ?? null, winkel: shopOf([...brands, ...stores]), groep: null, synoniemen: [], naamEn: null, per100g };
+}
+
+/** The owner's shops (house brand or shop in Open Food Facts): Delhaize and Albert Heijn. */
+export function shopOf(names) {
+  const keys = names.map((name) => normalizeFoodName(String(name).replace(/^[a-z]{2}:/, "")).replace(/[\s-]+/g, " "));
+  if (keys.some((key) => key === "delhaize" || key.startsWith("delhaize "))) return "Delhaize";
+  if (keys.some((key) => key === "ah" || key === "albert heijn" || key.startsWith("ah ") || key.startsWith("albert heijn "))) return "AH";
+  return null;
+}
+
+// Search filters of search.openfoodfacts.org (tested on 15 December 2026).
+export const OFF_SHOPS = '(brands:"xx:delhaize" OR brands:"xx:ah" OR brands:"xx:albert-heijn")';
+export const OFF_REGION = '(countries:"en:belgium" OR countries:"en:netherlands")';
+
+/** The term as plain words: the search syntax characters are removed, so a term cannot change the filter. */
+export function offTerm(value) {
+  return String(value ?? "").replace(/[()[\]{}:"'^~*?\\/!+&|<>=-]+/g, " ").replace(/\b(AND|OR|NOT)\b/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
 // ---------- Service ----------
@@ -261,36 +300,67 @@ export function createNutritionService({ listDir, readBlob, searchOff, now = () 
 
   const status = (table) => ({ beschikbaar: table.foods.length > 0, versie: table.versie, aantal: table.foods.length });
 
+  /**
+   * Open Food Facts in the owner's order: Delhaize and Albert Heijn first, then products sold in
+   * Belgium or the Netherlands, then the rest (only when the first two give too little).
+   */
   async function offSearch(query) {
-    const key = normalizeFoodName(query);
+    const term = offTerm(query);
+    const key = normalizeFoodName(term);
     const cached = offCache.get(key);
     if (cached && cached.expiresAt > now()) return cached.value;
-    try {
-      const value = (await searchOff(query)).map(offFood).filter(Boolean).slice(0, 6);
-      if (offCache.size > 300) offCache.delete(offCache.keys().next().value);
-      offCache.set(key, { value, expiresAt: now() + 24 * 60 * 60 * 1000 });
-      return value;
-    } catch (error) {
-      onError(error);
+    if (!term) return [];
+    const rounds = await Promise.allSettled([searchOff(`${term} AND ${OFF_SHOPS}`), searchOff(`${term} AND ${OFF_REGION}`)]);
+    const found = [];
+    const add = (hits) => {
+      for (const food of hits.map(offFood).filter(Boolean)) if (!found.some((entry) => entry.code === food.code)) found.push(food);
+    };
+    for (const round of rounds) if (round.status === "fulfilled") add(round.value);
+    let failed = rounds.every((round) => round.status === "rejected");
+    if (found.length < 6) {
+      try {
+        add(await searchOff(term));
+        failed = false;
+      } catch (error) {
+        if (failed) {
+          onError(error);
+          return null;
+        }
+      }
+    }
+    if (failed) {
+      onError(rounds[0].reason);
       return null;
     }
+    // The shops' own products first, the order of the rounds otherwise.
+    const value = [...found.filter((food) => food.winkel), ...found.filter((food) => !food.winkel)].slice(0, 8);
+    if (offCache.size > 300) offCache.delete(offCache.keys().next().value);
+    offCache.set(key, { value, expiresAt: now() + 24 * 60 * 60 * 1000 });
+    return value;
   }
 
-  /** Search for one term: NEVO first, Open Food Facts as a supplement. */
-  async function search(query) {
+  /**
+   * Search for one term: NEVO first, Open Food Facts as a supplement. For fresh produce with a
+   * good NEVO match Open Food Facts is not asked, unless the owner asks for it (alsOff).
+   */
+  async function search(query, { alsOff = false } = {}) {
     const term = String(query ?? "").trim().slice(0, 80);
     if (term.length < 2) {
       const error = new Error("Geef minstens twee letters.");
       error.status = 400;
       throw error;
     }
-    const [table, off] = await Promise.all([loadNevo(), offSearch(term)]);
+    const table = await loadNevo();
+    const nevoResultaten = searchFoods(table.foods, term, 8).map((entry) => ({ ...entry.food, score: entry.score }));
+    const best = nevoResultaten[0];
+    const nevoVolstaat = !alsOff && Boolean(best && best.score >= 90 && PRODUCE_GROUPS.has(best.groep));
     return {
       query: term,
       nevo: status(table),
-      nevoResultaten: searchFoods(table.foods, term, 8).map((entry) => ({ ...entry.food, score: entry.score })),
+      nevoResultaten,
       // null: Open Food Facts was not reachable (shown as such, not as "no results").
-      offResultaten: off,
+      offResultaten: nevoVolstaat ? [] : await offSearch(term),
+      offOvergeslagen: nevoVolstaat,
     };
   }
 

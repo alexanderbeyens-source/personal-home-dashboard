@@ -24,6 +24,7 @@ export function HerkomstLegend() {
       <summary>Wat betekenen de labels?</summary>
       <dl>
         <div><dt><span className="recipe-origin is-converted">omgerekend</span></dt><dd>{HERKOMST_UITLEG.omgerekend}</dd></div>
+        <div><dt><span className="recipe-origin is-converted">vertaald</span></dt><dd>{HERKOMST_UITLEG.vertaald}</dd></div>
         <div><dt><span className="recipe-origin is-estimated">geschat · hoog/midden/laag</span></dt><dd>{HERKOMST_UITLEG.geschat} De betrouwbaarheid zegt hoe zeker de schatting is.</dd></div>
         <div><dt>zonder label</dt><dd>Letterlijk uit de bron of door jou ingevuld.</dd></div>
       </dl>
