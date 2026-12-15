@@ -946,6 +946,11 @@ async function routeApiUncached(url) {
     return recipesService.get({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/recepten/week") {
+    requireRecipesConfig();
+    return recipesService.getPlan({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
   if (url.pathname === "/api/recepten/ingredienten") {
     requireRecipesConfig();
     return recipesService.getLibrary({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1252,6 +1257,19 @@ async function handleConceptWrite(request, response, url) {
   }
 }
 
+// The week planning (weekplanning.json): { operations: [...] }, at most 50, one commit.
+async function handlePlanWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
+  if (!body) return;
+  if (!Array.isArray(body.operations)) return sendJson(response, 400, { error: "Geen wijzigingen ontvangen." });
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await recipesService.applyPlan(body.operations));
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
 const LIBRARY_OPERATIONS = { "/api/recepten/ingredienten/set": "set", "/api/recepten/ingredienten/delete": "delete" };
 
 // The ingredient library (ingredienten.json): { entries: [...] } to link, { key } to unlink.
@@ -1539,6 +1557,10 @@ async function handleRequest(request, response) {
 
   if (Object.hasOwn(CONCEPT_OPERATIONS, url.pathname)) {
     return handleConceptWrite(request, response, url);
+  }
+
+  if (url.pathname === "/api/recepten/week/ops") {
+    return handlePlanWrite(request, response, url);
   }
 
   if (url.pathname === "/api/recepten/import") {

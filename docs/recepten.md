@@ -16,6 +16,10 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | 6. Bulkimport | Data-export Instagram/TikTok → concepten | klaar (zie §10) |
 | Release: NEVO eerst, winkels, vertaling | NEVO ook in `recepten/`, groenten en fruit eerst in NEVO, Open Food Facts eerst Delhaize/AH, Engelse ingrediënten naar het Nederlands | klaar (PR #42, zie §11) |
 | Release: nog te proberen, rustiger tags | Status gegeten/nog te proberen, score alleen na eten, laatst gemaakt en aantal keer, filterpaneel, één tagveld | zie §12 |
+| Release: eigen voedingswaarden | Ingrediënt koppelen met zelf ingegeven waarden per 100 g of per portie | klaar (PR #46, zie §13) |
+| v2 fase 1a: weekplanning | Week ma–zo, inplannen, verplaatsen, kopiëren, "Plan in" | zie §14 |
+| v2 fase 1b: boodschappenlijst | Samenvoegen, basisvoorraad, winkelcategorieën, offline, delen | gepland |
+| v2 fase 2: gezondere variant | Op vraag, AI-voorstel met zelf berekende macro's | gepland |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
 
@@ -27,6 +31,7 @@ Elke volgende fase start pas na akkoord van de eigenaar.
 - `recepten/ingredienten.json`: `{ "version": 1, "ingredienten": [...] }`, de ingrediëntenbibliotheek (fase 3, zie §7).
 - `recepten/ai-gebruik.json`: `{ "version": 1, "gebruik": [...] }`, de AI-teller per maand en de ingestelde maandlimiet (fase 5, zie §9).
 - `recepten/import/` of `recepten/` zelf: bestanden die je zelf uploadt, zoals de NEVO-tabel (fase 3; beide mappen sinds §11). De app leest ze alleen.
+- `recepten/weekplanning.json`: `{ "version": 1, "items": [...] }`, de weekplanning (v2, zie §14).
 - `recepten/fotos/<recept-id>-<willekeurig>.jpg|webp`: één gecomprimeerde foto per recept. Een nieuwe foto krijgt een nieuwe bestandsnaam; de oude wordt daarna verwijderd.
 - Elke wijziging is een commit op `main` van de data-repo (zoals Boeken). De app-repo blijft publiek en bevat geen receptdata.
 - Grote bestanden (> 1 MB) leest de backend via de git-blob-API, omdat de Contents API dan geen inhoud meer meestuurt.
@@ -718,3 +723,76 @@ Scenario: Aanpassen
 | Ongeldige invoer | `server/nutrition.test.js` (BR-REC-57); in de browser getest (lege kcal, 1200 kcal) |
 | Aanpassen | in de browser getest op iPhone en desktop, en in een licht thema |
 | Geen macro-tag op onvolledig | `src/recipes/tags.test.ts` (BR-REC-61) |
+
+## 14. v2 fase 1a – Weekplanning
+
+Op vraag van de eigenaar: recepten inplannen op een dag en een moment, met porties, en tussen weken bladeren. De boodschappenlijst (fase 1b) en de gezondere variant (fase 2) bouwen hierop verder. Keuzes van de eigenaar: fase 1 in twee PR's; "Maak boodschappenlijst" vult later aan; optionele ingrediënten komen met een label op de lijst.
+
+### Datamodel
+
+`recepten/weekplanning.json` → `items`, één regel per ingepland gerecht: `{ id, datum: "JJJJ-MM-DD", moment: "ontbijt" | "lunch" | "diner" | "snack", receptId, porties (0,5–20), versie: "origineel" | "gezonder", gewijzigd, tijdstip, door }`. Het plan staat op datum en niet per week, zodat verplaatsen en kopiëren eenvoudig blijven. `versie` is voorbereid voor fase 2 en `door` voor een tweede gebruiker; beide hebben nu een vaste waarde. Er is geen omzetting van bestaande data.
+
+**Routes:**
+- `GET /api/recepten/week`.
+- `POST /api/recepten/week/ops` met `{ operations: [...] }`: hoogstens 50 tegelijk, samen één commit. Sessie, origin en CSRF-token zoals elke schrijfactie.
+- De bewerkingen zijn `add { item, overslaanAlsBestaat? }`, `update { id, datum?, moment?, porties?, tijdstip }` en `delete { id }` (`server/planning.js`).
+
+### Business rules
+
+- **BR-REC-63 – Week.** Bovenaan Recepten kies je "Recepten" of "Week". Week toont de huidige week (maandag t.e.m. zondag, Belgische tijd) als een verticale lijst van dagen, met vandaag gemarkeerd. Met ‹ › blader je naar een andere week, en "Deze week" brengt je terug. Een andere week staat in de adresbalk (`/recepten/week/2026-W52`).
+- **BR-REC-64 – Inplannen.** "+ Toevoegen" bij een dag opent een onderblad: zoek een recept (favorieten eerst), en kies het moment (standaard het laatst gekozen, eerst diner) en de porties (standaard die van het recept, in stappen van ½). In het receptdetail doet "Plan in" hetzelfde, voor een dag van deze of volgende week. Hetzelfde recept mag meerdere keren op een dag staan.
+- **BR-REC-65 – Wijzigen.** "Wijzig" bij een gerecht verplaatst het naar een andere dag of een ander moment, past de porties aan of verwijdert het. Komen twee wijzigingen aan hetzelfde gerecht van verschillende toestellen, dan wint de laatste volgens het tijdstip op het toestel. Een verwijderd gerecht blijft verwijderd. Ongeldige invoer wordt altijd geweigerd.
+- **BR-REC-66 – Bewaren zonder wachten.** Een wijziging staat meteen op het scherm en blijft op het toestel tot de server ze heeft. Wijzigingen kort na elkaar gaan samen in één commit. Antwoordt de server niet (Render slaapt, geen netwerk), dan staat er "n wijzigingen nog niet bewaard" met "Opnieuw proberen". De app probeert het ook zelf opnieuw: elke 30 s, bij een herverbinding en bij terugkeer naar de app. De laatst geladen planning wordt meteen getoond, met "Bewaard op dit toestel", tot de server antwoordt.
+- **BR-REC-67 – Kopiëren.** "Kopieer naar volgende week" zet elk gerecht van deze week 7 dagen later. Wat daar al staat (zelfde recept, dag en moment), wordt niet verdubbeld. De app zegt hoeveel gerechten ze kopieerde.
+- **BR-REC-68 – Opruimen.** Gerechten ouder dan 26 weken worden bij het bewaren verwijderd, zodat het bestand klein blijft. Een gerecht van een verwijderd recept toont "Verwijderd recept" en kan verwijderd worden.
+
+### Acceptatiecriteria
+
+```
+Scenario: Huidige week
+  When ik Week open
+  Then zie ik maandag t.e.m. zondag van deze week onder elkaar, met vandaag gemarkeerd
+  And brengt ‹ › me naar een andere week en "Deze week" terug
+
+Scenario: Inplannen vanuit de week
+  When ik bij woensdag Lasagne toevoeg als diner voor 2 porties
+  Then staat het op woensdag, ook na herladen en op een ander toestel
+
+Scenario: Plan in vanuit het recept
+  When ik in het receptdetail op "Plan in" tik en vrijdag kies
+  Then staat het recept vrijdag in de week, met de porties van het detailscherm
+
+Scenario: Verplaatsen en verwijderen
+  When ik Lasagne naar zaterdag als lunch verplaats en een ander gerecht verwijder
+  Then blijven beide wijzigingen bewaard
+
+Scenario: Zonder netwerk
+  Given de server is niet bereikbaar
+  When ik een gerecht verwijder
+  Then is het meteen weg en staat er "1 wijziging nog niet bewaard"
+  And wordt het bewaard zodra de server weer antwoordt
+
+Scenario: Week kopiëren
+  When ik "Kopieer naar volgende week" tik, en nog eens
+  Then staat elk gerecht één keer 7 dagen later
+
+Scenario: Twee toestellen
+  When twee toestellen tegelijk een gerecht toevoegen
+  Then staan beide gerechten in de planning
+
+Scenario: Toegang
+  Then weigert POST /api/recepten/week/ops zonder sessie, met een andere origin of zonder CSRF-token
+```
+
+**Dekking door tests (fase 1a)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Huidige week | `src/recipes/planning.test.ts` (weken, ISO-weeknummers, ook rond nieuwjaar), `navigation.test.ts`; in de browser getest |
+| Inplannen vanuit de week | `server/planning.test.js` (add, twee keer dezelfde bewerking); in de browser getest |
+| Plan in vanuit het recept | in de browser getest |
+| Verplaatsen en verwijderen | `server/planning.test.js` (update, laatste wint, klok van de gsm achter, verwijderen wint); in de browser getest |
+| Zonder netwerk | in de browser getest (verzoek afgebroken, daarna "Opnieuw proberen") |
+| Week kopiëren | `server/planning.test.js`, `src/recipes/planning.test.ts`; in de browser getest (twee keer kopiëren) |
+| Twee toestellen | `server/planning.test.js` (bewerkingen op de nieuwste versie) |
+| Toegang | `server/security.test.js` |

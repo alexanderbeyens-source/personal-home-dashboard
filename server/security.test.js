@@ -88,6 +88,7 @@ describe("protected API routes", () => {
       "/api/recepten",
       "/api/recepten/concepten",
       "/api/recepten/ingredienten",
+      "/api/recepten/week",
       "/api/voeding/zoek?q=ui",
       "/api/voeding/voorstel?naam=ui",
       "/api/recepten/ai",
@@ -344,6 +345,32 @@ describe("protected API routes", () => {
     expect((await fetch(`${baseUrl}/api/recepten/foto/../books`, { headers: { cookie: session } })).status).not.toBe(200);
     expect((await fetch(`${baseUrl}/api/recepten/foto/geen-id`, { headers: { cookie: session } })).status).toBe(404);
     expect((await fetch(`${baseUrl}/api/recepten/foto/${id}`, { headers: { cookie: session } })).status).toBe(503);
+  });
+
+  it("protects the week planning write route with origin, session and CSRF token", async () => {
+    const server = await startServer({ GITHUB_DATA_TOKEN: "", GITHUB_DATA_REPO: "" });
+    child = server.child;
+    const { baseUrl } = server;
+    const sessionToken = await encode({ token: { githubUserId: allowedGithubId }, secret: authSecret, salt: sessionCookieName });
+    const csrfToken = "c".repeat(64);
+    const csrfCookie = `authjs.csrf-token=${encodeURIComponent(`${csrfToken}|${createHash("sha256").update(`${csrfToken}${authSecret}`).digest("hex")}`)}`;
+    const session = `${sessionCookieName}=${sessionToken}`;
+    const route = `${baseUrl}/api/recepten/week/ops`;
+    const post = (body, headers = {}) => fetch(route, {
+      method: "POST",
+      headers: { origin: baseUrl, "content-type": "application/json", cookie: `${session}; ${csrfCookie}`, ...headers },
+      body: JSON.stringify(body),
+    });
+    const body = { operations: [{ type: "delete", id: "00000000-0000-4000-8000-000000000001" }], csrfToken };
+
+    expect((await fetch(route)).status).toBe(405);
+    expect((await post(body, { cookie: csrfCookie })).status).toBe(401);
+    expect((await post(body, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post({ ...body, csrfToken: "d".repeat(64) })).status).toBe(403);
+    expect((await post({ csrfToken })).status).toBe(400);
+    const accepted = await post(body);
+    expect(accepted.status).toBe(503);
+    expect(await accepted.json()).toEqual({ error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" });
   });
 
   it("protects the ingredient library routes with origin, session and CSRF token", async () => {
