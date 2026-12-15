@@ -267,7 +267,7 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, hasV
         <button type="button" className="button-ghost" aria-label="Vorige week" onClick={() => onWeek(addDays(monday, -7))}>‹</button>
         <h3 aria-live="polite">{weekLabel(monday, thisWeek)}</h3>
         <button type="button" className="button-ghost" aria-label="Volgende week" onClick={() => onWeek(addDays(monday, 7))}>›</button>
-        <button type="button" className="button-ghost plan-this-week" disabled={monday === thisWeek} onClick={() => onWeek(thisWeek)}>Deze week</button>
+        {monday !== thisWeek && <button type="button" className="button-ghost plan-this-week" onClick={() => onWeek(thisWeek)}>Terug naar deze week</button>}
       </div>
       <SyncStatus state={planning} />
       {notice && <p className="recipe-help" role="status">{notice}</p>}

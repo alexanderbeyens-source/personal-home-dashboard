@@ -370,11 +370,11 @@ body.has-drawer { overflow: hidden; }
 }
 
 /* ---------- Easter egg: snuggle squad ---------- */
-.snuggle-squad { display: flex; align-items: flex-end; gap: 2px; }
+.snuggle-squad { display: flex; align-items: flex-end; gap: 0; }
 .snuggle-buddy {
   position: relative;
   display: inline-flex; align-items: flex-end; justify-content: center;
-  min-width: 32px; height: 44px; padding: 0 2px 6px;
+  min-width: 44px; height: 44px; padding: 0 2px 6px;
   background: none; border: 0; cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -477,7 +477,7 @@ body.has-drawer { overflow: hidden; }
 .page { max-width: 1320px; margin: 0 auto; padding: 32px 32px 64px; }
 
 .page-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 24px; }
-.page-heading-text { display: grid; gap: 6px; min-width: 0; max-width: 72ch; }
+.page-heading-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; max-width: min(72ch, 100%); }
 .page-heading h1 { font-size: 2rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
 .page-intro { color: var(--text-soft); font-size: 0.9375rem; }
 .page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1521,7 +1521,7 @@ body.has-drawer { overflow: hidden; }
 .recipe-segmented .recipe-chip-count { font-weight: 500; }
 .recipe-status-filter { margin: 10px 0 0; }
 /* On the phone the search gets the full width; sorting goes on its own row. */
-@media (max-width: 559px) { .recipe-toolbar { grid-template-columns: minmax(0, 1fr); } }
+
 .recipe-chip-count { font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
 .recipe-chip.is-active .recipe-chip-count, .recipe-segmented .is-active .recipe-chip-count { color: inherit; }
 /* Chosen tag filters: one row under the controls */
@@ -1889,7 +1889,7 @@ h2 .recipe-origin { font-size: 0.8125rem; vertical-align: middle; }
 .recipe-linker-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Recepten v2: switch Recepten | Week, and the week planning (docs/recepten.md §14) */
-.recipe-section-nav { display: flex; }
+.recipe-section-nav { display: flex; margin-bottom: 14px; }
 .recipe-section-nav .recipe-segmented { width: 100%; max-width: 320px; }
 .recipe-sheet .recipe-filter-inner { padding-bottom: 0; }
 .plan-week { display: grid; gap: 12px; }
@@ -2176,5 +2176,19 @@ button.recipe-origin:focus-visible { outline: 2px solid var(--accent); outline-o
   .page { padding-left: 10px; padding-right: 10px; }
   .topbar-end { display: none; }
   .book-tabs button { padding: 0 8px; }
-  .tabbar-link { font-size: 0.75rem; }
+
 }
+.recipe-settings, .recipe-make, .recipe-settings-block, .shop-list, .plan-week { grid-template-columns: minmax(0, 1fr); }
+.recipe-picker input, .shop-add input, .book-search input { min-width: 0; }
+.recipe-filter-sort select { width: 100%; min-height: 44px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--raised); color: var(--text); font: inherit; font-size: 1rem; }
+/* A herkomst label stays small, but its tap area is 44 px high. */
+button.recipe-origin { position: relative; }
+button.recipe-origin::after { content: ""; position: absolute; inset: -10px -2px; }
+@media (max-width: 359px) {
+  .plan-items li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "moment actions" "title title" "portions portions"; }
+}
+.recipe-filter-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.recipe-stepper { flex-wrap: wrap; min-width: 0; }
+.recipe-toolbar, .recipe-toolbar:is(*) { grid-template-columns: minmax(0, 1fr) auto; }
+.recipe-filter-sort { display: grid; gap: 8px; font-size: 0.875rem; font-weight: 600; color: var(--text-soft); }
+.recipe-filter-sort select { font-weight: 400; }

@@ -123,7 +123,7 @@ function TagSheet({ tags, onSave, onClose }: { tags: RecipeTag[]; onSave: (own: 
   );
 }
 
-export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onPlan, onShop, onHealthier, onToggleFavorite, onBack, onRetryPhoto, onMade, onScore, onTags, onDelete, basis, onOpenRecipe }: {
+export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onPlan, onShop, onHealthier, onToggleFavorite, onBack, onRetryPhoto, onMade, onScore, onTags, onDelete, basis, onOpenRecipe, recalculate }: {
   recipe: Recipe;
   today: string;
   onMade: (score: number | null) => void;
@@ -153,6 +153,8 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
   /** The recipe this one is based on (a healthier variant), if it still exists. */
   basis?: Pick<Recipe, "id" | "titel"> | null;
   onOpenRecipe?: (id: string) => void;
+  /** The library now links more of the ingredients than the stored macros (UX report UC08). */
+  recalculate?: { dekking: number | null; onApply: () => void } | null;
 }) {
   const [more, setMore] = useState(false);
   const [scoreSheet, setScoreSheet] = useState<"made" | "score" | null>(null);
@@ -318,6 +320,12 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
             {macroView === "totaal" && totals && base !== null && <p className="recipe-macro-note">Totaal voor {formatNumber(portions)} {portions === 1 ? "portie" : "porties"}.</p>}
             {sharedOrigin && (sharedOrigin.herkomst === "geschat" || sharedOrigin.herkomst === "omgerekend") && <p className="recipe-macro-note">Herkomst: <HerkomstLabel value={sharedOrigin} /></p>}
             {incomplete.length > 0 && <p className="recipe-macro-note">{incomplete.join(" ")}</p>}
+            {recalculate && (
+              <p className="recipe-macro-note recipe-recalculate" role="status">
+                Er zijn nu meer ingrediënten gekoppeld{recalculate.dekking !== null ? ` (${Math.round(recalculate.dekking * 100)} %)` : ""}.{" "}
+                <button type="button" className="recipe-link-button" onClick={recalculate.onApply}>Macro's bijwerken</button>
+              </p>
+            )}
             {calculated && (
               <p className="recipe-macro-note">
                 {recipe.macros.dekking !== null && <>Berekend op {Math.round(recipe.macros.dekking * 100)} % van het gewicht van de ingrediënten{recipe.macros.dekking < 1 ? "; de rest is niet gekoppeld en telt niet mee" : ""}. </>}

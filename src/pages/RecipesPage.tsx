@@ -45,7 +45,7 @@ import { useSettings, useShopping } from "../recipes/useShopping";
 import { useVariants } from "../recipes/useVariants";
 import { HealthierSheet } from "../recipes/HealthierSheet";
 import { ownRecipeFrom } from "../recipes/healthier";
-import { libraryResolver } from "../recipes/nutrition";
+import { computeMacros, libraryResolver, recipeMacros, withLinks } from "../recipes/nutrition";
 import { MOMENTS, mondayOf, mondayOfWeekKey, planLabel, weekKey, type Moment } from "../recipes/planning";
 import { useRecipes } from "../recipes/useRecipes";
 import type { Recipe, RecipeTag } from "../types";
@@ -185,6 +185,23 @@ export function RecipesPage(props: PageProps) {
   // Your own tags plus the automatic ones, recalculated with the current ingredient library.
   const tagsById = useMemo(() => new Map(all.map((recipe) => [recipe.id, effectiveTags(recipe, nutrition.library)])), [all, nutrition.library]);
   const tagsOf = useCallback((recipe: Recipe) => tagsById.get(recipe.id) ?? effectiveTags(recipe, nutrition.library), [tagsById, nutrition.library]);
+  // Stored macros are computed when a recipe is saved. When the library (or a synonym) now links
+  // more of its ingredients, the detail offers to update them; own values are never replaced.
+  const recalculate = (recipe: Recipe) => {
+    if (!recipe.ingredienten.length || unsavedIds.has(recipe.id)) return null;
+    const own = Object.values(recipe.macros.perPortie ?? {}).some((value) => value?.herkomst === "handmatig");
+    if (own) return null;
+    const fresh = computeMacros(recipe.ingredienten, libraryResolver(nutrition.library, nutrition.proposals));
+    if (!fresh.totaal || fresh.dekking === null) return null;
+    if (fresh.dekking <= (recipe.macros.dekking ?? 0) + 0.01) return null;
+    return {
+      dekking: fresh.dekking,
+      onApply: () => {
+        mutate({ type: "update", id: recipe.id, changes: { macros: recipeMacros(fresh, recipe.porties?.waarde ?? null), ingredienten: withLinks(recipe.ingredienten, fresh) } }, `Macro's: ${recipe.titel.waarde}`);
+        showToast({ message: "Macro's bijgewerkt" });
+      },
+    };
+  };
   const shown = useMemo(() => sortRecipes(filterRecipes(all, filters, tagsOf), sort), [all, filters, sort, tagsOf]);
   const tags = useMemo(() => tagOptions(all, tagsOf), [all, tagsOf]);
   const tagNames = useMemo(() => tags.map((tag) => tag.naam), [tags]);
@@ -501,6 +518,7 @@ export function RecipesPage(props: PageProps) {
           }}
           basis={current.basis ? all.find((recipe) => recipe.id === current.basis) ?? null : null}
           onOpenRecipe={(id) => navigate({ view: "detail", id })}
+          recalculate={recalculate(current)}
         />
         {planFor?.id === current.id && (
           <PlanSheet
