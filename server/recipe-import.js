@@ -17,7 +17,7 @@ const MAX_STEPS = 60;
 export function sourceTypeOf(url) {
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
   if (host === "instagram.com" || host.endsWith(".instagram.com") || host === "instagr.am") return "instagram";
-  if (host === "tiktok.com" || host.endsWith(".tiktok.com")) return "tiktok";
+  if (host === "tiktok.com" || host.endsWith(".tiktok.com") || host === "tiktokv.com" || host.endsWith(".tiktokv.com")) return "tiktok";
   if (host === "dagelijksekost.vrt.be" || host === "dagelijksekost.een.be" || host.endsWith(".dagelijksekost.vrt.be")) return "dagelijksekost";
   return "website";
 }
@@ -195,8 +195,12 @@ function emptyDraft(url, type) {
 export function createRecipeImporter({ fetchPage, fetchJson }) {
   async function importTikTok(url, draft) {
     let canonical = url;
+    // Data exports and share sheets use other forms of the same video (tiktokv.com/share/video/1,
+    // m.tiktok.com/v/1.html). oEmbed only accepts tiktok.com/@user/video/1; an empty user works.
+    const number = /\/share\/video\/(\d{6,25})|\/v\/(\d{6,25})\.html/.exec(url.pathname);
+    if (number) canonical = new URL(`https://www.tiktok.com/@/video/${number[1] ?? number[2]}`);
     // Short links (vm.tiktok.com/…) redirect to the full video address that oEmbed needs.
-    if (!/\/video\/\d+/.test(url.pathname)) {
+    if (!/\/video\/\d+/.test(canonical.pathname)) {
       try {
         const page = await fetchPage(url, { accept: "text/html", maxBytes: 1024 * 1024 });
         const target = new URL(page.url);
@@ -216,6 +220,12 @@ export function createRecipeImporter({ fetchPage, fetchJson }) {
     }
     const caption = typeof oembed?.title === "string" ? oembed.title.replace(/\r\n?/g, "\n").trim().slice(0, 20000) : "";
     draft.bron.auteur = cleanText(oembed?.author_name, 100);
+    // With the maker known, the link becomes the usual one (tiktok.com/@maker/video/1).
+    const maker = typeof oembed?.author_unique_id === "string" && /^[\w.]{1,40}$/.test(oembed.author_unique_id) ? oembed.author_unique_id : null;
+    if (maker && canonical.pathname.startsWith("/@/video/")) {
+      canonical = new URL(`https://www.tiktok.com/@${maker}${canonical.pathname.slice(2)}`);
+      draft.bron.url = canonical.toString();
+    }
     draft.fotoUrl = firstUrl(oembed?.thumbnail_url, canonical);
     if (caption) {
       draft.tekst = caption;

@@ -31,6 +31,7 @@ describe("recipe import: reading recipe pages", () => {
   it("herkent de bron van een link", () => {
     expect(sourceTypeOf(new URL("https://www.instagram.com/p/abc/"))).toBe("instagram");
     expect(sourceTypeOf(new URL("https://vm.tiktok.com/ZMabc/"))).toBe("tiktok");
+    expect(sourceTypeOf(new URL("https://www.tiktokv.com/share/video/7312345678901234567/"))).toBe("tiktok");
     expect(sourceTypeOf(new URL("https://dagelijksekost.vrt.be/gerechten/x"))).toBe("dagelijksekost");
     expect(sourceTypeOf(new URL("https://www.example.org/x"))).toBe("website");
   });
@@ -118,6 +119,20 @@ describe("recipe import: links", () => {
     const draft = await importer.importUrl("https://www.tiktok.com/@kok/video/7312345678901234567?is_from_webapp=1&sender_device=pc");
     expect(fetchJson.mock.calls[0][0]).toBe(`https://www.tiktok.com/oembed?url=${encodeURIComponent("https://www.tiktok.com/@kok/video/7312345678901234567")}`);
     expect(draft).toMatchObject({ bron: { type: "tiktok", url: "https://www.tiktok.com/@kok/video/7312345678901234567", auteur: "kok" }, tekst: "Pasta pesto\n200 g pasta\n#food", fotoUrl: "https://p16.example.com/cover.jpg" });
+  });
+
+  it("Scenario: TikTok-link uit een data-export: zet tiktokv.com/share om naar een link die oEmbed kent", async () => {
+    const fetchPage = vi.fn();
+    const fetchJson = vi.fn(async () => ({ title: "Wraps\n2 tortilla's", author_name: "Kok", author_unique_id: "kok.test" }));
+    const importer = createRecipeImporter({ fetchPage, fetchJson });
+    const draft = await importer.importUrl("https://www.tiktokv.com/share/video/7312345678901234567/");
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect(fetchJson.mock.calls[0][0]).toBe(`https://www.tiktok.com/oembed?url=${encodeURIComponent("https://www.tiktok.com/@/video/7312345678901234567")}`);
+    expect(draft.bron).toEqual({ type: "tiktok", url: "https://www.tiktok.com/@kok.test/video/7312345678901234567", auteur: "Kok" });
+    // Without caption or maker the link stays in the form oEmbed accepted.
+    const bare = await createRecipeImporter({ fetchPage, fetchJson: async () => ({ type: "video" }) }).importUrl("https://m.tiktok.com/v/7312345678901234567.html");
+    expect(bare.bron.url).toBe("https://www.tiktok.com/@/video/7312345678901234567");
+    expect(bare.tekst).toBeNull();
   });
 
   it("Scenario: TikTok zonder caption: de link blijft bewaard en de app vraagt om te plakken", async () => {

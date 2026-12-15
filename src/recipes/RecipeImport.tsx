@@ -14,14 +14,28 @@ import { fetchSourcePhoto, importLink } from "./useConcepts";
  * data goes straight to the review; for Instagram, TikTok without caption and pages without
  * recipe data the app explains what to paste (the link is kept as the source).
  */
-export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCancel }: {
+export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe, onCancel, onBulk, basis }: {
   csrfToken: string;
   recipes: Recipe[];
   onReview: (review: ReviewInput) => void;
   onOpenRecipe: (id: string) => void;
   onCancel: () => void;
+  /** Opens the bulk import (phase 6). */
+  onBulk?: () => void;
+  /**
+   * Filling in a concept that only has its link (bulk import): the review keeps the concept's id,
+   * source and photo, so approving removes it from the queue and "later" updates it.
+   */
+  basis?: { conceptId: string; recipe: Recipe; fotoUrl: string | null };
 }) {
-  const [url, setUrl] = useState("");
+  const reviewId = () => basis?.recipe.id ?? newId();
+  const onReview = (review: ReviewInput) => {
+    if (!basis) return emit(review);
+    const source = basis.recipe.bron;
+    const bron = review.recipe.bron.url ? { ...review.recipe.bron, auteur: review.recipe.bron.auteur ?? source.auteur } : source;
+    emit({ ...review, conceptId: basis.conceptId, fotoUrl: review.fotoUrl ?? basis.fotoUrl, recipe: { ...review.recipe, bron } });
+  };
+  const [url, setUrl] = useState(basis?.recipe.bron.url ?? "");
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<RecipeImportDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +48,7 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
   const availability = aiAvailability(ai.data);
 
   const link = draft?.bron.url ?? url.trim();
-  const existing = link ? recipes.find((recipe) => sameSource(recipe.bron.url, link)) : undefined;
+  const existing = link ? recipes.find((recipe) => recipe.id !== basis?.recipe.id && sameSource(recipe.bron.url, link)) : undefined;
 
   async function fetchLink(event?: FormEvent) {
     event?.preventDefault();
@@ -46,7 +60,7 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
     try {
       const result = await importLink(value, csrfToken);
       if (result.gestructureerd) {
-        onReview(reviewFromImport(result, "", value, newId()));
+        onReview(reviewFromImport(result, "", value, reviewId()));
         return;
       }
       setDraft(result);
@@ -68,7 +82,7 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
       textRef.current?.focus();
       return;
     }
-    onReview(reviewFromImport(currentDraft(), text, url, newId()));
+    onReview(reviewFromImport(currentDraft(), text, url, reviewId()));
   }
 
   async function chooseShots(event: ChangeEvent<HTMLInputElement>) {
@@ -105,11 +119,11 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
     setError(null);
     try {
       const result = await aiImport({ tekst: text, afbeeldingen: shots.map(({ type, data }) => ({ type, data })) }, csrfToken);
-      onReview(reviewFromAi(result.draft, currentDraft(), text, url, newId()));
+      onReview(reviewFromAi(result.draft, currentDraft(), text, url, reviewId()));
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "AI is nu niet beschikbaar.";
       if (caught instanceof AiError && caught.code) {
-        const manual = reviewFromImport(currentDraft(), text, url, newId());
+        const manual = reviewFromImport(currentDraft(), text, url, reviewId());
         onReview({ ...manual, melding: `${message} ${text.trim() ? "Hieronder staat wat de app zelf kon lezen." : "Vul het recept zelf in; de tekst uit een screenshot kopieer je met Live Text."}` });
       } else {
         setError(message);
@@ -189,6 +203,12 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
       {ai.data && <AiSettings status={ai.data} csrfToken={csrfToken} onChanged={() => void ai.refresh()} />}
 
       {error && <p className="book-error" role="alert">{error}</p>}
+
+      {onBulk && (
+        <p className="recipe-help recipe-bulk-link">
+          Veel recepten tegelijk? <button type="button" className="button-ghost" onClick={onBulk}>Importeer je opgeslagen video's</button>
+        </p>
+      )}
     </div>
   );
 }

@@ -426,6 +426,17 @@ describe("protected API routes", () => {
       }
     }
     expect((await post("/api/recepten/foto", { id: "../../etc", data: null, csrfToken })).status).toBe(400);
+
+    // Bulk import: the same protections, at most 10 links, and every link is checked on its own.
+    const bulk = "/api/recepten/import/bulk";
+    expect((await fetch(`${baseUrl}${bulk}`)).status).toBe(405);
+    expect((await post(bulk, { links: ["https://www.example.org/a"], csrfToken }, { cookie: csrfCookie })).status).toBe(401);
+    expect((await post(bulk, { links: ["https://www.example.org/a"], csrfToken }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post(bulk, { links: Array(11).fill("https://www.example.org/a"), csrfToken })).status).toBe(400);
+    const refused = await post(bulk, { links: [`${baseUrl}/healthz`, "http://169.254.169.254/latest/meta-data/"], csrfToken });
+    expect(refused.status).toBe(200);
+    expect((await refused.json()).resultaten.map((entry) => [entry.draft, typeof entry.fout])).toEqual([[null, "string"], [null, "string"]]);
+    expect((await post("/api/recepten/concepten/bulk", { concepten: [], csrfToken }, { cookie: csrfCookie })).status).toBe(401);
   });
 
   it("allows Open Library covers in the content security policy", async () => {

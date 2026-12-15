@@ -314,7 +314,7 @@ Tip: laat Claude Code na elke PR de acceptatiecriteria overlopen en per scenario
 
 ## 7. Recepten (tab Recepten)
 
-Beslist op 14 december 2026. De volledige specificatie (opslag, datamodel, business rules BR-REC-01 t.e.m. BR-REC-35 en acceptatiecriteria) staat in een apart document: [`docs/recepten.md`](recepten.md).
+Beslist op 14 december 2026. De volledige specificatie (opslag, datamodel, business rules BR-REC-01 t.e.m. BR-REC-40 en acceptatiecriteria) staat in een apart document: [`docs/recepten.md`](recepten.md).
 
 - Opslag in `northstar-data/recepten/` (`recepten.json` en `fotos/`), zelfde token als Boeken.
 - Bouw in zes fasen, elk een eigen PR: basis, import zonder AI, macro's (NEVO + Open Food Facts), tags en "Wat kan ik maken?", AI-import (Gemini free tier met harde maandlimiet), bulkimport.

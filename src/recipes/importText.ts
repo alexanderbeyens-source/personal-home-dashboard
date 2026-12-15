@@ -174,19 +174,26 @@ export function conceptBody(recipe: Recipe, review: ReviewInput) {
   return { concept: { recept: { ...recipe, foto: null }, tekst: review.tekst, fotoUrl: review.fotoUrl, melding: review.melding } };
 }
 
-/** Same link, ignoring the protocol, "www.", a trailing slash and tracking parameters. */
+/** Same rules as sourceKey in server/recipes.js: TikTok by video number, Instagram by post code. */
+export function sourceKey(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^(?:www|m|vm|vt)\./, "");
+    const video = /\/video\/(\d{6,25})|\/v\/(\d{6,25})\.html/.exec(url.pathname);
+    if ((host === "tiktok.com" || host === "tiktokv.com") && video) return `tiktok:${video[1] ?? video[2]}`;
+    const post = /^\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]{5,60})/.exec(url.pathname);
+    if ((host === "instagram.com" || host === "instagr.am") && post) return `instagram:${post[1]}`;
+    return `${host}${url.pathname.replace(/\/+$/, "")}`.toLowerCase();
+  } catch {
+    return value.trim().toLowerCase();
+  }
+}
+
+/** Same source: the same TikTok video or Instagram post, or the same page (ignoring the protocol, "www.", a trailing slash and tracking parameters). */
 export function sameSource(a: string | null, b: string | null) {
-  const key = (value: string | null) => {
-    if (!value) return null;
-    try {
-      const url = new URL(value);
-      return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}`.toLowerCase();
-    } catch {
-      return value.trim().toLowerCase();
-    }
-  };
-  const left = key(a);
-  return left !== null && left === key(b);
+  const left = sourceKey(a);
+  return left !== null && left === sourceKey(b);
 }
 
 /**
