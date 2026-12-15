@@ -9,6 +9,7 @@ import { PlanStatus } from "./WeekPlanner";
 import { newId } from "./recipes";
 import { DEFAULT_PANTRY } from "./pantry";
 import { dayLabel, itemsOfDay, weekDays, type PlanItem } from "./planning";
+import { variantRecipe, type Variant } from "./healthier";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
@@ -60,10 +61,12 @@ export function addToList(shopping: ShoppingState, entries: KeyedContribution[],
 }
 
 /** "Maak boodschappenlijst": the days of the week with dishes, all ticked; the pantry apart. */
-export function MakeListSheet({ monday, planItems, recipes, shopping, pantry, categoryOf, onDone, onClose }: {
+export function MakeListSheet({ monday, planItems, recipes, variants, shopping, pantry, categoryOf, onDone, onClose }: {
   monday: string;
   planItems: PlanItem[];
   recipes: Recipe[];
+  /** Healthier proposals per recipe: a dish planned as "gezonder" uses its swaps (fase 2). */
+  variants?: Map<string, Variant>;
   shopping: ShoppingState;
   pantry: string[];
   categoryOf: CategoryOf;
@@ -78,7 +81,11 @@ export function MakeListSheet({ monday, planItems, recipes, shopping, pantry, ca
 
   const requests: RecipeRequest[] = planItems
     .filter((item) => chosen.has(item.datum) && byId.has(item.receptId))
-    .map((item) => ({ recipe: byId.get(item.receptId)!, porties: item.porties, soort: "planning", datum: item.datum, moment: item.moment }));
+    .map((item): RecipeRequest => {
+      const recipe = byId.get(item.receptId)!;
+      const variant = item.versie === "gezonder" ? variants?.get(item.receptId) : undefined;
+      return { recipe: variant ? variantRecipe(recipe, variant) : recipe, porties: item.porties, soort: "planning", datum: item.datum, moment: item.moment };
+    });
   const entries = contributionsFor(requests);
   const { toAdd, inPantry } = splitPantry(entries, pantry);
   const pantryKeys = [...new Set(inPantry.map((entry) => entry.key))];

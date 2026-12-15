@@ -3,6 +3,7 @@
 // unsaved operations (the same rules as server/shopping.js).
 
 import type { LibraryEntry, Recipe } from "../types";
+import type { ForbiddenRule } from "./healthier";
 import { canonical, ingredientMatchKey } from "./pantry";
 import { MOMENT_LABELS, shortDayLabel, type Moment } from "./planning";
 import { PLURALS, formatAmount, scaleFactor } from "./scale";
@@ -77,7 +78,8 @@ export const SHOPPING_PENDING_KEY = "northstar.boodschappen-pending";
 
 export interface SettingEntry {
   id: string;
-  waarde: string[] | string;
+  /** basisvoorraad: words; categorie:<key>: a category; portieDrempelKcal: kcal; verbodenRuilingen: rules (fase 2). */
+  waarde: string[] | string | number | ForbiddenRule[];
 }
 
 export interface SettingsData {
@@ -89,7 +91,9 @@ export interface SettingsData {
 
 export type SettingsOperation =
   | { type: "setPantry"; lijst: string[] }
-  | { type: "setCategory"; key: string; categorie: ShopCategory | null };
+  | { type: "setCategory"; key: string; categorie: ShopCategory | null }
+  | { type: "setForbidden"; regels: ForbiddenRule[] }
+  | { type: "setThreshold"; kcal: number };
 
 export const SETTINGS_URL = "/api/recepten/instellingen";
 export const SETTINGS_CACHE_KEY = "northstar.recepten-instellingen";
@@ -98,7 +102,7 @@ export const SETTINGS_PENDING_KEY = "northstar.recepten-instellingen-pending";
 /** The shared pantry, or null when it was never stored on the server (then it is migrated once). */
 export function pantryOf(entries: SettingEntry[]): string[] | null {
   const entry = entries.find((setting) => setting.id === "basisvoorraad");
-  return entry && Array.isArray(entry.waarde) ? entry.waarde : null;
+  return entry && Array.isArray(entry.waarde) ? (entry.waarde as string[]) : null;
 }
 
 /** Your shop-category corrections per ingredient (BR-REC-72). */
@@ -116,6 +120,10 @@ export function applySettingsLocally(entries: SettingEntry[], operations: Settin
     if (operation.type === "setPantry") {
       const lijst = [...new Set(operation.lijst.map((word) => word.trim().toLowerCase()).filter(Boolean))];
       next = [...next.filter((entry) => entry.id !== "basisvoorraad"), { id: "basisvoorraad", waarde: lijst }];
+    } else if (operation.type === "setForbidden") {
+      next = [...next.filter((entry) => entry.id !== "verbodenRuilingen"), { id: "verbodenRuilingen", waarde: operation.regels }];
+    } else if (operation.type === "setThreshold") {
+      next = [...next.filter((entry) => entry.id !== "portieDrempelKcal"), { id: "portieDrempelKcal", waarde: operation.kcal }];
     } else {
       const id = `categorie:${operation.key.trim().toLowerCase()}`;
       next = next.filter((entry) => entry.id !== id);

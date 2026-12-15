@@ -7,6 +7,9 @@
 // does not reset it. Every call is reserved (counted and committed) BEFORE it is made, so the
 // limit holds even when two imports run at the same time.
 
+import { randomUUID } from "node:crypto";
+import { buildHealthierRequest, ingredientsHash, parseHealthierAnswer, rulesOf, thresholdOf } from "./healthier.js";
+
 export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 1000;
@@ -17,6 +20,7 @@ const MAX_OUTPUT_TOKENS = 4096;
 const IMAGE_TYPES = ["image/jpeg", "image/webp", "image/png"];
 const RELIABILITY = ["hoog", "midden", "laag"];
 const ESTIMABLE = ["titel", "porties", "voorbereiding", "totaal"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function clientError(status, message, code) {
   const error = new Error(message);
@@ -69,12 +73,12 @@ export function usageSummary(entries, maand) {
 }
 
 /** Counts one call for this month, or refuses when the limit is reached (BR-REC-33). */
-export function reserveCall(entries, maand) {
+export function reserveCall(entries, maand, label = "AI-import") {
   const limiet = limitOf(entries);
   const entry = monthEntry(entries, maand);
   if (limiet === 0) throw clientError(429, "AI staat uit (limiet 0). Je kunt handmatig verder.", "ai_limit");
   if (used(entry) >= limiet) throw clientError(429, `De AI-limiet van deze maand is bereikt (${used(entry)} van ${limiet}). Je kunt handmatig verder.`, "ai_limit");
-  return { list: withMonth(entries, { ...entry, aanroepen: entry.aanroepen + 1 }), message: `AI-import ${maand} via Northstar` };
+  return { list: withMonth(entries, { ...entry, aanroepen: entry.aanroepen + 1 }), message: `${label} ${maand} via Northstar` };
 }
 
 /** After the call: the real token use, or that it failed. */
@@ -215,21 +219,21 @@ function dutchNames(value, ingredienten) {
 
 /**
  * generate(model, body) posts to Gemini and returns the JSON answer (it throws on an error
- * status); usage.read() → entries and usage.change(fn) commit the usage file.
+ * status); usage.read() → entries and usage.change(fn) commit the usage file. store (for
+ * "Gezonder maken"): recipe(id), settings(), variant(receptId) and saveVariant(variant).
  */
-export function createAiService({ apiKey, model = DEFAULT_MODEL, generate, usage, now = () => Date.now(), onError = () => {} }) {
+export function createAiService({ apiKey, model = DEFAULT_MODEL, generate, usage, store = null, uuid = randomUUID, now = () => Date.now(), onError = () => {} }) {
   async function status() {
     const maand = monthOf(now());
     const entries = await usage.read();
     return { beschikbaar: Boolean(apiKey), model, ...usageSummary(entries, maand) };
   }
 
-  async function structure(input) {
-    if (!apiKey) throw clientError(503, "AI is niet ingesteld op de server. Je kunt handmatig verder.", "ai_not_configured");
-    const request = buildRequest(validateAiInput(input));
+  /** Reserve → call → record (BR-REC-33): one counted call; returns the answer and the new usage. */
+  async function call(request, label) {
     const maand = monthOf(now());
     // Reserve first: if this commit fails, no call is made.
-    await usage.change((entries) => reserveCall(entries, maand));
+    await usage.change((entries) => reserveCall(entries, maand, label));
     let json;
     try {
       json = await generate(model, request);
@@ -243,8 +247,54 @@ export function createAiService({ apiKey, model = DEFAULT_MODEL, generate, usage
       onError(error);
       return null;
     });
-    const draft = parseAnswer(json);
-    return { draft, gebruik: entries ? usageSummary(entries, maand) : null };
+    return { json, gebruik: entries ? usageSummary(entries, maand) : null };
+  }
+
+  const requireKey = () => {
+    if (!apiKey) throw clientError(503, "AI is niet ingesteld op de server. Je kunt handmatig verder.", "ai_not_configured");
+  };
+
+  async function structure(input) {
+    requireKey();
+    const request = buildRequest(validateAiInput(input));
+    const { json, gebruik } = await call(request, "AI-import");
+    return { draft: parseAnswer(json), gebruik };
+  }
+
+  /**
+   * "Gezonder maken" (BR-REC-77..82): a stored proposal is returned without a call; otherwise one
+   * counted call, checked in code and stored in varianten.json. store gives the recipe, the
+   * settings and the stored proposals and saves a new one.
+   */
+  async function healthier({ receptId, opnieuw = false } = {}) {
+    if (!store) throw clientError(503, "AI is niet ingesteld op de server. Je kunt handmatig verder.", "ai_not_configured");
+    if (typeof receptId !== "string" || !UUID.test(receptId)) throw clientError(400, "Ongeldig recept.");
+    const id = receptId.toLowerCase();
+    if (opnieuw !== true) {
+      const stored = await store.variant(id);
+      if (stored) return { variant: stored, gebruik: null, nieuw: false };
+    }
+    requireKey();
+    const recipe = await store.recipe(id);
+    if (!recipe) throw clientError(404, "Dit recept bestaat niet (meer).");
+    if (!recipe.ingredienten.length) throw clientError(422, "Dit recept heeft nog geen ingrediënten.", "ai_no_variant");
+    const settings = await store.settings();
+    const rules = rulesOf(settings);
+    const kcal = recipe.macros?.perPortie?.kcal?.waarde;
+    // The app decides, not the AI: unknown kcal never allow a smaller portion (BR-REC-81).
+    const magKleinerePortie = typeof kcal === "number" && kcal > thresholdOf(settings);
+    const { json, gebruik } = await call(buildHealthierRequest({ recipe, rules, magKleinerePortie }), "Gezonder maken");
+    const result = parseHealthierAnswer(json, { recipe, rules, magKleinerePortie });
+    if (!result.ruilingen.length && !result.kleinerePortie) {
+      const message = result.weggelaten
+        ? `AI stelde alleen verboden ruilingen voor (${result.weggelaten}). Probeer opnieuw of pas de regels aan.`
+        : "AI vond geen gezondere ruilingen voor dit recept.";
+      throw clientError(422, message, "ai_no_variant");
+    }
+    const variant = { id: uuid(), receptId: id, gemaakt: new Date(now()).toISOString(), model, basis: ingredientsHash(recipe.ingredienten), ...result };
+    // The stored list goes back too, so the browser shows it without reading GitHub again.
+    const lijst = await store.saveVariant(variant);
+    return { variant, gebruik, nieuw: true, lijst: lijst ?? null };
   }
 
   async function changeLimit(waarde) {
@@ -252,5 +302,5 @@ export function createAiService({ apiKey, model = DEFAULT_MODEL, generate, usage
     return { beschikbaar: Boolean(apiKey), model, ...usageSummary(entries, monthOf(now())) };
   }
 
-  return { status, structure, changeLimit };
+  return { status, structure, healthier, changeLimit };
 }

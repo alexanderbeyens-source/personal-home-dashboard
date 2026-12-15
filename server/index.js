@@ -560,6 +560,25 @@ const aiService = createAiService({
       return recipesService.usage.change(change);
     },
   },
+  // "Gezonder maken" (fase 2) reads the recipe and settings fresh and stores the proposal.
+  store: {
+    recipe: async (id) => {
+      requireRecipesConfig();
+      return (await recipesService.get()).recipes.find((recipe) => recipe.id === id) ?? null;
+    },
+    settings: async () => {
+      requireRecipesConfig();
+      return (await recipesService.getSettings()).instellingen;
+    },
+    variant: async (receptId) => {
+      requireRecipesConfig();
+      return (await recipesService.getVariants()).varianten.find((variant) => variant.receptId === receptId) ?? null;
+    },
+    saveVariant: (variant) => {
+      requireRecipesConfig();
+      return recipesService.saveVariant(variant);
+    },
+  },
   onError: (error) => logFetchFailure("Recipe AI", "usage", error),
 });
 
@@ -961,6 +980,11 @@ async function routeApiUncached(url) {
     return recipesService.getSettings({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/recepten/varianten") {
+    requireRecipesConfig();
+    return recipesService.getVariants({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
   if (url.pathname === "/api/recepten/ingredienten") {
     requireRecipesConfig();
     return recipesService.getLibrary({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1282,7 +1306,7 @@ async function handlePlanWrite(request, response, url) {
 }
 
 // The shopping list (boodschappen.json) and shared settings (instellingen.json): { operations: [...] }.
-const LIST_WRITES = { "/api/recepten/boodschappen/ops": "applyShopping", "/api/recepten/instellingen/ops": "applySettings" };
+const LIST_WRITES = { "/api/recepten/boodschappen/ops": "applyShopping", "/api/recepten/instellingen/ops": "applySettings", "/api/recepten/varianten/ops": "applyVariants" };
 
 async function handleListWrite(request, response, url) {
   const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
@@ -1312,12 +1336,16 @@ async function handleLibraryWrite(request, response, url) {
 }
 
 // AI import: { tekst?, afbeeldingen? } → { draft, gebruik }. Every failure says to go on by hand.
+// "Gezonder maken": { receptId, opnieuw? } → { variant, gebruik, nieuw }.
+const AI_ACTIONS = { "/api/recepten/ai/import": "structure", "/api/recepten/ai/gezonder": "healthier" };
+
 async function handleRecipeAi(request, response, url) {
-  const body = await readProtectedWrite(request, response, MAX_AI_WRITE_BODY_BYTES);
+  const body = await readProtectedWrite(request, response, url.pathname === "/api/recepten/ai/import" ? MAX_AI_WRITE_BODY_BYTES : MAX_RECIPE_WRITE_BODY_BYTES);
   if (!body) return;
   try {
     requireRecipesConfig();
-    return sendJson(response, 200, await aiService.structure(body));
+    const action = AI_ACTIONS[url.pathname];
+    return sendJson(response, 200, await (action === "healthier" ? aiService.healthier({ receptId: body.receptId, opnieuw: body.opnieuw === true }) : aiService.structure(body)));
   } catch (error) {
     if ((error.status ?? 502) < 500 || error.code === "ai_not_configured") return sendJson(response, error.status, { error: error.message, ...(error.code ? { code: error.code } : {}) });
     if (error.code === "invalid_config" || error.code === "not_configured") return sendApiError(response, url.pathname, error);
@@ -1597,7 +1625,7 @@ async function handleRequest(request, response) {
     return handleRecipeImport(request, response, url);
   }
 
-  if (url.pathname === "/api/recepten/ai/import") {
+  if (Object.hasOwn(AI_ACTIONS, url.pathname)) {
     return handleRecipeAi(request, response, url);
   }
 

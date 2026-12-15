@@ -28,7 +28,7 @@ export interface PlanData {
 
 export type PlanOperation =
   | { type: "add"; item: PlanItem; overslaanAlsBestaat?: boolean }
-  | { type: "update"; id: string; datum?: string; moment?: Moment; porties?: number; tijdstip: string }
+  | { type: "update"; id: string; datum?: string; moment?: Moment; porties?: number; versie?: PlanItem["versie"]; tijdstip: string }
   | { type: "delete"; id: string };
 
 export const PLAN_URL = "/api/recepten/week";
@@ -107,6 +107,7 @@ export function applyPlanLocally(items: PlanItem[], operations: PlanOperation[])
         ...(operation.datum !== undefined ? { datum: operation.datum } : {}),
         ...(operation.moment !== undefined ? { moment: operation.moment } : {}),
         ...(operation.porties !== undefined ? { porties: operation.porties } : {}),
+        ...(operation.versie !== undefined ? { versie: operation.versie } : {}),
       } : item));
     } else {
       next = next.filter((item) => item.id !== operation.id);
@@ -115,8 +116,8 @@ export function applyPlanLocally(items: PlanItem[], operations: PlanOperation[])
   return next;
 }
 
-export function newPlanItem(id: string, datum: string, moment: Moment, receptId: string, porties: number): PlanItem {
-  return { id, datum, moment, receptId, porties, versie: "origineel", gewijzigd: null, tijdstip: null, door: null };
+export function newPlanItem(id: string, datum: string, moment: Moment, receptId: string, porties: number, versie: PlanItem["versie"] = "origineel"): PlanItem {
+  return { id, datum, moment, receptId, porties, versie, gewijzigd: null, tijdstip: null, door: null };
 }
 
 /** "Kopieer naar volgende week": every dish 7 days later, skipping what is planned there already. */

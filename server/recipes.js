@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { serializeUsage, validateUsageEntry } from "./ai.js";
 import { localDate, parseScore } from "./books.js";
 import { applyPlanOperations, serializePlan, validatePlanItem } from "./planning.js";
+import { applyVariantOperations, serializeVariants, setVariant, validateVariant } from "./healthier.js";
 import { applySettingsOperations, applyShoppingOperations, serializeSettings, serializeShopping, validateSetting, validateShoppingItem } from "./shopping.js";
 
 // Recipes (tab Recepten) stored in the private data repository (northstar-data), next to
@@ -599,6 +600,8 @@ const USAGE_FILE = { name: "ai-gebruik.json", key: "gebruik", validate: validate
 const PLAN_FILE = { name: "weekplanning.json", key: "items", validate: validatePlanItem, serialize: serializePlan };
 const SHOPPING_FILE = { name: "boodschappen.json", key: "items", validate: validateShoppingItem, serialize: serializeShopping };
 const SETTINGS_FILE = { name: "instellingen.json", key: "instellingen", validate: validateSetting, serialize: serializeSettings };
+// Healthier proposals (v2, fase 2): see server/healthier.js.
+const VARIANTS_FILE = { name: "varianten.json", key: "varianten", validate: validateVariant, serialize: serializeVariants };
 
 // ---------- Photos ----------
 
@@ -752,6 +755,24 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     })).value;
   }
 
+  const getVariants = (options) => getFile(VARIANTS_FILE, options);
+
+  /** Toggles and deletions of healthier proposals from the browser (BR-REC-83). */
+  async function applyVariants(operations) {
+    return (await commitFile(VARIANTS_FILE, (list) => {
+      const result = applyVariantOperations(list, operations);
+      return { list: result.variants, message: result.message };
+    })).value;
+  }
+
+  /** A new proposal after an AI call; it replaces the previous one of that recipe. */
+  async function saveVariant(variant) {
+    return (await commitFile(VARIANTS_FILE, (list) => {
+      const result = setVariant(list, variant);
+      return { list: result.variants, message: result.message };
+    })).value;
+  }
+
   async function applyConcept(operation) {
     const nowIso = new Date(now()).toISOString();
     return (await commitFile(CONCEPTS_FILE, (list) => {
@@ -840,5 +861,5 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     change: async (change) => (await commitFile(USAGE_FILE, change)).value.gebruik,
   };
 
-  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, getPlan, applyPlan, getShopping, applyShopping, getSettings, applySettings, listImportDir, readBlob, usage };
+  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, getPlan, applyPlan, getShopping, applyShopping, getSettings, applySettings, getVariants, applyVariants, saveVariant, listImportDir, readBlob, usage };
 }

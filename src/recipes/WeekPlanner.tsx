@@ -87,7 +87,20 @@ function PlanFields({ days, today, day, moment, portions, onDay, onMoment, onPor
 }
 
 /** "Plan in": a dish on a day of this week or the next (from the detail screen or the week). */
-export function PlanSheet({ open, recipes, recipe: fixed, startDay, today, lastMoment, onPlan, onClose }: {
+/** "Gezondere versie" on or off, only when a proposal exists (fase 2). */
+function VersionField({ value, onChange }: { value: PlanItem["versie"]; onChange: (value: PlanItem["versie"]) => void }) {
+  return (
+    <fieldset className="recipe-filter-group">
+      <legend>Versie</legend>
+      <div className="recipe-segmented" role="radiogroup" aria-label="Versie">
+        <button type="button" role="radio" aria-checked={value === "origineel"} className={value === "origineel" ? "is-active" : undefined} onClick={() => onChange("origineel")}>Origineel</button>
+        <button type="button" role="radio" aria-checked={value === "gezonder"} className={value === "gezonder" ? "is-active" : undefined} onClick={() => onChange("gezonder")}>Gezondere versie</button>
+      </div>
+    </fieldset>
+  );
+}
+
+export function PlanSheet({ open, recipes, recipe: fixed, startDay, today, lastMoment, versie: startVersion = "origineel", hasVariant, onPlan, onClose }: {
   open: boolean;
   recipes: Recipe[];
   /** A recipe chosen already (from the detail screen); without it you pick one here. */
@@ -95,11 +108,15 @@ export function PlanSheet({ open, recipes, recipe: fixed, startDay, today, lastM
   startDay: string;
   today: string;
   lastMoment: Moment;
-  /** Planned recipes, most recent first, to suggest them. */
+  /** "Plan deze versie in" from "Gezonder maken" starts on the healthier version. */
+  versie?: PlanItem["versie"];
+  /** Whether a recipe has a healthier proposal (then the version can be chosen). */
+  hasVariant?: (receptId: string) => boolean;
   onPlan: (item: PlanItem) => void;
   onClose: () => void;
 }) {
   const [chosen, setChosen] = useState<Recipe | null>(fixed ?? null);
+  const [version, setVersion] = useState<PlanItem["versie"]>(startVersion);
   const [query, setQuery] = useState("");
   const [day, setDay] = useState(startDay);
   const [moment, setMoment] = useState<Moment>(lastMoment);
@@ -124,7 +141,7 @@ export function PlanSheet({ open, recipes, recipe: fixed, startDay, today, lastM
       footer={recipe ? (
         <>
           {!fixed && <button type="button" className="button-ghost" onClick={() => setChosen(null)}>Ander recept</button>}
-          <button type="button" className="button-primary" onClick={() => onPlan(newPlanItem(newId(), day, moment, recipe.id, portions))}>Inplannen</button>
+          <button type="button" className="button-primary" onClick={() => onPlan(newPlanItem(newId(), day, moment, recipe.id, portions, hasVariant?.(recipe.id) ? version : "origineel"))}>Inplannen</button>
         </>
       ) : undefined}
     >
@@ -132,6 +149,7 @@ export function PlanSheet({ open, recipes, recipe: fixed, startDay, today, lastM
         <>
           <p className="plan-chosen"><strong>{recipe.titel.waarde}</strong></p>
           <PlanFields days={days} today={today} day={day} moment={moment} portions={portions} onDay={setDay} onMoment={setMoment} onPortions={setPortions} />
+          {hasVariant?.(recipe.id) && <VersionField value={version} onChange={setVersion} />}
         </>
       ) : (
         <>
@@ -158,17 +176,19 @@ export function PlanSheet({ open, recipes, recipe: fixed, startDay, today, lastM
 }
 
 /** Move a planned dish, change its portions or remove it. */
-function EditSheet({ item, recipe, today, onSave, onDelete, onClose }: {
+function EditSheet({ item, recipe, today, hasVariant, onSave, onDelete, onClose }: {
   item: PlanItem;
   recipe: Recipe | undefined;
   today: string;
-  onSave: (changes: { datum: string; moment: Moment; porties: number }) => void;
+  hasVariant: boolean;
+  onSave: (changes: { datum: string; moment: Moment; porties: number; versie: PlanItem["versie"] }) => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
   const [day, setDay] = useState(item.datum);
   const [moment, setMoment] = useState<Moment>(item.moment);
   const [portions, setPortions] = useState(item.porties);
+  const [version, setVersion] = useState(item.versie);
   const days = useMemo(() => [...weekDays(mondayOf(item.datum)), ...weekDays(addDays(mondayOf(item.datum), 7))], [item.datum]);
   return (
     <Sheet
@@ -178,22 +198,26 @@ function EditSheet({ item, recipe, today, onSave, onDelete, onClose }: {
       footer={(
         <>
           <button type="button" className="button-ghost" onClick={onDelete}>Verwijderen</button>
-          <button type="button" className="button-primary" onClick={() => onSave({ datum: day, moment, porties: portions })}>Bewaren</button>
+          <button type="button" className="button-primary" onClick={() => onSave({ datum: day, moment, porties: portions, versie: version })}>Bewaren</button>
         </>
       )}
     >
       <p className="plan-chosen"><strong>{recipe?.titel.waarde ?? "Verwijderd recept"}</strong></p>
       <PlanFields days={days} today={today} day={day} moment={moment} portions={portions} onDay={setDay} onMoment={setMoment} onPortions={setPortions} />
+      {(hasVariant || item.versie === "gezonder") && <VersionField value={version} onChange={setVersion} />}
+      {version === "gezonder" && !hasVariant && <p className="recipe-help">Er is geen voorstel meer voor dit recept: de boodschappenlijst gebruikt het origineel.</p>}
     </Sheet>
   );
 }
 
-export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMoment, onWeek, onOpenRecipe, onMakeList }: {
+export function WeekPlanner({ planning, recipes, today, monday, lastMoment, hasVariant, onMoment, onWeek, onOpenRecipe, onMakeList }: {
   planning: PlanningState;
   recipes: Recipe[];
   today: string;
   monday: string;
   lastMoment: Moment;
+  /** Whether a recipe has a healthier proposal (fase 2). */
+  hasVariant?: (receptId: string) => boolean;
   onMoment: (moment: Moment) => void;
   onWeek: (monday: string) => void;
   onOpenRecipe: (id: string) => void;
@@ -244,7 +268,7 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMo
                         {recipe ? (
                           <a href={`/recepten/${recipe.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); onOpenRecipe(recipe.id); }}>{recipe.titel.waarde}</a>
                         ) : <span className="recipe-muted">Verwijderd recept</span>}
-                        <small>{portionsLabel(item.porties)}</small>
+                        <small>{portionsLabel(item.porties)}{item.versie === "gezonder" && " · gezonder"}</small>
                         <button type="button" className="button-ghost plan-edit" aria-label={`Wijzig ${recipe?.titel.waarde ?? "gerecht"} op ${dayLabel(day)}`} onClick={() => setEditing(item)}>Wijzig</button>
                       </li>
                     );
@@ -267,6 +291,7 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMo
           startDay={adding}
           today={today}
           lastMoment={lastMoment}
+          hasVariant={hasVariant}
           onPlan={(item) => { onMoment(item.moment); planning.change([{ type: "add", item }]); setAdding(null); }}
           onClose={() => setAdding(null)}
         />
@@ -276,6 +301,7 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMo
           item={editing}
           recipe={byId.get(editing.receptId)}
           today={today}
+          hasVariant={hasVariant?.(editing.receptId) ?? false}
           onSave={(changes) => {
             planning.change([{ type: "update", id: editing.id, ...changes, tijdstip: new Date().toISOString() }]);
             setEditing(null);

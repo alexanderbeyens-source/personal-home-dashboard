@@ -91,6 +91,7 @@ describe("protected API routes", () => {
       "/api/recepten/week",
       "/api/recepten/boodschappen",
       "/api/recepten/instellingen",
+      "/api/recepten/varianten",
       "/api/voeding/zoek?q=ui",
       "/api/voeding/voorstel?naam=ui",
       "/api/recepten/ai",
@@ -349,7 +350,7 @@ describe("protected API routes", () => {
     expect((await fetch(`${baseUrl}/api/recepten/foto/${id}`, { headers: { cookie: session } })).status).toBe(503);
   });
 
-  it("protects the week planning, shopping list and settings write routes with origin, session and CSRF token", async () => {
+  it("protects the week planning, shopping list, settings and variant write routes with origin, session and CSRF token", async () => {
     const server = await startServer({ GITHUB_DATA_TOKEN: "", GITHUB_DATA_REPO: "" });
     child = server.child;
     const { baseUrl } = server;
@@ -361,6 +362,7 @@ describe("protected API routes", () => {
       ["/api/recepten/week/ops", { type: "delete", id: "00000000-0000-4000-8000-000000000001" }],
       ["/api/recepten/boodschappen/ops", { type: "delete", id: "00000000-0000-4000-8000-000000000001" }],
       ["/api/recepten/instellingen/ops", { type: "setPantry", lijst: ["zout"] }],
+      ["/api/recepten/varianten/ops", { type: "delete", receptId: "00000000-0000-4000-8000-000000000001" }],
     ];
     for (const [path, operation] of routes) {
       const route = `${baseUrl}${path}`;
@@ -421,7 +423,7 @@ describe("protected API routes", () => {
       headers: { origin: baseUrl, "content-type": "application/json", cookie: `${session}; ${csrfCookie}`, ...headers },
       body: JSON.stringify(body),
     });
-    for (const [route, body] of [["/api/recepten/ai/import", { tekst: "200 g pasta", csrfToken }], ["/api/recepten/ai/limiet", { limiet: 10, csrfToken }]]) {
+    for (const [route, body] of [["/api/recepten/ai/import", { tekst: "200 g pasta", csrfToken }], ["/api/recepten/ai/limiet", { limiet: 10, csrfToken }], ["/api/recepten/ai/gezonder", { receptId: "00000000-0000-4000-8000-000000000001", csrfToken }]]) {
       expect((await fetch(`${baseUrl}${route}`)).status).toBe(405);
       expect((await post(route, body, { cookie: csrfCookie })).status).toBe(401);
       expect((await post(route, body, { origin: "https://evil.example" })).status).toBe(403);
