@@ -506,3 +506,21 @@ De kwaliteit van echte Gemini-antwoorden en echte Render-wektijden zijn dus niet
 **Testdata.** Alle macro's zijn verzonnen testwaarden; de getallen in de screenshots zijn geen echte voedingswaarden.
 
 **Contrast.** De controle was automatisch, op een steekproef (lijst, detail en week in 3 van de 6 paletten).
+
+---
+
+## 6. Opgelost (branch `claude/recepten-ux-fixes`)
+
+Alle bevindingen hieronder zijn aangepakt; de regels staan in `docs/recepten.md` §18 (BR-REC-95 tot 105). Hertest met dezelfde Playwright-scripts en dezelfde testdata:
+
+| Use case | Was | Nu (hertest) |
+|---|---|---|
+| UC21 🔴 offline in de winkel | Na herladen zonder netwerk en weer online bleven de vinkjes op het toestel; pas herladen hielp. | 5 vinkjes offline → herladen → online: na enkele seconden 5 afgevinkt op de server, 1 bewaring, geen dubbele lijnen, zonder herladen. |
+| UC29 koude start | 40 s "Aanmelding controleren…"; een 502 gaf "Controleer de authenticatie-instellingen". | Na 3 s "De server wordt gewekt…"; een 502 toont "Even geduld" met "Opnieuw proberen" en probeert het zelf opnieuw. |
+| UC08 kippenwok | Kippenborst telde niet mee: 27 %, 6,5 g eiwit per portie. | Kippenborst → kipfilet (synoniem). Een bewaard recept biedt "Macro's bijwerken": 62 %, 52,5 g eiwit (de rest kent de testbibliotheek niet). |
+| UC03 hoeveelheid aanpassen | "spinazie" werd "spinach" (handmatig). | Naam, vertaling en koppeling blijven; kaas in cups wordt gram (geschat). Unit-tests. |
+| UC17 week | Verwijderen zonder ongedaan maken, alleen via "Wijzig". | × op elk gerecht, melding met "Ongedaan maken"; na ongedaan maken 2 gerechten op de server, anders na 5 s verwijderd. |
+| UC31 smal scherm / grote tekst | Horizontale scroll op 260 px, tikdoelen 24–38 px, tabbalk 11 px, px-lettergroottes. | Geen horizontale scroll op 260/320/390 px en bij 150 % tekst; knoppen ≥ 44 px; tabbalk 13 px; rem. |
+| UC01–02, UC07, UC14–16, UC19–20, UC22–24, UC27 | Zie §3. | Eén knop "Recept toevoegen", lege staat, compacte lijst met kcal, detail met "⋯", één herkomstlabel met uitleg bij tik, inklapbare review, eigen dialogen, Instellingen-scherm, kortere bronregels, "Huishouden & verzorging", vertaalde stappen (AI), eigen recept met foto en "Gebaseerd op". |
+
+Nog steeds niet getest (zie §5): echte Safari op iOS, echte Gemini-antwoorden en een echte Render-wektijd.
