@@ -56,11 +56,11 @@ export function fitWithin(width: number, height: number, maxSide: number) {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-export async function compressPhoto(file: Blob): Promise<CompressedPhoto> {
+export async function compressPhoto(file: Blob, { sides = [MAX_SIDE, 900, 700], targetBytes = TARGET_BYTES, jpegOnly = false } = {}): Promise<CompressedPhoto & { type: string }> {
   if (!file.type.startsWith("image/")) throw new Error("Kies een foto.");
   const image = await loadImage(file);
   try {
-    for (const maxSide of [MAX_SIDE, 900, 700]) {
+    for (const maxSide of sides) {
       const size = fitWithin(image.width, image.height, maxSide);
       const canvas = document.createElement("canvas");
       canvas.width = size.width;
@@ -70,12 +70,12 @@ export async function compressPhoto(file: Blob): Promise<CompressedPhoto> {
       context.drawImage(image.source, 0, 0, size.width, size.height);
       for (const quality of [0.82, 0.72, 0.6]) {
         // Safari without WebP encoding returns a PNG for image/webp: then use JPEG.
-        let blob = await toBlob(canvas, "image/webp", quality);
+        let blob = jpegOnly ? null : await toBlob(canvas, "image/webp", quality);
         if (!blob || blob.type !== "image/webp") blob = await toBlob(canvas, "image/jpeg", quality);
         if (!blob) continue;
-        if (blob.size <= TARGET_BYTES) {
+        if (blob.size <= targetBytes) {
           const preview = await readAsDataUrl(blob);
-          return { data: preview.slice(preview.indexOf(",") + 1), preview, bytes: blob.size };
+          return { data: preview.slice(preview.indexOf(",") + 1), preview, bytes: blob.size, type: blob.type };
         }
       }
     }
@@ -84,3 +84,9 @@ export async function compressPhoto(file: Blob): Promise<CompressedPhoto> {
   }
   throw new Error("Deze foto kon niet klein genoeg gemaakt worden.");
 }
+
+/**
+ * A screenshot for the AI import: larger than a recipe photo, so small text stays readable
+ * (at most 2000 px and 1 MB; the server accepts 1.2 MB). Only sent to Gemini, never stored.
+ */
+export const compressScreenshot = (file: Blob) => compressPhoto(file, { sides: [2000, 1600, 1280], targetBytes: 1024 * 1024 });

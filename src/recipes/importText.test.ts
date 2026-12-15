@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RecipeImportDraft } from "../types";
-import { cleanCaptionLine, conceptBody, reviewFromImport, sameSource, splitRecipeText } from "./importText";
+import type { AiDraft, RecipeImportDraft } from "../types";
+import { cleanCaptionLine, conceptBody, reviewFromAi, reviewFromImport, sameSource, splitRecipeText } from "./importText";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 
@@ -126,5 +126,26 @@ describe("sameSource", () => {
     expect(sameSource("https://www.example.org/recept/", "http://example.org/recept?utm_source=x")).toBe(true);
     expect(sameSource("https://example.org/a", "https://example.org/b")).toBe(false);
     expect(sameSource(null, null)).toBe(false);
+  });
+});
+
+describe("reviewFromAi", () => {
+  // Test values, not real model output.
+  const ai: AiDraft = {
+    titel: "Testbowl", porties: 2, tijden: { voorbereiding: null, totaal: 20 },
+    ingredienten: ["1 cup rice", "200 g kipfilet"], stappen: ["Kook de rijst."],
+    geschat: { porties: "midden" }, keuken: { naam: "aziatisch", betrouwbaarheid: "midden" }, afgekapt: false,
+  };
+
+  it("Scenario: aangevulde velden tonen geschat met een betrouwbaarheid", () => {
+    const review = reviewFromAi(ai, null, "caption", "https://www.instagram.com/reel/test/", "00000000-0000-4000-8000-000000000009");
+    expect(review.recipe.titel).toEqual({ waarde: "Testbowl", herkomst: "bron" });
+    expect(review.recipe.porties).toEqual({ waarde: 2, herkomst: "geschat", betrouwbaarheid: "midden" });
+    expect(review.recipe.tijden.totaal).toEqual({ waarde: 20, herkomst: "bron" });
+    // The app converts units itself, so the AI's "1 cup" becomes 240 ml "omgerekend".
+    expect(review.recipe.ingredienten[0].hoeveelheid).toMatchObject({ waarde: 240, herkomst: "omgerekend" });
+    expect(review.recipe.bron).toMatchObject({ type: "instagram", url: "https://www.instagram.com/reel/test/" });
+    expect(review.suggestie).toEqual({ naam: "aziatisch", betrouwbaarheid: "midden" });
+    expect(review.melding).toMatch(/Gelezen met AI/);
   });
 });

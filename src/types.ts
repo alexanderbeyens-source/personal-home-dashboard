@@ -811,3 +811,36 @@ export interface IngredientLibraryData {
   stale: boolean;
   updatedAt: string;
 }
+
+/** GET /api/recepten/ai: whether AI can be used and the use this month (phase 5). */
+export interface AiStatus {
+  beschikbaar: boolean;
+  model: string;
+  /** "2026-12" */
+  maand: string;
+  gebruikt: number;
+  /** 0 = AI off. */
+  limiet: number;
+  mislukt: number;
+  invoerTokens: number;
+  uitvoerTokens: number;
+}
+
+/** What Gemini read from a text or screenshots; the app converts units itself. */
+export interface AiDraft {
+  titel: string | null;
+  porties: number | null;
+  tijden: { voorbereiding: number | null; totaal: number | null };
+  ingredienten: string[];
+  stappen: string[];
+  /** Fields that were not in the source but estimated, with how sure. */
+  geschat: Partial<Record<"titel" | "porties" | "voorbereiding" | "totaal", Betrouwbaarheid>>;
+  keuken: { naam: string; betrouwbaarheid: Betrouwbaarheid } | null;
+  /** The answer was cut off (too long): check the end. */
+  afgekapt: boolean;
+}
+
+export interface AiImportResult {
+  draft: AiDraft;
+  gebruik: Omit<AiStatus, "beschikbaar" | "model"> | null;
+}

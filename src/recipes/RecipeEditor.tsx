@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { LibraryEntry, MacroKey, Macros, Recipe, RecipeTag, Veld } from "../types";
+import type { Betrouwbaarheid, LibraryEntry, MacroKey, Macros, Recipe, RecipeTag, Veld } from "../types";
 import { formatScore } from "../books/books";
 import { HerkomstLabel, RecipePhoto } from "./parts";
 import { compressPhoto } from "./photo";
@@ -35,6 +35,13 @@ function keepOrManual<T>(previous: Veld<T> | null | undefined, value: T | null):
   if (value === null) return null;
   if (previous && previous.waarde === value) return previous;
   return { waarde: value, herkomst: "handmatig" };
+}
+
+/** The stored field while the form still shows its value: its label stays accurate until you edit it. */
+function unchanged<T>(field: Veld<T> | null | undefined, text: string) {
+  if (!field) return null;
+  const shown = typeof field.waarde === "number" ? numberText(field.waarde) : String(field.waarde);
+  return shown === text.trim() ? field : null;
 }
 
 interface FormState {
@@ -89,6 +96,8 @@ export interface ReviewOptions {
   onLater?: (recipe: Recipe) => Promise<void>;
   /** "Niet bewaren": remove it from the review queue. */
   onReject?: () => void;
+  /** A cuisine the AI suggested: offered as a tag, never added on its own. */
+  suggestedCuisine?: { naam: string; betrouwbaarheid: Betrouwbaarheid } | null;
 }
 
 export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto, review, nutrition }: {
@@ -292,7 +301,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
 
   return (
     <form className="book-form recipe-editor" onSubmit={submit} aria-label={review ? "Geïmporteerd recept controleren" : recipe ? `${recipe.titel.waarde} bewerken` : "Nieuw recept"} noValidate>
-      <label className="book-wide">Titel<input value={form.titel} maxLength={200} onChange={set("titel")} autoComplete="off" required /></label>
+      <label className="book-wide">Titel <HerkomstLabel value={unchanged(recipe?.titel, form.titel)} /><input value={form.titel} maxLength={200} onChange={set("titel")} autoComplete="off" required /></label>
 
       <div className="book-wide recipe-photo-field">
         <RecipePhoto recipe={{ id, foto: recipe?.foto ?? null, titel: { waarde: form.titel || "?", herkomst: "handmatig" } }} preview={shownPhoto} size="thumb" />
@@ -309,9 +318,9 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
 
       <label className="book-wide">Bronlink<input type="url" inputMode="url" value={form.url} maxLength={2000} placeholder="https://…" onChange={set("url")} /></label>
       <div className="recipe-form-row book-wide">
-        <label>Porties<input inputMode="decimal" value={form.porties} maxLength={5} placeholder="bv. 4" onChange={set("porties")} /></label>
-        <label>Voorbereiding (min)<input inputMode="numeric" value={form.voorbereiding} maxLength={4} onChange={set("voorbereiding")} /></label>
-        <label>Totale tijd (min)<input inputMode="numeric" value={form.totaal} maxLength={4} onChange={set("totaal")} /></label>
+        <label>Porties <HerkomstLabel value={unchanged(recipe?.porties, form.porties)} /><input inputMode="decimal" value={form.porties} maxLength={5} placeholder="bv. 4" onChange={set("porties")} /></label>
+        <label>Voorbereiding (min) <HerkomstLabel value={unchanged(recipe?.tijden.voorbereiding, form.voorbereiding)} /><input inputMode="numeric" value={form.voorbereiding} maxLength={4} onChange={set("voorbereiding")} /></label>
+        <label>Totale tijd (min) <HerkomstLabel value={unchanged(recipe?.tijden.totaal, form.totaal)} /><input inputMode="numeric" value={form.totaal} maxLength={4} onChange={set("totaal")} /></label>
       </div>
 
       <label className="book-wide">
@@ -372,6 +381,12 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
             ))}
           </ul>
         ) : <p className="recipe-muted">Nog geen: ze volgen uit de titel, de ingrediënten en de macro's.</p>}
+        {review?.suggestedCuisine && !ownTagNames.includes(review.suggestedCuisine.naam) && !liveAutoTags.some((tag) => tag.categorie === "keuken") && (
+          <p className="recipe-help">
+            AI stelt de keuken "{review.suggestedCuisine.naam}" voor (geschat · {review.suggestedCuisine.betrouwbaarheid}).{" "}
+            <button type="button" className="recipe-link-button" onClick={() => setForm((current) => ({ ...current, tags: [current.tags.trim(), review.suggestedCuisine!.naam].filter(Boolean).join(", ") }))}>Als tag toevoegen</button>
+          </p>
+        )}
         {removedShown.length > 0 && (
           <p className="recipe-help">
             Weggehaald (komt niet terug):{" "}

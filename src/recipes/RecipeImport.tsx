@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { Recipe, RecipeImportDraft } from "../types";
-import { reviewFromImport, sameSource, type ReviewInput } from "./importText";
+import { reviewFromAi, reviewFromImport, sameSource, type ReviewInput } from "./importText";
 import { HerkomstLegend } from "./parts";
-import { compressPhoto } from "./photo";
+import { compressPhoto, compressScreenshot } from "./photo";
+import { AiError, aiAvailability, aiImport, setAiLimit, useAiStatus } from "./useAi";
 import { RecipeEditor, type PhotoChoice, type ReviewOptions } from "./RecipeEditor";
 import type { NutritionState } from "./useNutrition";
 import { newId } from "./recipes";
@@ -27,6 +28,10 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
   const [error, setError] = useState<string | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const textHelp = useId();
+  const [shots, setShots] = useState<{ id: string; preview: string; data: string; type: string }[]>([]);
+  const [shotsBusy, setShotsBusy] = useState(false);
+  const ai = useAiStatus();
+  const availability = aiAvailability(ai.data);
 
   const link = draft?.bron.url ?? url.trim();
   const existing = link ? recipes.find((recipe) => sameSource(recipe.bron.url, link)) : undefined;
@@ -55,14 +60,64 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
     }
   }
 
+  const currentDraft = () => (draft && draft.bron.url && (sameSource(draft.bron.url, url.trim()) || !url.trim()) ? draft : null);
+
   function process() {
     if (!text.trim()) {
-      setError("Plak eerst de tekst van het recept.");
+      setError(shots.length ? "Zonder AI kan de app screenshots niet lezen. Kopieer de tekst uit de screenshot (Live Text) en plak ze hier." : "Plak eerst de tekst van het recept.");
       textRef.current?.focus();
       return;
     }
-    const currentDraft = draft && draft.bron.url && (sameSource(draft.bron.url, url.trim()) || !url.trim()) ? draft : null;
-    onReview(reviewFromImport(currentDraft, text, url, newId()));
+    onReview(reviewFromImport(currentDraft(), text, url, newId()));
+  }
+
+  async function chooseShots(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = "";
+    if (!files.length) return;
+    if (shots.length + files.length > 4) {
+      setError("Hoogstens 4 screenshots per recept.");
+      return;
+    }
+    setShotsBusy(true);
+    setError(null);
+    try {
+      const added: typeof shots = [];
+      for (const file of files) {
+        const compressed = await compressScreenshot(file);
+        added.push({ id: newId(), preview: compressed.preview, data: compressed.data, type: compressed.type });
+      }
+      setShots((current) => [...current, ...added]);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Een screenshot kon niet gelezen worden.");
+    } finally {
+      setShotsBusy(false);
+    }
+  }
+
+  /** One AI call; on any AI problem the manual review opens with what the rules could read (BR-REC-34). */
+  async function readWithAi() {
+    if (!text.trim() && !shots.length) {
+      setError("Plak een tekst of kies een screenshot.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await aiImport({ tekst: text, afbeeldingen: shots.map(({ type, data }) => ({ type, data })) }, csrfToken);
+      onReview(reviewFromAi(result.draft, currentDraft(), text, url, newId()));
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "AI is nu niet beschikbaar.";
+      if (caught instanceof AiError && caught.code) {
+        const manual = reviewFromImport(currentDraft(), text, url, newId());
+        onReview({ ...manual, melding: `${message} ${text.trim() ? "Hieronder staat wat de app zelf kon lezen." : "Vul het recept zelf in; de tekst uit een screenshot kopieer je met Live Text."}` });
+      } else {
+        setError(message);
+      }
+    } finally {
+      setBusy(false);
+      void ai.refresh();
+    }
   }
 
   return (
@@ -97,16 +152,86 @@ export function RecipeImport({ csrfToken, recipes, onReview, onOpenRecipe, onCan
         </label>
         <p id={textHelp} className="recipe-help">
           De app herkent kopjes als "Ingrediënten" en "Bereiding", hoeveelheden en genummerde stappen. Je controleert alles voor het bewaard wordt.
-          {" "}Een screenshot? Open hem in Foto's, houd de tekst ingedrukt, kies "Kopieer" en plak hier. Screenshots automatisch lezen komt in een volgende fase.
         </p>
-        <div className="book-actions">
-          <button className="button-primary" type="button" onClick={process}>Verwerken</button>
-          <button className="button-ghost" type="button" onClick={onCancel}>Annuleren</button>
-        </div>
       </div>
+
+      <div className="recipe-import-step">
+        <div className="recipe-shots-head">
+          <span>Screenshots <span className="recipe-muted">(alleen met AI, hoogstens 4)</span></span>
+          <label className={`button-ghost recipe-file${shots.length >= 4 ? " is-disabled" : ""}`}>
+            {shotsBusy ? "Verkleinen…" : "Screenshots kiezen"}
+            <input type="file" accept="image/*" multiple onChange={(event) => void chooseShots(event)} disabled={shotsBusy || shots.length >= 4} />
+          </label>
+        </div>
+        {shots.length > 0 && (
+          <ul className="recipe-shots" aria-label="Gekozen screenshots">
+            {shots.map((shot, index) => (
+              <li key={shot.id}>
+                <img src={shot.preview} alt={`Screenshot ${index + 1}`} />
+                <button type="button" aria-label={`Screenshot ${index + 1} weghalen`} onClick={() => setShots((current) => current.filter((entry) => entry.id !== shot.id))}>×</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="recipe-help">
+          {availability.ok
+            ? "Met AI leest de app ook screenshots. Zonder AI: open de screenshot in Foto's, houd de tekst ingedrukt, kies \"Kopieer\" en plak hierboven."
+            : `${availability.reden ?? (ai.error ? "AI is nu niet beschikbaar." : "AI-status laden…")} Een screenshot? Open hem in Foto's, houd de tekst ingedrukt, kies "Kopieer" en plak hierboven.`}
+        </p>
+      </div>
+
+      <div className="book-actions">
+        {availability.ok && <button className="button-primary" type="button" onClick={() => void readWithAi()} disabled={busy || shotsBusy}>{busy ? "AI leest…" : "Lezen met AI"}</button>}
+        <button className={availability.ok ? "button-ghost" : "button-primary"} type="button" onClick={process} disabled={busy}>{availability.ok ? "Verwerken zonder AI" : "Verwerken"}</button>
+        <button className="button-ghost" type="button" onClick={onCancel}>Annuleren</button>
+      </div>
+
+      {ai.data && <AiSettings status={ai.data} csrfToken={csrfToken} onChanged={() => void ai.refresh()} />}
 
       {error && <p className="book-error" role="alert">{error}</p>}
     </div>
+  );
+}
+
+/** The monthly limit and this month's use; free Gemini input may be used by Google (BR-REC-33). */
+function AiSettings({ status, csrfToken, onChanged }: { status: NonNullable<ReturnType<typeof useAiStatus>["data"]>; csrfToken: string; onChanged: () => void }) {
+  const [value, setValue] = useState(String(status.limiet));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const id = useId();
+  useEffect(() => setValue(String(status.limiet)), [status.limiet]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const limiet = Number(value.trim());
+    if (!Number.isInteger(limiet) || limiet < 0 || limiet > 1000) return setMessage("Geef een geheel getal tussen 0 en 1000.");
+    setBusy(true);
+    setMessage(null);
+    try {
+      await setAiLimit(limiet, csrfToken);
+      setMessage("Bewaard.");
+      onChanged();
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Bewaren is mislukt.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className="recipe-ai-settings">
+      <summary>AI deze maand: {status.gebruikt} van {status.limiet}{status.beschikbaar ? "" : " · niet ingesteld"}</summary>
+      <form className="recipe-ai-limit" onSubmit={(event) => void save(event)}>
+        <label htmlFor={id}>Maandlimiet (0 = AI uit)</label>
+        <input id={id} inputMode="numeric" value={value} maxLength={4} onChange={(event) => setValue(event.target.value)} />
+        <button className="button-ghost" type="submit" disabled={busy}>{busy ? "Bewaren…" : "Bewaren"}</button>
+      </form>
+      {message && <p className="recipe-help" role="status">{message}</p>}
+      <p className="recipe-help">
+        Model: {status.model}. De gratis versie van Gemini kost niets, maar Google mag wat je stuurt gebruiken om zijn diensten te verbeteren: stuur geen persoonlijke gegevens. Is de limiet bereikt, dan werkt alles verder zonder AI.
+        {status.mislukt > 0 && ` ${status.mislukt} mislukte ${status.mislukt === 1 ? "poging telde" : "pogingen telden"} niet mee.`}
+      </p>
+    </details>
   );
 }
 
@@ -176,7 +301,7 @@ export function RecipeReview({ review, csrfToken, nutrition, onApprove, onLater,
         recipe={review.recipe}
         onSave={onApprove}
         onCancel={onCancel}
-        review={{ initialPhoto, onLater, onReject }}
+        review={{ initialPhoto, onLater, onReject, suggestedCuisine: review.suggestie ?? null }}
         nutrition={nutrition}
       />
       <HerkomstLegend />
