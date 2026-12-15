@@ -2,8 +2,8 @@
 // ingredients, the title and the macros. No AI. When a rule is unsure, it sets no tag: no tag
 // is better than a wrong one.
 
-import type { LibraryEntry, Recipe, RecipeIngredient, RecipeTag, TagCategorie } from "../types";
-import { ingredientKey, preferredKey, singularForms, weightOf } from "./nutrition";
+import type { LibraryEntry, MacroKey, Recipe, RecipeIngredient, RecipeTag, TagCategorie } from "../types";
+import { ingredientKey, missingMacros, preferredKey, singularForms, weightOf } from "./nutrition";
 
 const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -228,15 +228,18 @@ export function autoTags(recipe: TagInput, library: Map<string, LibraryEntry> = 
   // Macro tags: only with enough coverage.
   const { perPortie, per100g, dekking } = recipe.macros;
   const reliable = dekking === null ? true : dekking >= MACRO_THRESHOLDS.minimaleDekking;
+  // A total that misses an ingredient's value is too low: no tag on it (BR-REC-61). Own values per portion are complete.
+  const missing = missingMacros(recipe.ingredienten, library);
+  const complete = (macro: MacroKey) => perPortie?.[macro]?.herkomst === "handmatig" || !missing[macro].length;
   if (reliable && perPortie) {
-    const kcal = perPortie.kcal?.waarde ?? null;
-    const eiwit = perPortie.eiwit?.waarde ?? null;
-    const kh = perPortie.koolhydraten?.waarde ?? null;
+    const kcal = complete("kcal") ? perPortie.kcal?.waarde ?? null : null;
+    const eiwit = complete("eiwit") ? perPortie.eiwit?.waarde ?? null : null;
+    const kh = complete("koolhydraten") ? perPortie.koolhydraten?.waarde ?? null : null;
     if (kcal !== null && eiwit !== null && kcal > 0 && (eiwit * 4) / kcal >= MACRO_THRESHOLDS.eiwitrijkAandeel && eiwit >= MACRO_THRESHOLDS.eiwitrijkGram) add("eiwitrijk", "macro");
     if (kh !== null && kh <= MACRO_THRESHOLDS.koolhydraatarmGram) add("koolhydraatarm", "macro");
     if (kcal !== null && kcal <= MACRO_THRESHOLDS.lichtKcal) add("licht", "macro");
   }
-  if (reliable && per100g?.vet && per100g.vet.waarde <= MACRO_THRESHOLDS.vetarmPer100g) add("vetarm", "macro");
+  if (reliable && complete("vet") && per100g?.vet && per100g.vet.waarde <= MACRO_THRESHOLDS.vetarmPer100g) add("vetarm", "macro");
   return tags;
 }
 

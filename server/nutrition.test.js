@@ -207,6 +207,30 @@ describe("ingredient library", () => {
     expect(() => validateLibraryEntry(entry({ per100g: { kcal: 5000 } }))).toThrow();
   });
 
+  it("BR-REC-56..58: eigen waarden per portie worden per 100 g, en wat je typte blijft bewaard", () => {
+    const own = (invoer, overrides = {}) => entry({ key: "wrap", naam: "wrap", bron: { type: "handmatig", code: null, naam: null }, per100g: { kcal: 1 }, stukgewicht: 60, invoer, ...overrides });
+    const wrap = validateLibraryEntry(own({ basis: "portie", portieGram: 60, portieNaam: "1 wrap", waarden: { kcal: 180, eiwit: 5, koolhydraten: null, vet: "" } }));
+    expect(wrap.per100g).toEqual({ kcal: 300, eiwit: 8.333, koolhydraten: null, vet: null });
+    expect(wrap.invoer).toEqual({ basis: "portie", portieGram: 60, portieNaam: "1 wrap", waarden: { kcal: 180, eiwit: 5, koolhydraten: null, vet: null } });
+    const pesto = validateLibraryEntry(own({ basis: "100g", portieGram: 30, portieNaam: "x", waarden: { kcal: 450 } }));
+    expect(pesto.per100g).toEqual({ kcal: 450, eiwit: null, koolhydraten: null, vet: null });
+    expect(pesto.invoer).toMatchObject({ portieGram: null, portieNaam: null });
+    // An older own entry without what was typed keeps its values; NEVO entries never carry invoer.
+    expect(validateLibraryEntry(own(undefined, { per100g: { kcal: 99 } })).per100g.kcal).toBe(99);
+    expect(validateLibraryEntry(entry({ invoer: { basis: "100g", waarden: { kcal: 1 } } })).invoer).toBeUndefined();
+  });
+
+  it("BR-REC-57: weigert eigen waarden zonder kcal, met onmogelijke getallen of zonder portiegewicht", () => {
+    const own = (invoer) => entry({ key: "wrap", naam: "wrap", bron: { type: "handmatig", code: null, naam: null }, invoer });
+    expect(() => validateLibraryEntry(own({ basis: "100g", waarden: { eiwit: 5 } }))).toThrow("kcal is verplicht.");
+    expect(() => validateLibraryEntry(own({ basis: "100g", waarden: { kcal: 1200 } }))).toThrow(/950 kcal/);
+    expect(() => validateLibraryEntry(own({ basis: "portie", portieGram: 0, waarden: { kcal: 100 } }))).toThrow(/portie/);
+    expect(() => validateLibraryEntry(own({ basis: "portie", waarden: { kcal: 100 } }))).toThrow(/portie/);
+    expect(() => validateLibraryEntry(own({ basis: "portie", portieGram: 20, waarden: { kcal: 100, eiwit: 25 } }))).toThrow(/Eiwit/);
+    expect(() => validateLibraryEntry(own({ basis: "100g", waarden: { kcal: 400, eiwit: 40, koolhydraten: 40, vet: 30 } }))).toThrow(/samen/);
+    expect(() => validateLibraryEntry(own({ basis: "stuk", waarden: { kcal: 100 } }))).toThrow(/per 100 g of per portie/);
+  });
+
   it("Scenario: één keer koppelen geldt voor elk volgend recept; dezelfde sleutel wordt bijgewerkt", () => {
     const now = "2026-12-15T10:00:00.000Z";
     const first = applyLibraryOperation([], { type: "set", entries: [entry(), entry({ key: "kippenborst", naam: "kippenborst", bron: { type: "nevo", code: "4", naam: "Kipfilet rauw" } })] }, now);

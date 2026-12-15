@@ -82,6 +82,19 @@ describe("automatische tags", () => {
     expect(tags).not.toContain("koolhydraatarm");
   });
 
+  it("BR-REC-61: geen macro-tag op een onvolledige macro", () => {
+    const wrap: LibraryEntry = {
+      key: "wrap", naam: "wrap", bron: { type: "handmatig", code: null, naam: null, versie: null }, groep: null,
+      per100g: { kcal: 300, eiwit: 8, koolhydraten: null, vet: null }, stukgewicht: 60, dichtheid: null, gewijzigd: null,
+    };
+    const calculated = (macros: Macros): Macros => Object.fromEntries(Object.entries(macros).map(([key, value]) => [key, value && { ...value, herkomst: "geschat", betrouwbaarheid: "laag" }])) as Macros;
+    const wraps = recipe("Wraps", "2 wraps", { macros: { perPortie: calculated(perPortie(180, 5, 0, 0)), per100g: null, dekking: 1 } });
+    wraps.ingredienten = wraps.ingredienten.map((ingredient) => ({ ...ingredient, ingredientKey: "wrap", gramEquivalent: { waarde: 120, herkomst: "geschat", betrouwbaarheid: "hoog" } }));
+    const tags = names(autoTags(wraps, new Map([["wrap", wrap]])));
+    expect(tags).not.toContain("koolhydraatarm");
+    expect(tags).toContain("licht");
+  });
+
   it("zet geen macro-tags bij een te lage dekking", () => {
     expect(names(autoTags(recipe("Bowl", "200 g rijst", { macros: { perPortie: perPortie(400, 25, 10, 12), per100g: null, dekking: 0.7 } })))).not.toContain("eiwitrijk");
   });

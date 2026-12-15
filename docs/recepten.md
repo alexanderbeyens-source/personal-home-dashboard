@@ -659,3 +659,62 @@ Scenario: Iets nieuws
 | Kookmodus | in de browser getest |
 | Filterpaneel | `src/recipes/recipes.test.ts` (filters); in de browser getest op iPhone en desktop, en in een licht thema |
 | Iets nieuws | niet apart getest (een filter op `gegeten` vóór de bestaande matching uit `src/recipes/pantry.ts`) |
+
+## 13. Release – Eigen voedingswaarden per ingrediënt
+
+Op vraag van de eigenaar: een ingrediënt koppelen door de voedingswaarden zelf in te geven, bv. van een verpakking, als NEVO of Open Food Facts het product niet (goed) kent. Keuzes van de eigenaar: kcal is verplicht en de rest is optioneel; "per portie" is een portie van het product (1 wrap, 30 g); de waarden gelden voor elk recept met dat ingrediënt; ze vervangen een bestaande koppeling.
+
+### Datamodel
+
+Een koppeling in `recepten/ingredienten.json` met `bron.type: "handmatig"` krijgt het veld `invoer`, met wat je typte: `{ basis: "100g" | "portie", portieGram, portieNaam, waarden: { kcal, eiwit, koolhydraten, vet } }` (een lege waarde is `null`). De server rekent `per100g` daaruit zelf om. Er is geen nieuwe route (`POST /api/recepten/ingredienten/set`) en geen omzetting van bestaande data.
+
+### Business rules
+
+- **BR-REC-56 – Zelf ingeven.** In het koppelvenster tik je op "Niet gevonden? Zelf waarden ingeven". Je kiest "Per 100 g" of "Per portie". Per portie geef je het gewicht van die portie in gram (verplicht, het staat op de verpakking) en optioneel een naam ("1 wrap"). Zo blijven de dekking en de macro's per 100 g kloppen.
+- **BR-REC-57 – Welke waarden.** kcal is verplicht. Eiwit, koolhydraten en vet zijn optioneel. Leeg is niet hetzelfde als 0: wie 0 bedoelt, typt 0. Omgerekend naar 100 g mag kcal hoogstens 950 zijn en elke andere waarde hoogstens 100 g. Eiwit, koolhydraten en vet samen mogen niet boven 100 g komen. Een decimale komma mag. Bij een fout bewaart de app niets en zegt ze wat er mis is.
+- **BR-REC-58 – Opslag en omrekening.** De koppeling heeft bron "eigen waarden". Wat je typte, blijft bewaard, zodat het formulier bij "Wijzig" weer zo ingevuld staat. Per 100 g = waarde ÷ portiegewicht × 100. De server rekent dat zelf, de app toont hetzelfde.
+- **BR-REC-59 – Overal geldig.** Net zoals een NEVO-koppeling gelden eigen waarden voor elk recept met dat ingrediënt. Ze vervangen een NEVO- of OFF-koppeling onder dezelfde naam. Opnieuw een NEVO- of OFF-product kiezen vervangt de eigen waarden.
+- **BR-REC-60 – Portie = stuk.** Telt het recept het ingrediënt in stuks ("2 wraps") en geef je per portie in, dan staat "1 stuk = 1 portie" aangevinkt (als er nog geen eigen stukgewicht is). Het portiegewicht wordt dan het gewicht per stuk. Vink je het uit, dan geef je het gewicht per stuk apart in.
+- **BR-REC-61 – Onvolledige macro.** Mist een gekoppeld ingrediënt eiwit, koolhydraten of vet, dan staat bij die macro "(onvolledig)", met een regel als "Eiwit onvolledig · zonder pesto." De betrouwbaarheid is dan "laag". Heeft geen enkel gekoppeld ingrediënt een waarde voor een macro, dan is die macro "onbekend", nooit 0. Op een onvolledige macro zet de app geen macro-tag (eiwitrijk, koolhydraatarm, licht, vetarm). Eigen macro's per portie van het hele recept (BR-REC-22) zijn volledig.
+- **BR-REC-62 – Weergave.** Per ingrediënt staat bv. "Eigen waarden · 180 kcal per 1 wrap (60 g) · 120 g" of "Eigen waarden · 450 kcal/100 g · 50 g". In de bronvermelding van het recept staat "eigen waarden". Een ingrediënt met eigen waarden heeft geen NEVO-voedingsgroep: vegetarisch/vegan en de eiwitbron komen van de woordregels.
+
+### Acceptatiecriteria
+
+```
+Scenario: Eigen waarden per portie
+  Given ik geef bij "wrap" per portie in: 60 g, "1 wrap", 180 kcal en 5 g eiwit
+  When een recept "2 wraps" bevat
+  Then telt het 120 g en 360 kcal
+  And zijn koolhydraten en vet "onbekend", niet 0
+
+Scenario: Eigen waarden per 100 g
+  Given ik geef bij "pesto" 450 kcal per 100 g in
+  Then telt "50 g pesto" 225 kcal, met de bron "eigen waarden"
+  And staat er "Eiwit onvolledig · zonder pesto" als een ander ingrediënt wel eiwit heeft
+
+Scenario: Vervangt NEVO
+  Given "ui" is aan NEVO gekoppeld
+  When ik eigen waarden voor ui ingeef
+  Then gebruikt elk recept met ui de eigen waarden
+  And geldt NEVO weer als ik daarna een NEVO-product kies
+
+Scenario: Ongeldige invoer
+  When ik kcal leeg laat, 1200 kcal per 100 g ingeef of een portiegewicht van 0
+  Then weigert de app met een duidelijke melding en wordt er niets bewaard
+
+Scenario: Aanpassen
+  Given een ingrediënt met eigen waarden
+  When ik op "Wijzig" tik
+  Then staat het formulier ingevuld zoals ik het typte
+```
+
+**Dekking door tests (release)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Eigen waarden per portie | `src/recipes/nutrition.test.ts` (2 wraps, onbekend), `server/nutrition.test.js` (omrekening); in de browser getest |
+| Eigen waarden per 100 g | `src/recipes/nutrition.test.ts` (50 g pesto); in de browser getest |
+| Vervangt NEVO | `src/recipes/nutrition.test.ts` (dezelfde sleutel); NEVO opnieuw kiezen gebruikt de bestaande koppelstap |
+| Ongeldige invoer | `server/nutrition.test.js` (BR-REC-57); in de browser getest (lege kcal, 1200 kcal) |
+| Aanpassen | in de browser getest op iPhone en desktop, en in een licht thema |
+| Geen macro-tag op onvolledig | `src/recipes/tags.test.ts` (BR-REC-61) |

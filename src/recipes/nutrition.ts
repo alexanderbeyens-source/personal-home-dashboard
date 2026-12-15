@@ -173,6 +173,10 @@ export interface MacroResult {
   dekking: number | null;
   herkomst: Herkomst;
   betrouwbaarheid: Betrouwbaarheid | undefined;
+  /** Per macro: the linked ingredients without that value, so the total is incomplete (BR-REC-61). */
+  ontbrekend: Record<MacroKey, string[]>;
+  /** Macros that no linked ingredient has a value for: unknown, never 0. */
+  zonderWaarde: MacroKey[];
 }
 
 /**
@@ -201,6 +205,8 @@ export function libraryResolver(library: Map<string, LibraryEntry>, proposals: M
 export function computeMacros(ingredients: RecipeIngredient[], resolve: Resolver): MacroResult {
   const status = new Map<string, IngredientStatus>();
   const totaal: Record<MacroKey, number> = { kcal: 0, eiwit: 0, koolhydraten: 0, vet: 0 };
+  const ontbrekend: Record<MacroKey, string[]> = { kcal: [], eiwit: [], koolhydraten: [], vet: [] };
+  const withValue = new Set<MacroKey>();
   let linkedGrams = 0;
   let unlinkedGrams = 0;
   let unknownWeights = 0;
@@ -245,9 +251,11 @@ export function computeMacros(ingredients: RecipeIngredient[], resolve: Resolver
         // A food without this value: the total for it is incomplete.
         allConverted = false;
         lower("laag");
+        if (!ontbrekend[macro].includes(ingredient.naam.waarde)) ontbrekend[macro].push(ingredient.naam.waarde);
         continue;
       }
       totaal[macro] += (per100 * weight.grams) / 100;
+      withValue.add(macro);
     }
   }
 
@@ -265,6 +273,8 @@ export function computeMacros(ingredients: RecipeIngredient[], resolve: Resolver
     // Values from a table applied to a recipe stay estimates unless every weight is exact.
     herkomst: exact ? "omgerekend" : "geschat",
     betrouwbaarheid: exact ? undefined : worst ?? "hoog",
+    ontbrekend,
+    zonderWaarde: MACRO_KEYS.filter((macro) => linkedGrams > 0 && !withValue.has(macro)),
   };
 }
 
@@ -276,7 +286,8 @@ const macroVeld = (value: number, macro: MacroKey, result: MacroResult): Veld<nu
 /** The macros to store with a recipe: per portion (when the portions are known) and per 100 g. */
 export function recipeMacros(result: MacroResult, portions: number | null): Recipe["macros"] {
   if (!result.totaal) return { perPortie: null, per100g: null, dekking: result.dekking };
-  const build = (divide: number) => Object.fromEntries(MACRO_KEYS.map((macro) => [macro, macroVeld(result.totaal![macro] / divide, macro, result)])) as Macros;
+  // A macro that no linked ingredient has stays unknown (null), never 0.
+  const build = (divide: number) => Object.fromEntries(MACRO_KEYS.map((macro) => [macro, result.zonderWaarde.includes(macro) ? null : macroVeld(result.totaal![macro] / divide, macro, result)])) as Macros;
   return {
     perPortie: portions && portions > 0 ? build(portions) : null,
     // Per 100 g of the linked raw weight: weight lost while cooking is not counted.
@@ -310,6 +321,68 @@ export function entryFromFood(key: string, food: Food, versie: string | null, st
     dichtheid: null,
     gewijzigd: null,
   };
+}
+
+export type ManualInput = NonNullable<LibraryEntry["invoer"]>;
+
+/** Per 100 g from own values; the same rule as manualPer100g in server/recipes.js (BR-REC-58). */
+export function manualPer100g(invoer: ManualInput): Record<MacroKey, number | null> {
+  const factor = invoer.basis === "portie" && invoer.portieGram ? 100 / invoer.portieGram : 1;
+  return Object.fromEntries(MACRO_KEYS.map((macro) => {
+    const value = invoer.waarden[macro];
+    return [macro, value === null ? null : Math.round(value * factor * 1000) / 1000];
+  })) as Record<MacroKey, number | null>;
+}
+
+/** A library entry from own values (BR-REC-56). It replaces a NEVO or Open Food Facts link. */
+export function entryFromManual(key: string, invoer: ManualInput, stukgewicht: number | null): LibraryEntry {
+  return {
+    key,
+    naam: key,
+    bron: { type: "handmatig", code: null, naam: null, versie: null },
+    groep: null,
+    per100g: manualPer100g(invoer),
+    stukgewicht,
+    dichtheid: null,
+    gewijzigd: null,
+    invoer,
+  };
+}
+
+/** "180 kcal per 1 wrap (60 g)" or "300 kcal/100 g" (BR-REC-62). */
+export function manualSummary(entry: LibraryEntry): string | null {
+  const kcal = entry.invoer?.waarden.kcal ?? entry.per100g.kcal;
+  if (kcal === null) return null;
+  const number = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
+  if (entry.invoer?.basis === "portie" && entry.invoer.portieGram) {
+    const gram = `${number(entry.invoer.portieGram)} g`;
+    return `${number(kcal)} kcal per ${entry.invoer.portieNaam ? `${entry.invoer.portieNaam} (${gram})` : `portie van ${gram}`}`;
+  }
+  return `${number(kcal)} kcal/100 g`;
+}
+
+/**
+ * For a stored recipe: per macro the linked ingredients whose food has no value for it, so the
+ * detail screen can say the total is incomplete (BR-REC-61).
+ */
+export function missingMacros(ingredients: RecipeIngredient[], library: Map<string, LibraryEntry>): Record<MacroKey, string[]> {
+  const missing: Record<MacroKey, string[]> = { kcal: [], eiwit: [], koolhydraten: [], vet: [] };
+  for (const ingredient of ingredients) {
+    const entry = ingredient.ingredientKey ? library.get(ingredient.ingredientKey) : undefined;
+    if (!entry || !ingredient.gramEquivalent?.waarde) continue;
+    for (const macro of MACRO_KEYS) {
+      if (entry.per100g[macro] === null && !missing[macro].includes(ingredient.naam.waarde)) missing[macro].push(ingredient.naam.waarde);
+    }
+  }
+  return missing;
+}
+
+const MACRO_NAMES: Record<MacroKey, string> = { kcal: "kcal", eiwit: "Eiwit", koolhydraten: "Koolhydraten", vet: "Vet" };
+
+/** "Koolhydraten onvolledig · zonder wrap." per macro that misses a value (BR-REC-61). */
+export function incompleteNotes(missing: Record<MacroKey, string[]>, unknown: MacroKey[] = []): string[] {
+  // A macro that is unknown altogether already says "onbekend".
+  return MACRO_KEYS.filter((macro) => missing[macro].length && !unknown.includes(macro)).map((macro) => `${MACRO_NAMES[macro]} onvolledig · zonder ${missing[macro].join(", ")}.`);
 }
 
 export function sourceName(entry: LibraryEntry) {
