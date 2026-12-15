@@ -25,6 +25,7 @@ import { createRecipesService, recipesConfigFromEnv } from "./recipes.js";
 import { createRecipeImporter, imageType } from "./recipe-import.js";
 import { safeFetch } from "./safe-fetch.js";
 import { createNutritionService } from "./nutrition.js";
+import { DEFAULT_MODEL, MAX_IMAGES, MAX_IMAGE_BYTES, MAX_TEXT, createAiService } from "./ai.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
 
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -527,6 +528,41 @@ const nutritionService = createNutritionService({
   onError: (error) => logFetchFailure("Nutrition", "lookup", error),
 });
 
+// AI import (phase 5): optional Gemini call to structure a pasted text or screenshots. The key
+// stays server-side (GEMINI_API_KEY) and is only sent in the x-goog-api-key header. The monthly
+// counter and limit are in the data repository (recepten/ai-gebruik.json).
+const geminiModel = /^[a-z0-9.-]{1,60}$/.test(process.env.GEMINI_MODEL ?? "") ? process.env.GEMINI_MODEL : DEFAULT_MODEL;
+const aiService = createAiService({
+  apiKey: process.env.GEMINI_API_KEY || null,
+  model: geminiModel,
+  generate: async (model, body) => {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      signal: AbortSignal.timeout(60000),
+      headers: { "content-type": "application/json", accept: "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY ?? "" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw upstreamError("Gemini returned an error status.", { status: response.status });
+    const text = await readLimitedBody(response, 1024 * 1024);
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw upstreamError("Gemini returned invalid JSON.", { kind: "invalid-response" });
+    }
+  },
+  usage: {
+    read: () => {
+      requireRecipesConfig();
+      return recipesService.usage.read();
+    },
+    change: (change) => {
+      requireRecipesConfig();
+      return recipesService.usage.change(change);
+    },
+  },
+  onError: (error) => logFetchFailure("Recipe AI", "usage", error),
+});
+
 // Recipe import from a pasted link: only public addresses (server/safe-fetch.js), and the
 // link itself is never logged.
 const recipeImporter = createRecipeImporter({
@@ -925,6 +961,11 @@ async function routeApiUncached(url) {
     return nutritionService.suggest(url.searchParams.getAll("naam"));
   }
 
+  if (url.pathname === "/api/recepten/ai") {
+    requireRecipesConfig();
+    return aiService.status();
+  }
+
   if (url.pathname === "/api/recepten/concepten") {
     requireRecipesConfig();
     return recipesService.getConcepts({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1023,6 +1064,8 @@ const MAX_BOOK_WRITE_BODY_BYTES = 24 * 1024;
 // A recipe carries up to 100 ingredients and 60 steps; a photo is at most 400 KB (base64 ≈ 535 KB).
 const MAX_RECIPE_WRITE_BODY_BYTES = 256 * 1024;
 const MAX_PHOTO_WRITE_BODY_BYTES = 600 * 1024;
+// Text plus up to four compressed screenshots (base64), for the AI import.
+const MAX_AI_WRITE_BODY_BYTES = Math.ceil(((MAX_IMAGES * MAX_IMAGE_BYTES) * 4) / 3) + MAX_TEXT * 4 + 4096;
 
 function readRequestBody(request, maxBytes) {
   return new Promise((resolve, reject) => {
@@ -1217,6 +1260,33 @@ async function handleLibraryWrite(request, response, url) {
   try {
     requireRecipesConfig();
     return sendJson(response, 200, await recipesService.applyLibrary(type === "set" ? { type, entries: body.entries } : { type, key: body.key }));
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+// AI import: { tekst?, afbeeldingen? } → { draft, gebruik }. Every failure says to go on by hand.
+async function handleRecipeAi(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_AI_WRITE_BODY_BYTES);
+  if (!body) return;
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await aiService.structure(body));
+  } catch (error) {
+    if ((error.status ?? 502) < 500 || error.code === "ai_not_configured") return sendJson(response, error.status, { error: error.message, ...(error.code ? { code: error.code } : {}) });
+    if (error.code === "invalid_config" || error.code === "not_configured") return sendApiError(response, url.pathname, error);
+    logFetchFailure("Recipe AI", url.pathname, error);
+    return sendJson(response, 502, { error: "AI is nu niet bereikbaar of gaf geen bruikbaar antwoord. Je kunt handmatig verder.", code: "ai_failed" });
+  }
+}
+
+// The monthly AI limit: { limiet: 0…1000 } (0 switches AI off).
+async function handleRecipeAiLimit(request, response, url) {
+  const body = await readProtectedWrite(request, response);
+  if (!body) return;
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await aiService.changeLimit(body.limiet));
   } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
@@ -1449,6 +1519,14 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/recepten/import") {
     return handleRecipeImport(request, response, url);
+  }
+
+  if (url.pathname === "/api/recepten/ai/import") {
+    return handleRecipeAi(request, response, url);
+  }
+
+  if (url.pathname === "/api/recepten/ai/limiet") {
+    return handleRecipeAiLimit(request, response, url);
   }
 
   if (url.pathname === "/api/recepten/import/foto") {

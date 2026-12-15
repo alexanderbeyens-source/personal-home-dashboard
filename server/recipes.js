@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { serializeUsage, validateUsageEntry } from "./ai.js";
 import { localDate, parseScore } from "./books.js";
 
 // Recipes (tab Recepten) stored in the private data repository (northstar-data), next to
@@ -474,6 +475,8 @@ function parseList(content, key, validate, fileName) {
 const RECIPES_FILE = { name: "recepten.json", key: "recipes", validate: validateRecipe, serialize: serializeRecipes };
 const CONCEPTS_FILE = { name: "concepten.json", key: "concepten", validate: validateConcept, serialize: serializeConcepts };
 const LIBRARY_FILE = { name: "ingredienten.json", key: "ingredienten", validate: validateLibraryEntry, serialize: serializeLibrary };
+// The AI counter and limit (phase 5): see server/ai.js.
+const USAGE_FILE = { name: "ai-gebruik.json", key: "gebruik", validate: validateUsageEntry, serialize: serializeUsage };
 
 // ---------- Photos ----------
 
@@ -670,5 +673,11 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     return Buffer.from(json.content, "base64");
   }
 
-  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, listImportDir, readBlob };
+  /** The AI usage entries; change(fn) commits fn(entries) → { list, message } and returns the new entries. */
+  const usage = {
+    read: async () => (await getFile(USAGE_FILE)).gebruik,
+    change: async (change) => (await commitFile(USAGE_FILE, change)).value.gebruik,
+  };
+
+  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, listImportDir, readBlob, usage };
 }

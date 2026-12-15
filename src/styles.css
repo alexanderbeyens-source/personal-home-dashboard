@@ -1469,6 +1469,22 @@ body.has-drawer { overflow: hidden; }
 .recipe-chip:hover { border-color: var(--accent); color: var(--text); }
 .recipe-chip.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
 .recipe-chip.is-clear { border-style: dashed; color: var(--muted); }
+/* AI import (phase 5) */
+.recipe-shots-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text-soft); }
+.recipe-shots { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.recipe-shots li { position: relative; }
+.recipe-shots img { display: block; width: 72px; height: 120px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); }
+.recipe-shots button {
+  position: absolute; top: -8px; right: -8px; width: 32px; height: 32px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); font: inherit; font-size: 16px; cursor: pointer;
+}
+.recipe-file.is-disabled { opacity: 0.6; pointer-events: none; }
+.recipe-ai-settings { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--raised); }
+.recipe-ai-settings summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-size: 14px; font-weight: 600; color: var(--text-soft); }
+.recipe-ai-settings[open] { display: grid; gap: 8px; }
+.recipe-ai-settings .recipe-help { margin: 0; }
+.recipe-ai-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-soft); }
+.recipe-ai-limit input { width: 90px; }
 /* Tag filters per category: one row each, scrolling sideways on the phone. */
 .recipe-chip-row { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; overflow-x: auto; scrollbar-width: none; }
 .recipe-chip-row::-webkit-scrollbar { display: none; }
@@ -1567,6 +1583,7 @@ body.has-drawer { overflow: hidden; }
 .recipe-missing { display: grid; gap: 10px; justify-items: start; }
 
 /* Herkomst labels */
+.book-form label > .recipe-origin { justify-self: start; margin-left: 0; }
 .recipe-origin {
   display: inline-flex; align-items: baseline; gap: 2px;
   margin-left: 4px; padding: 0 7px; border-radius: 999px;

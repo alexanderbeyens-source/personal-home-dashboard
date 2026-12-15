@@ -1,0 +1,47 @@
+import { useLiveResource } from "../hooks/useLiveResource";
+import type { AiImportResult, AiStatus } from "../types";
+import { RECIPES_URL } from "./recipes";
+
+export const AI_URL = `${RECIPES_URL}/ai`;
+
+/** An AI error with its code (ai_limit, ai_quota, ai_not_configured, ai_no_recipe, ai_failed). */
+export class AiError extends Error {
+  code: string | null;
+  constructor(message: string, code: string | null) {
+    super(message);
+    this.code = code;
+  }
+}
+
+async function post<T>(url: string, body: object, csrfToken: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, csrfToken }) });
+  } catch {
+    throw new AiError("Geen verbinding met Northstar. Je kunt handmatig verder.", "ai_failed");
+  }
+  const payload = (await response.json().catch(() => null)) as (T & { error?: string; code?: string }) | null;
+  if (response.status === 401) window.dispatchEvent(new Event("northstar:session-expired"));
+  if (!response.ok || !payload) throw new AiError(payload?.error ?? "AI is nu niet beschikbaar. Je kunt handmatig verder.", payload?.code ?? null);
+  return payload;
+}
+
+/** POST /api/recepten/ai/import: one AI call (counted against the monthly limit). */
+export const aiImport = (body: { tekst: string; afbeeldingen: { type: string; data: string }[] }, csrfToken: string) => post<AiImportResult>(`${AI_URL}/import`, body, csrfToken);
+
+/** POST /api/recepten/ai/limiet */
+export const setAiLimit = (limiet: number, csrfToken: string) => post<AiStatus>(`${AI_URL}/limiet`, { limiet }, csrfToken);
+
+/** Whether AI can be used now, and how much is left this month. */
+export function useAiStatus() {
+  return useLiveResource<AiStatus>(AI_URL, 10 * 60 * 1000, `${AI_URL}?refresh=1`);
+}
+
+/** Can a call be made, and if not, why (for the button and its hint). */
+export function aiAvailability(status: AiStatus | null): { ok: boolean; reden: string | null } {
+  if (!status) return { ok: false, reden: null };
+  if (!status.beschikbaar) return { ok: false, reden: "AI is niet ingesteld op de server (GEMINI_API_KEY)." };
+  if (status.limiet === 0) return { ok: false, reden: "AI staat uit (maandlimiet 0)." };
+  if (status.gebruikt >= status.limiet) return { ok: false, reden: `De AI-limiet van deze maand is bereikt (${status.gebruikt} van ${status.limiet}).` };
+  return { ok: true, reden: null };
+}

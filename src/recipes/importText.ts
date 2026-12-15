@@ -3,7 +3,7 @@
 // AI: what the rules cannot place stays out of the recipe and remains visible as the original
 // text during review, so nothing is invented.
 
-import type { Recipe, RecipeConcept, RecipeImportDraft } from "../types";
+import type { AiDraft, Betrouwbaarheid, Recipe, RecipeConcept, RecipeImportDraft, Veld } from "../types";
 import { shortId, sourceTypeFromUrl } from "./recipes";
 import { parseIngredients, parseSteps } from "./units";
 
@@ -115,6 +115,8 @@ export interface ReviewInput {
   melding: string | null;
   /** Set when the review comes from the "Te beoordelen" queue. */
   conceptId: string | null;
+  /** A cuisine the AI suggested, offered as a tag you can add (phase 5). */
+  suggestie?: { naam: string; betrouwbaarheid: Betrouwbaarheid } | null;
 }
 
 const veld = <T,>(waarde: T) => ({ waarde, herkomst: "bron" as const });
@@ -185,4 +187,35 @@ export function sameSource(a: string | null, b: string | null) {
   };
   const left = key(a);
   return left !== null && left === key(b);
+}
+
+/**
+ * A draft read by the AI (phase 5). What the AI copied from the source is "bron"; what it says it
+ * estimated is "geschat" with its reliability (BR-REC-32). Units are converted by the app, so a
+ * converted amount still shows "omgerekend" and the original.
+ */
+export function reviewFromAi(ai: AiDraft, linkDraft: RecipeImportDraft | null, pastedText: string, typedUrl: string, id: string): ReviewInput {
+  const base = reviewFromImport(linkDraft ? { ...linkDraft, gestructureerd: true, ingredienten: ai.ingredienten, stappen: ai.stappen } : null, pastedText, typedUrl, id);
+  const field = <T,>(waarde: T | null, key: keyof AiDraft["geschat"]): Veld<T> | null => {
+    if (waarde === null || waarde === undefined) return null;
+    const betrouwbaarheid = ai.geschat[key];
+    return betrouwbaarheid ? { waarde, herkomst: "geschat", betrouwbaarheid } : { waarde, herkomst: "bron" };
+  };
+  const titel = field(ai.titel?.slice(0, 200) ?? null, "titel") ?? (base.recipe.titel.waarde ? base.recipe.titel : { waarde: "", herkomst: "handmatig" as const });
+  const recipe: Recipe = {
+    ...base.recipe,
+    titel,
+    bron: { ...base.recipe.bron, type: linkDraft?.bron.type ?? base.recipe.bron.type },
+    porties: field(ai.porties, "porties"),
+    tijden: { voorbereiding: field(ai.tijden.voorbereiding, "voorbereiding"), totaal: field(ai.tijden.totaal, "totaal") },
+    ingredienten: parseIngredients(ai.ingredienten.join("\n"), shortId, "bron"),
+    stappen: parseSteps(ai.stappen.join("\n"), "bron"),
+  };
+  const notes = [
+    "Gelezen met AI (Gemini): controleer alles, AI kan zich vergissen.",
+    Object.keys(ai.geschat).length ? "Wat niet in de bron stond, heeft het label \"geschat\"." : null,
+    ai.afgekapt ? "Het antwoord was te lang en is afgekapt: controleer het einde." : null,
+    linkDraft?.melding && !linkDraft.gestructureerd ? null : linkDraft?.melding ?? null,
+  ].filter(Boolean);
+  return { ...base, recipe, melding: notes.join(" "), suggestie: ai.keuken };
 }

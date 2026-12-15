@@ -59,3 +59,7 @@ services:
         sync: false
       - key: SMARTCAR_APPLICATION_ID
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false

@@ -12,7 +12,7 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | 2. Import zonder AI | Link (Dagelijkse Kost en andere sites via JSON-LD, TikTok via oEmbed), tekst plakken, Instagram → caption plakken, reviewscherm, wachtrij "Te beoordelen" | klaar (zie §6) |
 | 3. Macro's | NEVO + Open Food Facts, ingrediëntenbibliotheek, macro's met dekking | klaar (zie §7) |
 | 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | klaar (zie §8) |
-| 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | gepland, pas na akkoord |
+| 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | klaar (zie §9) |
 | 6. Bulkimport | Data-export Instagram/TikTok → concepten | gepland |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
@@ -23,6 +23,7 @@ Elke volgende fase start pas na akkoord van de eigenaar.
 - `recepten/recepten.json`: `{ "version": 1, "recipes": [...] }`. Bestaat het bestand nog niet, dan toont de app een lege lijst; het bestand wordt pas bij het eerste recept aangemaakt.
 - `recepten/concepten.json`: `{ "version": 1, "concepten": [...] }`, de wachtrij "Te beoordelen" (fase 2). Een concept bevat het recept zoals de import het las (met herkomst per veld), de originele brontekst en de link van de bronfoto.
 - `recepten/ingredienten.json`: `{ "version": 1, "ingredienten": [...] }`, de ingrediëntenbibliotheek (fase 3, zie §7).
+- `recepten/ai-gebruik.json`: `{ "version": 1, "gebruik": [...] }`, de AI-teller per maand en de ingestelde maandlimiet (fase 5, zie §9).
 - `recepten/import/`: bestanden die je zelf uploadt, zoals de NEVO-tabel (fase 3). De app leest die map alleen.
 - `recepten/fotos/<recept-id>-<willekeurig>.jpg|webp`: één gecomprimeerde foto per recept. Een nieuwe foto krijgt een nieuwe bestandsnaam; de oude wordt daarna verwijderd.
 - Elke wijziging is een commit op `main` van de data-repo (zoals Boeken). De app-repo blijft publiek en bevat geen receptdata.
@@ -137,7 +138,7 @@ Scenario: Toegang
    - **Annuleren** gooit de import weg, na bevestiging.
 5. **Te beoordelen** staat boven "Mijn recepten" zolang er concepten zijn. Een concept opent in hetzelfde controlescherm, met daarbij **Niet bewaren**.
 
-Screenshots: zonder AI leest de app geen beelden. Op de iPhone open je de screenshot in Foto's, houd je de tekst ingedrukt (Live Text), kies je "Kopieer" en plak je ze in het tekstvak. Automatisch lezen van screenshots komt in fase 5.
+Screenshots: zonder AI leest de app geen beelden. Op de iPhone open je de screenshot in Foto's, houd je de tekst ingedrukt (Live Text), kies je "Kopieer" en plak je ze in het tekstvak. Met AI (fase 5, §9) leest de app screenshots zelf.
 
 ### Business rules
 
@@ -350,3 +351,74 @@ Scenario: Filters
 | Wat kan ik maken | `src/recipes/tags.test.ts` (`whatCanIMake`); in de browser getest |
 | Filters | `src/recipes/recipes.test.ts`; in de browser getest |
 | Vegetarisch / vegan, dekking, twijfel | `src/recipes/tags.test.ts` |
+
+## 9. Fase 5 – AI-import (Gemini)
+
+### Instellen (eenmalig, door de eigenaar)
+
+1. Ga naar Google AI Studio (aistudio.google.com) en meld je aan met je Google-account.
+2. Kies "Get API key" en maak een sleutel in een nieuw project. **Koppel geen factuuraccount** (geen "billing"): zonder factuuraccount kan Google niets aanrekenen, en je blijft op de gratis versie.
+3. Zet de sleutel in Render, bij de dienst `northstar-dashboard` → Environment, als `GEMINI_API_KEY`. Nooit in code, een commit of een chatbericht.
+4. Optioneel: `GEMINI_MODEL` (standaard `gemini-3.5-flash-lite`). Pas dit alleen aan als Google het model stopzet of als screenshots niet gelezen worden.
+
+Zonder sleutel werkt alles zoals in fase 2: de knop "Lezen met AI" verschijnt dan niet.
+
+**Privacy.** Bij de gratis versie mag Google wat je stuurt gebruiken om zijn diensten te verbeteren. Stuur dus alleen recepten, geen persoonlijke gegevens. De app stuurt enkel de geplakte tekst en de gekozen screenshots, geen naam, e-mail of link naar je account.
+
+### Hoe het werkt
+
+- Op het importscherm kies je tot 4 screenshots (in de browser verkleind tot ongeveer 1 MB) of plak je tekst, en tik je op "Lezen met AI". "Verwerken zonder AI" doet hetzelfde als in fase 2.
+- De server (`server/ai.js`) vraagt Gemini om het recept letterlijk over te nemen: titel, ingrediëntregels, stappen, porties, tijden en een keukensuggestie. Wat niet in de bron staat, mag Gemini schatten, met de vermelding "geschat" en een betrouwbaarheid.
+- De app parseert daarna de ingrediëntregels zelf, net als bij geplakte tekst. Omrekenen ("1 cup" → 240 ml) en macro's blijven dus deterministisch.
+- Het resultaat opent in hetzelfde reviewscherm. Er wordt pas iets bewaard na "Goedkeuren".
+- Onder het importscherm staat "AI deze maand: X van Y". Daar stel je de maandlimiet in (0 = AI uit).
+
+### Business rules
+
+- **BR-REC-32 – Herkomst van AI-velden.** Wat Gemini letterlijk overneemt, krijgt herkomst `bron`. Wat Gemini schat (titel, porties, voorbereiding, totale tijd), krijgt `geschat` met de betrouwbaarheid hoog, midden of laag. Het label staat bij het veld zolang je het niet aanpast; pas je het aan, dan wordt het `handmatig`.
+- **BR-REC-33 – Harde maandlimiet.**
+  - De limiet staat standaard op 50 aanroepen per maand (Europe/Brussels-kalendermaand), instelbaar van 0 tot 1000. 0 zet AI uit.
+  - Vóór elke aanroep reserveert de server een plaats in `ai-gebruik.json` (een commit). Is de limiet bereikt of lukt die reservatie niet, dan gebeurt er geen aanroep.
+  - Een mislukte aanroep telt niet mee voor de limiet (Google rekent fouten niet aan), maar wordt apart getoond.
+  - Na een geslaagde aanroep worden de tokens bijgehouden, ter informatie.
+- **BR-REC-34 – Terugval naar handmatig.** Bij elk AI-probleem (geen sleutel, limiet bereikt, gratis quota van Google op, fout of onbruikbaar antwoord, geen recept herkend) opent de app het reviewscherm met wat de regelparser zelf kon lezen, en een melding waarom. Er gaat geen invoer verloren, en de rest van de app werkt gewoon verder.
+- **BR-REC-35 – Wat AI niet doet.** AI rekent geen eenheden om en berekent geen macro's. De keukensuggestie wordt voorgesteld ("Als tag toevoegen"), niet automatisch toegevoegd.
+- De sleutel staat alleen op de server. Alle AI-routes (`GET /api/recepten/ai`, `POST /api/recepten/ai/import`, `POST /api/recepten/ai/limiet`) vragen een sessie, en de POST-routes ook een CSRF-token.
+
+### Acceptatiecriteria – fase 5
+
+```
+Scenario: Screenshot lezen met AI
+  Given AI is ingesteld en de limiet is niet bereikt
+  When ik een screenshot van een recept kies en op "Lezen met AI" tik
+  Then opent het reviewscherm met titel, ingrediënten en stappen
+  And tonen velden die Gemini schatte het label "geschat" met hoog, midden of laag
+  And wordt "1 cup rice" getoond als "240 ml rice" met het label "omgerekend"
+  And wordt er pas iets bewaard na "Goedkeuren"
+
+Scenario: Limiet bereikt
+  Given de limiet staat op 2 en er zijn deze maand al 2 AI-imports
+  When ik een derde recept importeer met "Lezen met AI"
+  Then meldt de app "De AI-limiet van deze maand is bereikt (2 van 2)"
+  And opent het reviewscherm met wat de regelparser kon lezen
+  And wordt Gemini niet aangeroepen
+
+Scenario: Geen sleutel of een fout bij Gemini
+  Given er is geen GEMINI_API_KEY, of Gemini geeft een fout
+  Then werken de lijst, het handmatig toevoegen en de import zonder AI gewoon
+  And telt een mislukte aanroep niet mee voor de limiet
+
+Scenario: Keukensuggestie
+  Given Gemini stelt de keuken "aziatisch" voor
+  Then toont de review "AI stelt de keuken "aziatisch" voor" met een knop "Als tag toevoegen"
+  And wordt de tag pas toegevoegd als ik op die knop tik
+```
+
+**Dekking door tests (fase 5)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Screenshot lezen met AI | `server/ai.test.js` (verzoek en antwoord), `src/recipes/importText.test.ts` (`reviewFromAi`); in de browser getest met een gesimuleerde AI |
+| Limiet bereikt | `server/ai.test.js` (geen aanroep bij limiet 2); in de browser getest |
+| Geen sleutel of een fout | `server/ai.test.js` (503 zonder sleutel, mislukte aanroep telt niet, quota op), `server/security.test.js` |
+| Keukensuggestie | in de browser getest |
