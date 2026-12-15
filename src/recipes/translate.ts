@@ -126,6 +126,23 @@ function lookup(phrase: string): string | null {
  * The Dutch name of an English ingredient name, or null when it is not (fully) known or is
  * already Dutch. "2 cups" is not part of the name; "finely chopped onions" → "ui".
  */
+/**
+ * Flemish kitchen words that NEVO and the weight tables know under their Dutch name.
+ * Only words that mean one thing: "patatjes" (fries or small potatoes) is left alone.
+ */
+export const BELGIAN_NL: Record<string, string> = {
+  ajuin: "ui", ajuinen: "ui", ajuintje: "ui", ajuintjes: "ui",
+  patat: "aardappel", patatten: "aardappel",
+  hesp: "ham", confituur: "jam", kippenwit: "kipfilet",
+};
+
+/** "rode ajuin" → "rode ui"; null when no word is Flemish. The name is expected in lower case. */
+export function belgianName(name: string): string | null {
+  const words = name.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (!words.some((word) => BELGIAN_NL[word])) return null;
+  return words.map((word) => BELGIAN_NL[word] ?? word).join(" ");
+}
+
 export function translateName(name: string): string | null {
   const clean = name
     .toLowerCase()

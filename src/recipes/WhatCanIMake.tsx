@@ -54,7 +54,7 @@ function IngredientPicker({ label, values, suggestions, onChange, placeholder }:
   return (
     <div className="recipe-picker">
       <label htmlFor={id}>{label}</label>
-      <input id={id} type="search" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} placeholder={placeholder} autoComplete="off" enterKeyHint="done" maxLength={60} />
+      <input id={id} type="search" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} placeholder={placeholder} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="done" maxLength={60} />
       {matches.length > 0 && (
         <ul className="recipe-picker-suggestions" aria-label="Suggesties">
           {matches.map((name) => <li key={name}><button type="button" onClick={() => add(name)}>{name}</button></li>)}

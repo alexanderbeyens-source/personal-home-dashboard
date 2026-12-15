@@ -18,6 +18,7 @@ const SYNONYMS: Record<string, string> = {
   "gepelde tomaten": "tomaten uit blik", tomatenblokjes: "tomaten uit blik", "tomaten in blik": "tomaten uit blik",
   "rode peper": "chilipeper", "groene peper": "chilipeper", "rode chilipeper": "chilipeper",
   cherrytomaat: "kerstomaat", cherrytomaatjes: "kerstomaat", kerstomaatjes: "kerstomaat",
+  // Flemish names are resolved by preferredKey (BELGIAN_NL in translate.ts): ajuin → ui, patat → aardappel.
 };
 
 /** Colours and other words that do not change what you need ("rode paprika" is a paprika). */
