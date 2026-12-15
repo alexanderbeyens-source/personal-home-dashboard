@@ -456,6 +456,9 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
             maxLength={120}
             placeholder="Tag toevoegen, bv. snel"
             autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             enterKeyHint="done"
             onChange={(event) => { setTagInput(event.target.value); setError(null); }}
             onKeyDown={(event) => {
