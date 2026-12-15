@@ -274,8 +274,9 @@ type SourcePhotoState = { state: "geen" } | { state: "laden" } | { state: "klaar
  * Step 2: the review. The recipe opens in the editor with every value and its origin; it is
  * only saved on "Goedkeuren". The source photo is fetched and compressed in the meantime.
  */
-export function RecipeReview({ review, csrfToken, nutrition, onApprove, onLater, onReject, onCancel }: {
+export function RecipeReview({ review, csrfToken, nutrition, tagSuggestions, onApprove, onLater, onReject, onCancel }: {
   review: ReviewInput;
+  tagSuggestions?: string[];
   csrfToken: string;
   nutrition: NutritionState;
   onApprove: (recipe: Recipe, photo: PhotoChoice | undefined) => void;
@@ -324,6 +325,7 @@ export function RecipeReview({ review, csrfToken, nutrition, onApprove, onLater,
         onCancel={onCancel}
         review={{ initialPhoto, onLater, onReject, suggestedCuisine: review.suggestie ?? null }}
         nutrition={nutrition}
+        tagSuggestions={tagSuggestions}
       />
       <HerkomstLegend />
     </div>

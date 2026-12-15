@@ -329,7 +329,7 @@ describe("protected API routes", () => {
     expect((await post("/api/recepten/add", newRecipe, { "content-type": "text/plain" })).status).toBe(415);
     expect((await post("/api/recepten/add", { ...newRecipe, padding: "x".repeat(300 * 1024) })).status).toBe(413);
     expect((await post("/api/recepten/foto", { id, data: "x".repeat(700 * 1024), csrfToken })).status).toBe(413);
-    for (const route of ["/api/recepten/add", "/api/recepten/update", "/api/recepten/delete", "/api/recepten/foto", "/api/recepten/concepten/add", "/api/recepten/concepten/delete"]) {
+    for (const route of ["/api/recepten/add", "/api/recepten/update", "/api/recepten/delete", "/api/recepten/gemaakt", "/api/recepten/foto", "/api/recepten/concepten/add", "/api/recepten/concepten/delete"]) {
       const body = route === "/api/recepten/add" ? newRecipe : route.endsWith("concepten/add") ? { concept: { recept: newRecipe.recipe }, csrfToken } : route.endsWith("/foto") ? { id, data: null, csrfToken } : { id, csrfToken };
       expect((await post(route, body, { cookie: csrfCookie })).status).toBe(401);
       expect((await post(route, { ...body, csrfToken: "d".repeat(64) })).status).toBe(403);

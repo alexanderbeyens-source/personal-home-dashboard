@@ -40,16 +40,28 @@ export const needsLabel = (value: Pick<Veld<unknown>, "herkomst"> | null | undef
 
 export const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 
-export type RecipeSort = "nieuwste" | "score" | "titel" | "tijd";
+export type RecipeSort = "nieuwste" | "score" | "titel" | "tijd" | "lang-niet";
+
+/** Alles, Gegeten or Nog te proberen (BR-REC-52). */
+export type RecipeStatus = "alle" | "gegeten" | "proberen";
 
 export interface RecipeFilters {
   query: string;
   favorieten: boolean;
   tags: string[];
+  status: RecipeStatus;
 }
 
-export const NO_FILTERS: RecipeFilters = { query: "", favorieten: false, tags: [] };
-export const hasFilters = (filters: RecipeFilters) => Boolean(filters.query.trim() || filters.favorieten || filters.tags.length);
+export const NO_FILTERS: RecipeFilters = { query: "", favorieten: false, tags: [], status: "alle" };
+export const hasFilters = (filters: RecipeFilters) => Boolean(filters.query.trim() || filters.favorieten || filters.tags.length || filters.status !== "alle");
+
+export const matchesStatus = (recipe: Pick<Recipe, "gegeten">, status: RecipeStatus) => status === "alle" || (status === "gegeten" ? recipe.gegeten : !recipe.gegeten);
+
+/** How many recipes are eaten and still to try. */
+export function statusCounts(recipes: Pick<Recipe, "gegeten">[]) {
+  const gegeten = recipes.filter((recipe) => recipe.gegeten).length;
+  return { alle: recipes.length, gegeten, proberen: recipes.length - gegeten };
+}
 
 /** The tags of a recipe as shown; the page passes one that adds the automatic tags. */
 export type TagsOf = (recipe: Recipe) => RecipeTag[];
@@ -74,7 +86,7 @@ export function matchesQuery(recipe: Recipe, query: string, tagsOf: TagsOf = sto
 /** Tag filters: any of the chosen tags within one category, and every category (BR-REC-29). */
 export function filterRecipes(recipes: Recipe[], filters: RecipeFilters, tagsOf: TagsOf = storedTags) {
   return recipes.filter((recipe) => {
-    if (!matchesQuery(recipe, filters.query, tagsOf) || (filters.favorieten && !recipe.favoriet)) return false;
+    if (!matchesQuery(recipe, filters.query, tagsOf) || (filters.favorieten && !recipe.favoriet) || !matchesStatus(recipe, filters.status)) return false;
     if (!filters.tags.length) return true;
     const tags = tagsOf(recipe);
     const byCategory = new Map<TagCategorie, string[]>();
@@ -94,6 +106,11 @@ export function sortRecipes(recipes: Recipe[], sort: RecipeSort) {
   if (sort === "titel") return list.sort(byTitle);
   if (sort === "score") return list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || byTitle(a, b));
   if (sort === "tijd") return list.sort((a, b) => (totalTime(a) ?? Infinity) - (totalTime(b) ?? Infinity) || byTitle(a, b));
+  if (sort === "lang-niet") {
+    // Longest ago first; eaten without a date next, recipes still to try last.
+    const rank = (recipe: Recipe) => (recipe.gemaakt.laatst ? 0 : recipe.gegeten ? 1 : 2);
+    return list.sort((a, b) => rank(a) - rank(b) || (a.gemaakt.laatst ?? "").localeCompare(b.gemaakt.laatst ?? "") || byTitle(a, b));
+  }
   return list.sort((a, b) => (b.aangemaakt ?? "").localeCompare(a.aangemaakt ?? "") || byTitle(a, b));
 }
 
@@ -150,12 +167,38 @@ export function sourceTypeFromUrl(url: string): Recipe["bron"]["type"] {
   return "website";
 }
 
+// ---------- Gegeten en gemaakt ----------
+
+/** Today in Belgium, as JJJJ-MM-DD. */
+export function belgianToday(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Brussels", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** The recipe after "Vandaag gemaakt": counted once per day, eaten, with the score if you gave one. */
+export function madeOn(recipe: Recipe, datum: string, score: number | null): Recipe {
+  const counted = recipe.gemaakt.laatst === datum;
+  return { ...recipe, gegeten: true, gemaakt: { laatst: datum, aantal: counted ? recipe.gemaakt.aantal : recipe.gemaakt.aantal + 1 }, score: score ?? recipe.score };
+}
+
+/** "Nog te proberen", "Laatst gemaakt vandaag", "Laatst gemaakt 3 dec.", or null (eaten, no date). */
+export function statusLabel(recipe: Pick<Recipe, "gegeten" | "gemaakt">, today: string) {
+  if (!recipe.gegeten) return "Nog te proberen";
+  const laatst = recipe.gemaakt.laatst;
+  if (!laatst) return null;
+  if (laatst === today) return "Laatst gemaakt vandaag";
+  const date = new Date(`${laatst}T12:00:00`);
+  const sameYear = laatst.slice(0, 4) === today.slice(0, 4);
+  return `Laatst gemaakt ${new Intl.DateTimeFormat("nl-BE", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(date)}`;
+}
+
 // ---------- Wijzigingen ----------
 
 export type RecipeOperation =
   | { type: "add"; recipe: Recipe; confirmDuplicate?: boolean; /** Approved from the review queue. */ conceptId?: string | null }
   | { type: "update"; id: string; changes: Partial<Recipe> }
-  | { type: "delete"; id: string };
+  | { type: "delete"; id: string }
+  /** "Vandaag gemaakt" (BR-REC-51); datum is only for the local view, the server uses its own date. */
+  | { type: "made"; id: string; score: number | null; datum: string };
 
 export interface PendingRecipeChange {
   key: string;
@@ -168,11 +211,13 @@ export const OPERATION_PATHS: Record<RecipeOperation["type"], string> = {
   add: `${RECIPES_URL}/add`,
   update: `${RECIPES_URL}/update`,
   delete: `${RECIPES_URL}/delete`,
+  made: `${RECIPES_URL}/gemaakt`,
 };
 
 export function operationBody(operation: RecipeOperation) {
   if (operation.type === "add") return { recipe: operation.recipe, confirmDuplicate: operation.confirmDuplicate === true, conceptId: operation.conceptId ?? null };
   if (operation.type === "update") return { id: operation.id, changes: operation.changes };
+  if (operation.type === "made") return { id: operation.id, score: operation.score };
   return { id: operation.id };
 }
 
@@ -184,6 +229,7 @@ export function operationId(operation: RecipeOperation) {
 export function applyLocally(recipes: Recipe[], operation: RecipeOperation): Recipe[] {
   if (operation.type === "add") return recipes.some((recipe) => recipe.id === operation.recipe.id) ? recipes : [...recipes, operation.recipe];
   if (operation.type === "delete") return recipes.filter((recipe) => recipe.id !== operation.id);
+  if (operation.type === "made") return recipes.map((recipe) => (recipe.id === operation.id ? madeOn(recipe, operation.datum, operation.score) : recipe));
   return recipes.map((recipe) => (recipe.id === operation.id ? { ...recipe, ...operation.changes, id: recipe.id, foto: recipe.foto } : recipe));
 }
 

@@ -198,6 +198,18 @@ function validateFoto(input) {
 
 const isoOrNull = (value) => (typeof value === "string" && ISO_TIME.test(value) ? value : null);
 
+const validDate = (value) => typeof value === "string" && DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+
+/** When you last made a recipe and how often (BR-REC-50). Missing (older recipes): never counted. */
+function validateMade(input) {
+  if (empty(input)) return { laatst: null, aantal: 0 };
+  if (!isRecord(input)) throw badRequest("Ongeldige gegevens over wanneer je het recept maakte.");
+  const laatst = empty(input.laatst) ? null : input.laatst;
+  if (laatst !== null && !validDate(laatst)) throw badRequest("Ongeldige datum voor \"laatst gemaakt\".");
+  const aantal = empty(input.aantal) ? 0 : number(input.aantal, "Aantal keer gemaakt", { min: 0, max: 9999, integer: true });
+  return { laatst, aantal: laatst && aantal === 0 ? 1 : aantal };
+}
+
 /** Validates and normalises a complete recipe. Throws a 400 error with a Dutch message. */
 export function validateRecipe(input) {
   if (!isRecord(input)) throw badRequest("Ongeldig recept.");
@@ -211,7 +223,7 @@ export function validateRecipe(input) {
     ingredientIds.add(ingredient.id);
   }
   const dekking = empty(macros.dekking) ? null : number(macros.dekking, "Dekking van de macro's", { min: 0, max: 1 });
-  return {
+  const recipe = {
     id: input.id.toLowerCase(),
     titel: textVeld(input.titel, "Titel", 200, { required: true }),
     bron: validateBron(input.bron),
@@ -231,6 +243,9 @@ export function validateRecipe(input) {
     tags: validateTags(input.tags),
     verwijderdeAutoTags: [...new Set(list(input.verwijderdeAutoTags, "Verwijderde tags", 50).map((tag) => text(tag, "Tag", 40, { required: true }).toLowerCase()))],
     notities: text(input.notities, "Notities", 4000, { multiline: true }),
+    // BR-REC-48: older recipes without the field count as eaten.
+    gegeten: input.gegeten !== false,
+    gemaakt: validateMade(input.gemaakt),
     score: parseScore(input.score),
     favoriet: input.favoriet === true,
     aangemaakt: isoOrNull(input.aangemaakt),
@@ -238,6 +253,9 @@ export function validateRecipe(input) {
     // Reserved for "gezondere variant" (not in v1).
     varianten: [],
   };
+  if (!recipe.gegeten && recipe.score !== null) throw badRequest("Een score geef je pas als je het recept gegeten hebt.");
+  if (!recipe.gegeten && (recipe.gemaakt.aantal > 0 || recipe.gemaakt.laatst)) throw badRequest("Een recept dat je al gemaakt hebt, staat op \"gegeten\".");
+  return recipe;
 }
 
 const normalizeKey = (value) => value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
@@ -250,7 +268,7 @@ export function findDuplicate(recipes, recipe) {
 
 // ---------- Operations ----------
 
-export const EDITABLE = ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "score", "favoriet"];
+export const EDITABLE = ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "gegeten", "gemaakt", "score", "favoriet"];
 
 function notFound() {
   const error = new Error("Dit recept bestaat niet (meer).");
@@ -270,6 +288,8 @@ export function applyOperation(recipes, operation, nowIso) {
 
   switch (operation?.type) {
     case "add": {
+      // BR-REC-49: you choose yourself whether you have eaten a new recipe.
+      if (typeof operation.recipe?.gegeten !== "boolean") throw badRequest("Kies of je dit recept al gegeten hebt.");
       const recipe = validateRecipe({ ...operation.recipe, foto: null, aangemaakt: nowIso, gewijzigd: nowIso });
       if (!recipe.bron.geimporteerdOp) recipe.bron.geimporteerdOp = nowIso.slice(0, 10);
       if (recipes.some((entry) => entry.id === recipe.id)) return { recipes, message: null };
@@ -289,6 +309,21 @@ export function applyOperation(recipes, operation, nowIso) {
       const next = validateRecipe({ ...current, ...patch });
       if (JSON.stringify(next) === JSON.stringify(current)) return { recipes, message: null };
       return { recipes: replace({ ...next, gewijzigd: nowIso }), message: `Recept gewijzigd via Northstar: ${next.titel.waarde}` };
+    }
+    case "made": {
+      // BR-REC-51: "made today" counts once per day, marks the recipe as eaten, and may carry a score.
+      if (!current) throw notFound();
+      const today = localDate(Date.parse(nowIso));
+      const counted = current.gemaakt.laatst === today;
+      const score = operation.score === undefined || operation.score === null ? current.score : parseScore(operation.score);
+      const next = validateRecipe({
+        ...current,
+        gegeten: true,
+        gemaakt: { laatst: today, aantal: counted ? current.gemaakt.aantal : current.gemaakt.aantal + 1 },
+        score,
+      });
+      if (JSON.stringify(next) === JSON.stringify(current)) return { recipes, message: null };
+      return { recipes: replace({ ...next, gewijzigd: nowIso }), message: `Recept gemaakt (${today}) via Northstar: ${next.titel.waarde}` };
     }
     case "photo": {
       // Internal only: set by the photo route after the image file is committed.

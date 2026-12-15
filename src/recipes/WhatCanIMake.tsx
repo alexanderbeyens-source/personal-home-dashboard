@@ -91,7 +91,9 @@ export function WhatCanIMake({ recipes, libraryKeys, onOpen, onBack }: { recipes
   }, [settings]);
 
   const suggestions = useMemo(() => ingredientSuggestions(recipes, libraryKeys), [recipes, libraryKeys]);
-  const results = useMemo(() => whatCanIMake(recipes, selected, pantry, minimum), [recipes, selected, pantry, minimum]);
+  // "Iets nieuws": only recipes you have not eaten yet (BR-REC-55); not remembered, a choice per visit.
+  const [onlyNew, setOnlyNew] = useState(false);
+  const results = useMemo(() => whatCanIMake(onlyNew ? recipes.filter((recipe) => !recipe.gegeten) : recipes, selected, pantry, minimum), [recipes, selected, pantry, minimum, onlyNew]);
 
   return (
     <div className="recipe-make">
@@ -105,6 +107,7 @@ export function WhatCanIMake({ recipes, libraryKeys, onOpen, onBack }: { recipes
           <button type="button" className="button-ghost" aria-label="Eén meer" disabled={minimum >= 10} onClick={() => update({ minimum: minimum + 1 })}>+</button>
           <span>van je ingrediënten</span>
         </div>
+        <button type="button" className={`recipe-chip${onlyNew ? " is-active" : ""}`} aria-pressed={onlyNew} onClick={() => setOnlyNew((value) => !value)}>Iets nieuws</button>
         {selected.length > 0 && <button type="button" className="button-ghost" onClick={() => update({ selected: [] })}>Alles wissen</button>}
       </div>
       <details className="recipe-pantry">
@@ -118,7 +121,7 @@ export function WhatCanIMake({ recipes, libraryKeys, onOpen, onBack }: { recipes
       {!selected.length ? (
         <p className="empty-state">Kies wat je in huis hebt; recepten met minstens {minimum} daarvan verschijnen hier.</p>
       ) : !results.length ? (
-        <p className="empty-state">Geen recept met minstens {minimum} van je ingrediënten. Verlaag het aantal of voeg ingrediënten toe.</p>
+        <p className="empty-state">Geen {onlyNew ? "nieuw " : ""}recept met minstens {minimum} van je ingrediënten. Verlaag het aantal{onlyNew ? ", zet \"Iets nieuws\" uit" : ""} of voeg ingrediënten toe.</p>
       ) : (
         <ul className="recipe-make-results">
           {results.map((match) => {
@@ -127,7 +130,7 @@ export function WhatCanIMake({ recipes, libraryKeys, onOpen, onBack }: { recipes
             return (
               <li key={match.recipe.id}>
                 <a href={`/recepten/${match.recipe.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); onOpen(match.recipe.id); }}>
-                  <strong>{match.recipe.titel.waarde}</strong>
+                  <strong>{match.recipe.titel.waarde}{!match.recipe.gegeten && <span className="recipe-status-badge">Nog te proberen</span>}</strong>
                   <small>
                     {match.have} ✓{match.close > 0 && ` · ${match.close} bijna`} · {match.missing === 0 ? "niets ontbreekt" : `${match.missing} ontbreken`}
                   </small>

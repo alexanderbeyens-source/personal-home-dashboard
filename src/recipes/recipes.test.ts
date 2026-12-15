@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   NO_FILTERS,
   applyLocally,
+  belgianToday,
+  madeOn,
+  operationBody,
+  statusCounts,
+  statusLabel,
   filterRecipes,
   formatMinutes,
   herkomstLabel,
@@ -28,6 +33,8 @@ const recipe = (overrides: Partial<Recipe> = {}): Recipe => ({
   tags: [],
   verwijderdeAutoTags: [],
   notities: null,
+  gegeten: true,
+  gemaakt: { laatst: null, aantal: 0 },
   score: null,
   favoriet: false,
   aangemaakt: "2026-12-01T10:00:00.000Z",
@@ -112,5 +119,44 @@ describe("applyLocally", () => {
     const updated = applyLocally(added, { type: "update", id: base.id, changes: { favoriet: true, foto: null } });
     expect(updated[0]).toMatchObject({ favoriet: true, foto: { pad: "fotos/x.jpg" } });
     expect(applyLocally(updated, { type: "delete", id: base.id })).toEqual([]);
+  });
+});
+
+describe("gegeten en nog te proberen", () => {
+  const list = [
+    recipe({ id: "1", titel: { waarde: "Gegeten lang geleden", herkomst: "bron" }, gemaakt: { laatst: "2026-01-10", aantal: 3 } }),
+    recipe({ id: "2", titel: { waarde: "Nog te proberen", herkomst: "bron" }, gegeten: false }),
+    recipe({ id: "3", titel: { waarde: "Gegeten zonder datum", herkomst: "bron" } }),
+    recipe({ id: "4", titel: { waarde: "Gegeten vorige week", herkomst: "bron" }, gemaakt: { laatst: "2026-12-08", aantal: 1 } }),
+  ];
+
+  it("Scenario: filter op status, met het aantal per status", () => {
+    expect(filterRecipes(list, { ...NO_FILTERS, status: "proberen" }).map((entry) => entry.id)).toEqual(["2"]);
+    expect(filterRecipes(list, { ...NO_FILTERS, status: "gegeten" }).map((entry) => entry.id)).toEqual(["1", "3", "4"]);
+    expect(statusCounts(list)).toEqual({ alle: 4, gegeten: 3, proberen: 1 });
+  });
+
+  it("Lang niet meer gemaakt: oudste datum eerst, dan zonder datum, nog te proberen laatst", () => {
+    expect(sortRecipes(list, "lang-niet").map((entry) => entry.id)).toEqual(["1", "4", "3", "2"]);
+  });
+
+  it("Vandaag gemaakt telt één keer per dag en zet het recept op gegeten", () => {
+    const once = madeOn(list[1], "2026-12-15", 8);
+    expect(once).toMatchObject({ gegeten: true, score: 8, gemaakt: { laatst: "2026-12-15", aantal: 1 } });
+    expect(madeOn(once, "2026-12-15", null).gemaakt.aantal).toBe(1);
+    expect(madeOn(once, "2026-12-16", null)).toMatchObject({ score: 8, gemaakt: { aantal: 2 } });
+    const local = applyLocally(list, { type: "made", id: "2", score: null, datum: "2026-12-15" });
+    expect(local[1].gegeten).toBe(true);
+    // The server uses its own date: only the score is sent.
+    expect(operationBody({ type: "made", id: "2", score: 7.5, datum: "2026-12-15" })).toEqual({ id: "2", score: 7.5 });
+  });
+
+  it("labels op de kaart", () => {
+    expect(statusLabel(list[1], "2026-12-15")).toBe("Nog te proberen");
+    expect(statusLabel(list[2], "2026-12-15")).toBeNull();
+    expect(statusLabel(list[3], "2026-12-15")).toMatch(/^Laatst gemaakt 8 dec\.?$/);
+    expect(statusLabel(list[0], "2027-02-01")).toMatch(/^Laatst gemaakt 10 jan\.? 2026$/);
+    expect(statusLabel({ gegeten: true, gemaakt: { laatst: "2026-12-15", aantal: 1 } }, "2026-12-15")).toBe("Laatst gemaakt vandaag");
+    expect(belgianToday(new Date("2026-12-31T23:30:00Z"))).toBe("2027-01-01");
   });
 });

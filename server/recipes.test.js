@@ -28,6 +28,7 @@ const recipe = (overrides = {}) => ({
     { id: "i2", tekstOrigineel: "1 ui", naam: { waarde: "ui", herkomst: "handmatig" }, hoeveelheid: { waarde: 1, herkomst: "handmatig" } },
   ],
   stappen: [{ tekst: { waarde: "Bak 25 min op 175 °C.", herkomst: "omgerekend", origineel: "Bak 25 min op 350°F." } }],
+  gegeten: true,
   ...overrides,
 });
 
@@ -80,6 +81,37 @@ describe("recipesConfigFromEnv", () => {
     expect(recipesConfigFromEnv({ GITHUB_DATA_TOKEN: "t", GITHUB_DATA_REPO: "me/northstar-data" })).toEqual({ token: "t", repo: "me/northstar-data", dir: "recepten" });
     expect(recipesConfigFromEnv({ GITHUB_DATA_TOKEN: "t", GITHUB_DATA_REPO: "me/data", GITHUB_DATA_RECIPES_DIR: "eten/recepten/" }).dir).toBe("eten/recepten");
     expect(() => recipesConfigFromEnv({ GITHUB_DATA_TOKEN: "t", GITHUB_DATA_REPO: "me/data", GITHUB_DATA_RECIPES_DIR: "../x" })).toThrow(expect.objectContaining({ code: "invalid_config" }));
+  });
+});
+
+describe("gegeten en nog te proberen", () => {
+  it("BR-REC-48: een ouder recept zonder status telt als gegeten, nooit gemaakt", () => {
+    const { gegeten, ...old } = recipe();
+    expect(validateRecipe(old)).toMatchObject({ gegeten: true, gemaakt: { laatst: null, aantal: 0 } });
+  });
+
+  it("BR-REC-49: bij toevoegen kies je zelf of je het al gegeten hebt", () => {
+    const { gegeten, ...unchosen } = recipe();
+    expect(() => applyOperation([], { type: "add", recipe: unchosen }, NOW_ISO)).toThrow(/al gegeten/);
+    expect(applyOperation([], { type: "add", recipe: recipe({ gegeten: false }) }, NOW_ISO).recipes[0].gegeten).toBe(false);
+  });
+
+  it("BR-REC-49: een score of een keer gemaakt kan alleen bij gegeten", () => {
+    expect(() => validateRecipe(recipe({ gegeten: false, score: 8 }))).toThrow(/pas als je het recept gegeten/);
+    expect(() => validateRecipe(recipe({ gegeten: false, gemaakt: { laatst: "2026-12-01", aantal: 1 } }))).toThrow(/gemaakt/);
+    expect(() => validateRecipe(recipe({ gemaakt: { laatst: "2026-02-30", aantal: 1 } }))).toThrow(/datum/);
+    expect(validateRecipe(recipe({ gemaakt: { laatst: "2026-12-01", aantal: 0 } })).gemaakt).toEqual({ laatst: "2026-12-01", aantal: 1 });
+  });
+
+  it("BR-REC-51: vandaag gemaakt telt één keer per dag, zet gegeten en neemt een score mee", () => {
+    const start = applyOperation([], { type: "add", recipe: recipe({ gegeten: false }) }, NOW_ISO).recipes;
+    const id = start[0].id;
+    const once = applyOperation(start, { type: "made", id, score: 8.5 }, NOW_ISO);
+    expect(once.recipes[0]).toMatchObject({ gegeten: true, score: 8.5, gemaakt: { laatst: "2026-12-15", aantal: 1 } });
+    expect(applyOperation(once.recipes, { type: "made", id }, NOW_ISO).message).toBeNull();
+    const nextDay = applyOperation(once.recipes, { type: "made", id }, "2026-12-16T09:00:00.000Z");
+    expect(nextDay.recipes[0]).toMatchObject({ score: 8.5, gemaakt: { laatst: "2026-12-16", aantal: 2 } });
+    expect(() => applyOperation(start, { type: "made", id, score: 11 }, NOW_ISO)).toThrow();
   });
 });
 
