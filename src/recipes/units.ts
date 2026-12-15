@@ -69,6 +69,33 @@ const METRIC: Record<string, string> = {
 };
 
 // Liquids for which "oz" means fluid ounces.
+/** Dry things measured in cups weigh about this much per cup: grams are clearer than ml of cheese. */
+const GRAMS_PER_CUP: [RegExp, number][] = [
+  [/parmesan|parmezaan|pecorino|grana/i, 100],
+  [/cheese|kaas|cheddar|mozzarella|gruy[eè]re|feta/i, 110],
+  [/brown sugar|bruine suiker|basterdsuiker/i, 220],
+  [/powdered sugar|icing sugar|poedersuiker/i, 120],
+  [/sugar|suiker/i, 200],
+  [/flour|bloem|meel/i, 125],
+  [/oats|havermout|havervlokken/i, 90],
+  [/rice|rijst|quinoa|couscous/i, 185],
+  [/chocolate chips|chocoladestukjes|chocolade/i, 170],
+  [/cocoa|cacao/i, 85],
+  [/breadcrumbs|paneermeel/i, 110],
+  [/coconut|kokos/i, 85],
+  [/nuts|noten|walnut|walnoten|almond|amandel|pecan|cashew|pinda|peanut/i, 140],
+  [/raisins|rozijnen/i, 150],
+  [/spinach|spinazie|lettuce|sla|rucola|arugula|basil|basilicum|parsley|peterselie|cilantro|koriander/i, 30],
+  [/butter|boter/i, 225],
+];
+
+/** Grams for an amount of cups of a dry ingredient, or null for liquids and unknown things. */
+export function cupsToGrams(cups: number, name: string): number | null {
+  if (LIQUID.test(name)) return null;
+  const match = GRAMS_PER_CUP.find(([pattern]) => pattern.test(name));
+  return match ? cups * match[1] : null;
+}
+
 const LIQUID = /\b(water|melk|milk|room|cream|sap|juice|wijn|wine|bouillon|broth|stock|olie|oil|azijn|vinegar|bier|beer|siroop|syrup)\b/i;
 
 const FRACTIONS: Record<string, number> = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125 };
@@ -175,7 +202,15 @@ export function parseIngredientLine(line: string, id: string, herkomst: Herkomst
   const key = unitText.toLowerCase().replace(/\s+/g, " ");
   let imperial = IMPERIAL[key];
   if (imperial && (key === "oz" || key === "ounce" || key === "ounces") && LIQUID.test(naam)) imperial = IMPERIAL["fl oz"];
-  if (imperial) {
+  const cupGrams = (key === "cup" || key === "cups") ? cupsToGrams(amount, naam) : null;
+  if (cupGrams !== null) {
+    // A dry ingredient in cups: an estimated weight (a cup of cheese is not 240 ml worth of anything).
+    const origineel = `${amountText} ${unitText}`.trim();
+    const toGrams = cupsToGrams(1, naam)!;
+    ingredient.hoeveelheid = { waarde: roundMetric(cupGrams), herkomst: "geschat", betrouwbaarheid: "midden", origineel };
+    ingredient.hoeveelheidTot = amountTo && amountTo > amount ? roundMetric(amountTo * toGrams) : null;
+    ingredient.eenheid = veld("g", "omgerekend", unitText);
+  } else if (imperial) {
     const origineel = `${amountText} ${unitText}`.trim();
     ingredient.hoeveelheid = veld(roundMetric(amount * imperial.factor), "omgerekend", origineel);
     ingredient.hoeveelheidTot = amountTo && amountTo > amount ? roundMetric(amountTo * imperial.factor) : null;
@@ -192,6 +227,12 @@ export function parseIngredientLine(line: string, id: string, herkomst: Herkomst
 export function parseIngredients(text: string, newId: () => string, herkomst: Herkomst = "handmatig", keep: RecipeIngredient[] = []): RecipeIngredient[] {
   // Unchanged lines keep their stored values (and origin), so editing one line never relabels the rest.
   const existing = new Map(keep.map((ingredient) => [`${ingredient.groep ?? ""}\n${ingredient.tekstOrigineel}`, ingredient]));
+  // A line where only the amount changed keeps its (translated) name and link: "1 cup spinach" →
+  // "2 cups spinach" stays "spinazie".
+  const rawName = (ingredient: RecipeIngredient) => (ingredient.naam.herkomst === "vertaald" && ingredient.naam.origineel ? ingredient.naam.origineel : ingredient.naam.waarde).trim().toLowerCase();
+  const exactLines = new Set(text.split(/\r?\n/).map(cleanLine));
+  const byName = new Map<string, RecipeIngredient>();
+  for (const ingredient of keep) if (!exactLines.has(ingredient.tekstOrigineel) && !byName.has(rawName(ingredient))) byName.set(rawName(ingredient), ingredient);
   const result: RecipeIngredient[] = [];
   let groep: string | null = null;
   for (const line of text.split(/\r?\n/)) {
@@ -206,7 +247,12 @@ export function parseIngredients(text: string, newId: () => string, herkomst: He
       existing.delete(`${groep ?? ""}\n${parsed.ingredient.tekstOrigineel}`);
       result.push(previous);
     } else {
-      result.push({ ...parsed.ingredient, id: newId(), groep });
+      const fresh = { ...parsed.ingredient, id: newId(), groep };
+      const same = byName.get(rawName(fresh));
+      if (same) {
+        byName.delete(rawName(fresh));
+        result.push({ ...fresh, naam: same.naam, ingredientKey: same.ingredientKey });
+      } else result.push(fresh);
     }
     if (result.length >= 100) break;
   }

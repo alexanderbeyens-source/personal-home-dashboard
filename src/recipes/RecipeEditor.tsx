@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { showToast } from "../components/Toast";
+import { useConfirm } from "../components/ConfirmDialog";
 import type { Betrouwbaarheid, LibraryEntry, MacroKey, Macros, Recipe, RecipeIngredient, RecipeTag, Veld } from "../types";
 import { formatScore } from "../books/books";
 import { HerkomstLabel, RecipePhoto } from "./parts";
@@ -102,6 +104,8 @@ export interface ReviewOptions {
   initialPhoto?: PhotoChoice | null;
   /** "Later beoordelen": keep it in the review queue. */
   onLater?: (recipe: Recipe) => Promise<void>;
+  /** The browser's back button during a review: keep it in the review queue, without asking. */
+  onAutoSave?: (recipe: Recipe) => Promise<void>;
   /** "Niet bewaren": remove it from the review queue. */
   onReject?: () => void;
   /** A cuisine the AI suggested: offered as a tag, never added on its own. */
@@ -122,6 +126,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   currentPhoto?: string | null;
   review?: ReviewOptions;
 }) {
+  const { ask, dialog: confirmDialog } = useConfirm();
   // A new recipe and every import ask whether you have eaten it; a saved recipe keeps its status.
   const askStatus = !recipe || Boolean(review);
   const initial = useMemo(() => initialForm(recipe, askStatus), [recipe, askStatus]);
@@ -153,6 +158,26 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
+
+  // Going back with the browser during a review keeps the review (with your edits) under "Later
+  // beoordelen" instead of losing it (UX report UC22). Buttons in the form mark it as finished.
+  const finished = useRef(false);
+  const buildRef = useRef<(options?: { requireStatus?: boolean }) => Recipe | null>(() => null);
+  const onAutoSave = review?.onAutoSave;
+  useEffect(() => {
+    if (!onAutoSave) return undefined;
+    const onPop = () => {
+      if (finished.current) return;
+      finished.current = true;
+      const built = buildRef.current({ requireStatus: false });
+      if (!built) return;
+      onAutoSave(built)
+        .then(() => showToast({ message: "Bewaard bij Later beoordelen" }))
+        .catch(() => showToast({ message: "Het recept kon niet bewaard worden voor later." }));
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [onAutoSave]);
 
   useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -327,10 +352,13 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     if (entries.size) nutrition.link([...entries.values()]).catch(() => undefined);
   }
 
+  buildRef.current = build;
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const built = build();
     if (!built) return;
+    finished.current = true;
     keepAutomaticLinks();
     onSave(built, photo);
   }
@@ -338,6 +366,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   async function later() {
     const built = build({ requireStatus: false });
     if (!built || !review?.onLater) return;
+    finished.current = true;
     setLaterBusy(true);
     try {
       await review.onLater(built);
@@ -348,8 +377,14 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     }
   }
 
-  function cancel() {
-    if (dirty && !window.confirm(review ? "Dit recept is nog niet bewaard. Toch sluiten?" : "Je wijzigingen zijn nog niet bewaard. Toch sluiten?")) return;
+  async function cancel() {
+    if (dirty) {
+      const yes = await ask(review
+        ? { title: "Recept niet bewaren?", message: "Dit recept is nog niet bewaard. Kies \"Later beoordelen\" om het te bewaren voor later.", confirm: "Weggooien", cancel: "Verder controleren", destructive: true }
+        : { title: "Wijzigingen weggooien?", message: "Je wijzigingen zijn nog niet bewaard.", confirm: "Weggooien", cancel: "Verder bewerken", destructive: true });
+      if (!yes) return;
+    }
+    finished.current = true;
     onCancel();
   }
 
@@ -525,23 +560,35 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         {review?.onLater && (
           <button className="button-ghost" type="button" onClick={() => void later()} disabled={photoBusy || laterBusy}>{laterBusy ? "Bewaren…" : "Later beoordelen"}</button>
         )}
-        <button className="button-ghost" type="button" onClick={cancel}>Annuleren</button>
+        <button className="button-ghost" type="button" onClick={() => void cancel()}>Annuleren</button>
         {review?.onReject && (
-          <button className="button-ghost is-danger" type="button" onClick={() => { if (window.confirm("Dit geïmporteerde recept niet bewaren?")) review.onReject?.(); }}>Niet bewaren</button>
+          <button
+            className="button-ghost is-danger"
+            type="button"
+            onClick={async () => {
+              if (await ask({ title: "Niet bewaren?", message: "Dit geïmporteerde recept wordt weggegooid.", confirm: "Niet bewaren", cancel: "Verder controleren", destructive: true })) {
+                finished.current = true;
+                review.onReject?.();
+              }
+            }}
+          >
+            Niet bewaren
+          </button>
         )}
         {onDelete && recipe && (
           <button
             className="button-ghost is-danger"
             type="button"
-            onClick={() => {
+            onClick={async () => {
               // BR-REC-08
-              if (window.confirm(`"${recipe.titel.waarde}" verwijderen uit je recepten?`)) onDelete();
+              if (await ask({ title: "Recept verwijderen?", message: `"${recipe.titel.waarde}" verdwijnt uit je recepten, met de foto.`, confirm: "Verwijderen", cancel: "Bewaren", destructive: true })) onDelete();
             }}
           >
             Verwijderen
           </button>
         )}
       </div>
+      {confirmDialog}
     </form>
   );
 }

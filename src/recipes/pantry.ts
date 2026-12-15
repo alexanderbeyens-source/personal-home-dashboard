@@ -4,22 +4,7 @@
 
 import type { Recipe, RecipeIngredient } from "../types";
 import { ingredientKey, preferredKey, singularForms } from "./nutrition";
-
-/** The same ingredient under another name. */
-const SYNONYMS: Record<string, string> = {
-  kippenborst: "kipfilet", kipborst: "kipfilet", kippenfilet: "kipfilet", "chicken breast": "kipfilet",
-  knoflook: "look", knoflookteen: "look", lookteen: "look", "teentje look": "look",
-  lenteui: "bosui", "lente ui": "bosui", "lente-ui": "bosui", sjalotje: "sjalot",
-  krieltje: "kriel", krieltjes: "kriel", "gehakt half om half": "gehakt", "half om half gehakt": "gehakt",
-  "geraspte kaas": "kaas", "gemalen kaas": "kaas", kookroom: "room", slagroom: "room", "verse room": "room",
-  koriandergroen: "koriander", "verse koriander": "koriander", "platte peterselie": "peterselie",
-  "olijfolie extra vierge": "olijfolie", "extra vierge olijfolie": "olijfolie", zonnebloemolie: "olie", arachideolie: "olie",
-  witloof: "witloof", chicon: "witloof", courgettes: "courgette", aubergines: "aubergine",
-  "gepelde tomaten": "tomaten uit blik", tomatenblokjes: "tomaten uit blik", "tomaten in blik": "tomaten uit blik",
-  "rode peper": "chilipeper", "groene peper": "chilipeper", "rode chilipeper": "chilipeper",
-  cherrytomaat: "kerstomaat", cherrytomaatjes: "kerstomaat", kerstomaatjes: "kerstomaat",
-  // Flemish names are resolved by preferredKey (BELGIAN_NL in translate.ts): ajuin → ui, patat → aardappel.
-};
+import { PORTION_WORDS, SYNONYMS } from "./synonyms";
 
 /** Colours and other words that do not change what you need ("rode paprika" is a paprika). */
 const LOOSE_WORDS = new Set(["rode", "groene", "gele", "oranje", "witte", "zwarte", "bruine", "verse", "gedroogde", "gemalen", "hele", "extra", "vierge"]);
@@ -52,8 +37,11 @@ for (const [family, members] of Object.entries(FAMILY_MEMBERS)) for (const membe
 
 /** The name to match an ingredient by: Dutch, singular, without colours, synonyms resolved. */
 export function canonical(name: string): string {
-  const key = preferredKey(name) ?? ingredientKey(name);
+  let key = preferredKey(name) ?? ingredientKey(name);
   if (!key) return "";
+  // "stukje gember" is gember.
+  const first = key.split(" ");
+  if (first.length > 1 && PORTION_WORDS.has(first[0])) key = first.slice(1).join(" ");
   if (SYNONYMS[key]) return SYNONYMS[key];
   const kept = key.split(" ").filter((word) => !LOOSE_WORDS.has(word));
   const base = (kept.length ? kept : key.split(" ")).join(" ");
@@ -96,8 +84,8 @@ export interface PantryMatch {
 }
 
 /**
- * Recipes with at least `minimum` of your ingredients (a family match counts, at half the score),
- * most matches first, then the fewest missing.
+ * Recipes with at least `minimum` of your ingredients (✓ or ≈; a family match counts at half the
+ * score), the fewest missing first, then the largest share you have.
  */
 export function whatCanIMake(recipes: Recipe[], selected: string[], pantry: string[], minimum: number): PantryMatch[] {
   const have = new Set(selected.map(canonical).filter(Boolean));
@@ -133,7 +121,9 @@ export function whatCanIMake(recipes: Recipe[], selected: string[], pantry: stri
     if (haveCount + close < minimum) continue;
     results.push({ recipe, ingredients, have: haveCount, close, missing, optionalMissing, score: haveCount + close / 2 });
   }
-  return results.sort((a, b) => b.score - a.score || a.missing - b.missing || a.recipe.titel.waarde.localeCompare(b.recipe.titel.waarde, "nl"));
+  // What you can make most easily first: the fewest missing, then the largest share you have.
+  const share = (match: PantryMatch) => match.score / Math.max(1, match.have + match.close + match.missing);
+  return results.sort((a, b) => a.missing - b.missing || share(b) - share(a) || b.score - a.score || a.recipe.titel.waarde.localeCompare(b.recipe.titel.waarde, "nl"));
 }
 
 /** Names to suggest while typing: what your recipes and library use, most used first. */
@@ -147,4 +137,18 @@ export function ingredientSuggestions(recipes: Recipe[], extra: Iterable<string>
     if (key && !counts.has(key)) counts.set(key, 0);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "nl")).map(([key]) => key);
+}
+
+/** Names to suggest for what you typed: known names, and synonyms of them ("kippenborst" for kipfilet). */
+export function matchingSuggestions(text: string, suggestions: string[], chosen: string[]) {
+  const query = (canonical(text) || text.trim().toLowerCase());
+  const typed = text.trim().toLowerCase();
+  if (!query) return [];
+  const taken = new Set(chosen.map(canonical));
+  const known = new Set(suggestions);
+  const result = suggestions.filter((name) => name.includes(query) || (typed && name.includes(typed)));
+  for (const [alias, target] of Object.entries(SYNONYMS)) {
+    if (known.has(target) && typed && alias.includes(typed) && !result.includes(alias)) result.push(alias);
+  }
+  return result.filter((name) => !taken.has(canonical(name))).slice(0, 8);
 }

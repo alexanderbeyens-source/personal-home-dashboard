@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAmount, formatQuantity, macroTotals, nextPortions, scaleFactor } from "./scale";
+import { formatAmount, formatQuantity, macroTotals, nextPortions, scaleFactor, scaledName } from "./scale";
 import { parseIngredientLine } from "./units";
 import type { Recipe, RecipeIngredient } from "../types";
 
@@ -61,5 +61,19 @@ describe("nextPortions", () => {
     expect(nextPortions(1, -1)).toBe(0.5);
     expect(nextPortions(0.5, -1)).toBe(0.5);
     expect(nextPortions(2.5, 1)).toBe(3);
+  });
+});
+
+describe("Scenario: kleine hoeveelheden en enkelvoud", () => {
+  it("½ tomaat in plaats van ½ tomaten; meer dan één blijft meervoud", () => {
+    expect(scaledName(ingredient("2 tomaten"), 0.25)).toBe("tomaat");
+    expect(scaledName(ingredient("2 tomaten"), 1)).toBe("tomaten");
+    expect(scaledName(ingredient("2 Tomaten"), 0.5)).toBe("Tomaat");
+    expect(scaledName(ingredient("200 g tomaten"), 0.25)).toBe("tomaten");
+  });
+
+  it("minder dan ⅛ lepel is een snufje; ⅛ wordt een breuk", () => {
+    expect(formatQuantity(ingredient("½ tl kaneel"), 0.125)).toBe("snufje");
+    expect(formatQuantity(ingredient("1 tl kaneel"), 0.125)).toBe("⅛ tl");
   });
 });

@@ -1,3 +1,7 @@
+import { useConfirm } from "../components/ConfirmDialog";
+import { showToast } from "../components/Toast";
+import { copyStoredPhoto } from "../recipes/photo";
+import { RecipeSettings } from "../recipes/Settings";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { AppShell, isRecipesOnly, type PageProps } from "../components/AppShell";
 import { Icon } from "../components/Icon";
@@ -12,7 +16,7 @@ import { RecipeImport, RecipeReview } from "../recipes/RecipeImport";
 import { useNutrition } from "../recipes/useNutrition";
 import { conceptBody, reviewFromConcept, type ReviewInput } from "../recipes/importText";
 import { useRecipeRoute, type RecipeRoute } from "../recipes/navigation";
-import { RecipePhoto, ScoreBadge } from "../recipes/parts";
+import { RecipePhoto, ScoreBadge, photoUrl } from "../recipes/parts";
 import {
   NO_FILTERS,
   belgianToday,
@@ -42,7 +46,7 @@ import { useVariants } from "../recipes/useVariants";
 import { HealthierSheet } from "../recipes/HealthierSheet";
 import { ownRecipeFrom } from "../recipes/healthier";
 import { libraryResolver } from "../recipes/nutrition";
-import { MOMENTS, mondayOf, mondayOfWeekKey, weekKey, type Moment } from "../recipes/planning";
+import { MOMENTS, mondayOf, mondayOfWeekKey, planLabel, weekKey, type Moment } from "../recipes/planning";
 import { useRecipes } from "../recipes/useRecipes";
 import type { Recipe, RecipeTag } from "../types";
 
@@ -111,7 +115,8 @@ const STATUS_OPTIONS: { key: RecipeStatus; label: string }[] = [
 ];
 
 export function RecipesPage(props: PageProps) {
-  const state = useRecipes(props.csrfToken);
+  const { ask, dialog: confirmDialog } = useConfirm();
+  const state = useRecipes(props.csrfToken, (message) => ask({ title: "Al in je recepten", message, confirm: "Toch toevoegen", cancel: "Niet toevoegen" }));
   const { resource, recipes, pending, unsavedIds, photos, photoStatus, mutate, setPhoto, retryPhoto, retryAll, discard, stale } = state;
   const { route, navigate } = useRecipeRoute();
   const [filters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
@@ -137,7 +142,6 @@ export function RecipesPage(props: PageProps) {
   const [makeListFor, setMakeListFor] = useState<string | null>(null);
   const [listNotice, setListNotice] = useState<string | null>(null);
   const [planFor, setPlanFor] = useState<{ id: string; portions: number; versie?: "origineel" | "gezonder" } | null>(null);
-  const [planned, setPlanned] = useState<string | null>(null);
   const [lastMoment, setLastMoment] = useState<Moment>(readMoment);
   const rememberMoment = (moment: Moment) => {
     setLastMoment(moment);
@@ -173,10 +177,14 @@ export function RecipesPage(props: PageProps) {
       for (const key of ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "gegeten", "gemaakt", "score", "favoriet"] as const) {
         if (JSON.stringify(recipe[key]) !== JSON.stringify(existing[key])) (changes as Record<string, unknown>)[key] = recipe[key];
       }
-      if (Object.keys(changes).length) mutate({ type: "update", id: existing.id, changes }, `Gewijzigd: ${recipe.titel.waarde}`);
+      if (Object.keys(changes).length) {
+        mutate({ type: "update", id: existing.id, changes }, `Gewijzigd: ${recipe.titel.waarde}`);
+        showToast({ message: "Bewaard" });
+      }
     } else {
       mutate({ type: "add", recipe, conceptId }, `Toegevoegd: ${recipe.titel.waarde}`);
       if (conceptId) conceptsState.hide(conceptId);
+      showToast({ message: "Recept bewaard" });
     }
     if (photo) setPhoto(recipe.id, photo.data, photo.preview, photo.herkomst ?? "eigen");
     navigate({ view: "detail", id: recipe.id }, { replace: true });
@@ -196,13 +204,29 @@ export function RecipesPage(props: PageProps) {
     content = (
       <>
         <SectionNav active="boodschappen" navigate={navigate} />
-        {shopping.items ? (
-          <ShoppingList shopping={shopping} settings={settings} categoryOf={categoryOf} />
+        {shopping.items || !shopping.resource.error ? (
+          <ShoppingList shopping={shopping} settings={settings} categoryOf={categoryOf} onSettings={() => navigate({ view: "instellingen" })} />
         ) : (
           <Panel title="Boodschappen" icon="check" resource={shopping.resource}>
             <ResourceState loading={shopping.resource.loading} empty="De boodschappenlijst kon niet geladen worden." />
           </Panel>
         )}
+      </>
+    );
+  } else if (route.view === "instellingen") {
+    content = (
+      <>
+        <p className="recipe-back-line">
+          <button type="button" className="recipe-link-button" onClick={() => (window.history.length > 1 ? window.history.back() : navigate({ view: "lijst" }))}>← Terug</button>
+        </p>
+        <RecipeSettings
+          recipes={all}
+          libraryKeys={nutrition.library.keys()}
+          pantry={pantry}
+          settings={settings}
+          csrfToken={props.csrfToken}
+          canSetLimit={!isRecipesOnly(props.user)}
+        />
       </>
     );
   } else if (!recipes) {
@@ -241,6 +265,7 @@ export function RecipesPage(props: PageProps) {
             tagSuggestions={tagNames}
             onApprove={(recipe, photo) => { setReview(null); save(recipe, photo, null); }}
             onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); navigate({ view: "lijst" }, { replace: true }); }}
+            onAutoSave={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); }}
             onCancel={() => setReview(null)}
           />
         ) : (
@@ -287,6 +312,7 @@ export function RecipesPage(props: PageProps) {
             tagSuggestions={tagNames}
             onApprove={(recipe, photo) => { setReview(null); save(recipe, photo, null, base.id); }}
             onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); navigate({ view: "lijst" }, { replace: true }); }}
+            onAutoSave={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); }}
             onCancel={() => setReview(null)}
           />
         ) : (
@@ -330,6 +356,7 @@ export function RecipesPage(props: PageProps) {
           tagSuggestions={tagNames}
           onApprove={(recipe, photo) => save(recipe, photo, null, concept.id)}
           onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, reviewInput)); navigate({ view: "lijst" }, { replace: true }); }}
+          onAutoSave={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, reviewInput)); }}
           onReject={() => {
             conceptsState.reject(concept.id).catch((caught: unknown) => window.alert(caught instanceof Error ? caught.message : "Verwijderen is mislukt."));
             navigate({ view: "lijst" }, { replace: true });
@@ -345,7 +372,7 @@ export function RecipesPage(props: PageProps) {
           recipes={all}
           libraryKeys={nutrition.library.keys()}
           pantry={pantry}
-          onPantry={(lijst) => settings.change([{ type: "setPantry", lijst }])}
+          onSettings={() => navigate({ view: "instellingen" })}
           onAddMissing={(recipe, ids) => addToList(shopping, contributionsFor([{ recipe, porties: recipe.porties?.waarde ?? 1, soort: "maken", datum: today, moment: null, ingredientIds: new Set(ids) }]), pantry, categoryOf)}
           onOpen={(id) => navigate({ view: "detail", id })}
           onBack={() => navigate({ view: "lijst" })}
@@ -392,6 +419,7 @@ export function RecipesPage(props: PageProps) {
             categoryOf={categoryOf}
             onDone={(message) => { setMakeListFor(null); setListNotice(message); }}
             onClose={() => setMakeListFor(null)}
+            onSettings={() => { setMakeListFor(null); navigate({ view: "instellingen" }); }}
           />
         )}
       </>
@@ -399,7 +427,6 @@ export function RecipesPage(props: PageProps) {
   } else if (route.view === "detail" || route.view === "koken") {
     content = !current ? missing : (
       <>
-        {planned && <p className="recipe-help plan-planned" role="status">{planned}</p>}
         <RecipeDetail
           key={current.id}
           recipe={current}
@@ -412,9 +439,9 @@ export function RecipesPage(props: PageProps) {
           onBack={() => navigate({ view: "lijst" })}
           onEdit={() => navigate({ view: "bewerken", id: current.id })}
           onCook={(portions) => { setCookPortions(portions); navigate({ view: "koken", id: current.id }); }}
-          onPlan={(portions) => { setPlanned(null); setPlanFor({ id: current.id, portions }); }}
-          onShop={(portions) => setPlanned(addToList(shopping, contributionsFor([{ recipe: current, porties: portions, soort: "recept", datum: today, moment: null }]), pantry, categoryOf))}
-          onHealthier={() => { setPlanned(null); setHealthierFor(current.id); }}
+          onPlan={(portions) => setPlanFor({ id: current.id, portions })}
+          onShop={(portions) => showToast({ message: addToList(shopping, contributionsFor([{ recipe: current, porties: portions, soort: "recept", datum: today, moment: null }]), pantry, categoryOf), duration: 5000 })}
+          onHealthier={() => setHealthierFor(current.id)}
           onToggleFavorite={() => mutate({ type: "update", id: current.id, changes: { favoriet: !current.favoriet } }, `${current.favoriet ? "Geen favoriet meer" : "Favoriet"}: ${current.titel.waarde}`)}
           onRetryPhoto={() => void retryPhoto(current.id)}
           onMade={(score) => mutate({ type: "made", id: current.id, score, datum: belgianToday() }, `Gemaakt: ${current.titel.waarde}`)}
@@ -433,7 +460,7 @@ export function RecipesPage(props: PageProps) {
               rememberMoment(item.moment);
               planning.change([{ type: "add", item: { ...item, receptId: current.id } }]);
               setPlanFor(null);
-              setPlanned(`Ingepland: ${current.titel.waarde}${item.versie === "gezonder" ? " (gezondere versie)" : ""}.`);
+              showToast({ message: `Ingepland: ${current.titel.waarde}${item.versie === "gezonder" ? " (gezondere versie)" : ""}, ${planLabel(item.datum, item.moment)}.` });
             }}
             onClose={() => setPlanFor(null)}
           />
@@ -448,9 +475,19 @@ export function RecipesPage(props: PageProps) {
             onPlan={() => { setHealthierFor(null); setPlanFor({ id: current.id, portions: current.porties?.waarde ?? 2, versie: "gezonder" }); }}
             onSaveOwn={(variant) => {
               setHealthierFor(null);
-              save(ownRecipeFrom(current, variant, libraryResolver(nutrition.library, nutrition.proposals), newId(), new Date().toISOString()), undefined, null);
+              const own = ownRecipeFrom(current, variant, libraryResolver(nutrition.library, nutrition.proposals), newId(), new Date().toISOString());
+              save(own, undefined, null);
+              showToast({ message: "Eigen recept bewaard: de gezondere versie staat bij je recepten." });
+              // The variant gets a copy of the photo of the original; it is sent once the recipe exists.
+              const url = photoUrl(current);
+              if (url) {
+                void copyStoredPhoto(url).then((photo) => {
+                  if (photo) setPhoto(own.id, photo.data, photo.preview, current.foto?.herkomst ?? "eigen");
+                });
+              }
             }}
             onClose={() => setHealthierFor(null)}
+            onSettings={() => { setHealthierFor(null); navigate({ view: "instellingen" }); }}
           />
         )}
         {route.view === "koken" && (
@@ -589,20 +626,29 @@ export function RecipesPage(props: PageProps) {
       ) : undefined}
     >
       {(failed.length > 0 || [...photoStatus.values()].some((status) => status.state === "fout")) && (
-        <div className="notice-list book-pending" role="alert">
-          {failed.length > 0 && <p><strong>Niet opgeslagen:</strong> {failed.map((change) => change.label).join(" · ")}</p>}
-          {failed.length > 0 && <p className="book-pending-reason">{failed[failed.length - 1].error}</p>}
+        <div className="notice-list book-pending" role={failed.some((change) => change.tijdelijk === false) ? "alert" : "status"}>
+          {failed.length > 0 && <p><strong>Nog niet bewaard:</strong> {failed.map((change) => change.label).join(" · ")}</p>}
+          {failed.length > 0 && <p className="book-pending-reason">{failed[failed.length - 1].error} Je wijziging blijft op dit toestel tot ze bewaard is.</p>}
           {failed.length === 0 && <p><strong>Een foto is niet bewaard.</strong></p>}
           <div className="book-actions">
             <button className="button-primary" type="button" onClick={retryAll}>Opnieuw proberen</button>
             {failed.map((change) => (
-              <button key={change.key} className="button-ghost" type="button" onClick={() => { if (window.confirm(`Wijziging "${change.label}" verwerpen?`)) discard(change.key); }}>
-                Verwerp "{change.label}"
+              <button
+                key={change.key}
+                className="button-ghost"
+                type="button"
+                onClick={async () => {
+                  const yes = await ask({ title: "Wijziging weggooien?", message: `"${change.label}" is nog niet bewaard. Weggooien kan niet ongedaan gemaakt worden.`, confirm: "Weggooien", cancel: "Bewaren", destructive: true });
+                  if (yes) discard(change.key);
+                }}
+              >
+                {failed.length > 1 ? `Weggooien: ${change.label}` : "Wijziging weggooien"}
               </button>
             ))}
           </div>
         </div>
       )}
+      {confirmDialog}
       {content}
     </AppShell>
   );

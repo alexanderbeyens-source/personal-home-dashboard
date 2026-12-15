@@ -2013,3 +2013,52 @@ h2 .recipe-origin { font-size: 13px; vertical-align: middle; }
 .healthier-actions .button-primary, .healthier-actions .button-ghost { flex: 1 1 auto; min-height: 44px; }
 .healthier-actions .recipe-link-button { min-height: 44px; }
 .recipe-link-button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+
+/* ---------- Confirm dialog and toast (shared) ---------- */
+.confirm-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel); color: var(--text);
+  box-shadow: var(--shadow);
+}
+.confirm-dialog::backdrop { background: var(--overlay); }
+.confirm-inner { display: grid; gap: 12px; padding: 20px; }
+.confirm-inner h2 { margin: 0; font-size: 1.125rem; }
+.confirm-text { color: var(--text-soft); font-size: 0.9375rem; }
+.confirm-text p { margin: 0; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.button-primary.is-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger-line); }
+.button-primary.is-danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+.toast-region {
+  position: fixed; z-index: 60;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  width: min(480px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.toast {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 8px 8px 16px; min-height: 52px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--raised); color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 0.9375rem;
+  pointer-events: auto;
+  animation: toast-in 160ms ease-out;
+}
+.toast-undo {
+  min-height: 44px; padding: 0 12px;
+  border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--accent);
+  font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.toast-undo:hover { background: var(--accent-soft); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 759px) {
+  /* Above the tab bar on the phone. */
+  .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

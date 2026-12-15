@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { Recipe } from "../types";
-import { DEFAULT_PANTRY, canonical, ingredientSuggestions, whatCanIMake, type MatchState } from "./pantry";
+import { canonical, ingredientSuggestions, matchingSuggestions, whatCanIMake, type MatchState } from "./pantry";
 
 const STORAGE_KEY = "northstar.recepten.maken";
 
@@ -27,6 +27,8 @@ function loadSettings(): Settings {
   }
 }
 
+const MISSING_SHOWN = 5;
+
 const STATE_TEXT: Record<Exclude<MatchState, "voorraad">, { mark: string; label: string }> = {
   heb: { mark: "✓", label: "heb je" },
   bijna: { mark: "≈", label: "bijna: iets gelijkaardigs" },
@@ -34,15 +36,17 @@ const STATE_TEXT: Record<Exclude<MatchState, "voorraad">, { mark: string; label:
 };
 
 /** An input that adds names as chips, with suggestions from your own recipes. */
-function IngredientPicker({ label, values, suggestions, onChange, placeholder }: { label: string; values: string[]; suggestions: string[]; onChange: (values: string[]) => void; placeholder: string }) {
+export function IngredientPicker({ label, values, suggestions, onChange, placeholder }: { label: string; values: string[]; suggestions: string[]; onChange: (values: string[]) => void; placeholder: string }) {
   const [text, setText] = useState("");
   const id = useId();
-  const query = canonical(text) || text.trim().toLowerCase();
-  const matches = query ? suggestions.filter((name) => name.includes(query) && !values.includes(name)).slice(0, 8) : [];
+  const typed = text.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 60);
+  const matches = matchingSuggestions(text, suggestions, values);
 
+  // Kept as you typed it ("kippenborst"); matching uses the canonical name, so no double chips.
   function add(name: string) {
-    const key = canonical(name);
-    if (key && !values.includes(key)) onChange([...values, key]);
+    const clean = name.trim().toLowerCase().replace(/\s+/g, " ");
+    const key = canonical(clean);
+    if (key && !values.some((value) => canonical(value) === key)) onChange([...values, clean]);
     setText("");
   }
 
@@ -62,8 +66,8 @@ function IngredientPicker({ label, values, suggestions, onChange, placeholder }:
           {matches.map((name) => <li key={name}><button type="button" onClick={() => add(name)}>{name}</button></li>)}
         </ul>
       )}
-      {text.trim() && !matches.includes(query) && !values.includes(query) && (
-        <button type="button" className="button-ghost recipe-picker-add" onClick={() => add(text)}>"{query}" toevoegen</button>
+      {typed && !matches.includes(typed) && !values.some((value) => canonical(value) === canonical(typed)) && (
+        <button type="button" className="button-ghost recipe-picker-add" onClick={() => add(text)}>"{typed}" toevoegen</button>
       )}
       {values.length > 0 && (
         <ul className="recipe-picker-chosen" aria-label={`Gekozen: ${label.replace(/\?$/, "")}`}>
@@ -79,12 +83,13 @@ function IngredientPicker({ label, values, suggestions, onChange, placeholder }:
   );
 }
 
-export function WhatCanIMake({ recipes, libraryKeys, pantry, onPantry, onAddMissing, onOpen, onBack }: {
+export function WhatCanIMake({ recipes, libraryKeys, pantry, onSettings, onAddMissing, onOpen, onBack }: {
   recipes: Recipe[];
   libraryKeys: Iterable<string>;
   /** The shared pantry (instellingen.json, BR-REC-76). */
   pantry: string[];
-  onPantry: (pantry: string[]) => void;
+  /** Opens Instellingen, where the pantry is changed. */
+  onSettings: () => void;
   /** "Ontbrekende op lijst": the missing ingredients of a recipe on the shopping list. */
   onAddMissing?: (recipe: Recipe, ingredientIds: string[]) => string;
   onOpen: (id: string) => void;
@@ -93,6 +98,7 @@ export function WhatCanIMake({ recipes, libraryKeys, pantry, onPantry, onAddMiss
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const { selected, minimum } = settings;
   const [added, setAdded] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const update = (changes: Partial<Settings>) => setSettings((current) => ({ ...current, ...changes }));
 
   useEffect(() => {
@@ -118,17 +124,15 @@ export function WhatCanIMake({ recipes, libraryKeys, pantry, onPantry, onAddMiss
           <button type="button" className="button-ghost" aria-label="Eén minder" disabled={minimum <= 1} onClick={() => update({ minimum: minimum - 1 })}>−</button>
           <output aria-live="polite">{minimum}</output>
           <button type="button" className="button-ghost" aria-label="Eén meer" disabled={minimum >= 10} onClick={() => update({ minimum: minimum + 1 })}>+</button>
-          <span>van je ingrediënten</span>
+          <span>van je ingrediënten (✓ of ≈)</span>
         </div>
         <button type="button" className={`recipe-chip${onlyNew ? " is-active" : ""}`} aria-pressed={onlyNew} onClick={() => setOnlyNew((value) => !value)}>Iets nieuws</button>
         {selected.length > 0 && <button type="button" className="button-ghost" onClick={() => update({ selected: [] })}>Alles wissen</button>}
       </div>
-      <details className="recipe-pantry">
-        <summary>Basisvoorraad ({pantry.length}): telt niet mee</summary>
-        <p className="recipe-help">Wat je altijd in huis hebt. Het telt niet als "heb je" en niet als "ontbreekt", en komt niet vanzelf op de boodschappenlijst.</p>
-        <IngredientPicker label="Basisvoorraad" values={pantry} suggestions={suggestions} onChange={onPantry} placeholder="bv. mosterd" />
-        <button type="button" className="button-ghost" onClick={() => onPantry(DEFAULT_PANTRY)}>Standaard terugzetten</button>
-      </details>
+      <p className="recipe-help recipe-pantry-line">
+        Basisvoorraad telt niet mee ({pantry.length}: {pantry.slice(0, 4).join(", ")}{pantry.length > 4 ? ", …" : ""}).{" "}
+        <button type="button" className="recipe-link-button" onClick={onSettings}>Aanpassen</button>
+      </p>
 
       <p className="visually-hidden" role="status" aria-live="polite">{selected.length ? `${results.length} recepten` : ""}</p>
       {!selected.length ? (
@@ -149,11 +153,21 @@ export function WhatCanIMake({ recipes, libraryKeys, pantry, onPantry, onAddMiss
                   </small>
                 </a>
                 <ul className="recipe-make-ingredients">
-                  {(["heb", "bijna", "mist"] as const).map((state) => shown(state).map((name) => (
-                    <li key={`${state}-${name}`} className={`is-${state}`}>
-                      <span aria-hidden="true">{STATE_TEXT[state].mark}</span> {name}<span className="visually-hidden"> ({STATE_TEXT[state].label})</span>
-                    </li>
-                  )))}
+                  {(["heb", "bijna", "mist"] as const).map((state) => {
+                    // Long recipes: the first missing ones, and how many more.
+                    const names = shown(state);
+                    const visible = state === "mist" && !open[match.recipe.id] ? names.slice(0, MISSING_SHOWN) : names;
+                    return [
+                      ...visible.map((name) => (
+                        <li key={`${state}-${name}`} className={`is-${state}`}>
+                          <span aria-hidden="true">{STATE_TEXT[state].mark}</span> {name}<span className="visually-hidden"> ({STATE_TEXT[state].label})</span>
+                        </li>
+                      )),
+                      ...(visible.length < names.length ? [
+                        <li key={`${state}-meer`}><button type="button" className="recipe-link-button" onClick={() => setOpen((current) => ({ ...current, [match.recipe.id]: true }))}>+{names.length - visible.length} meer</button></li>,
+                      ] : []),
+                    ];
+                  })}
                   {shown("heb", true).concat(shown("bijna", true)).map((name) => <li key={`opt-${name}`} className="is-heb"><span aria-hidden="true">✓</span> {name} <small>(optioneel)</small></li>)}
                   {shown("mist", true).map((name) => <li key={`optmist-${name}`} className="is-optional"><span aria-hidden="true">–</span> {name} <small>(optioneel, ontbreekt)</small></li>)}
                 </ul>

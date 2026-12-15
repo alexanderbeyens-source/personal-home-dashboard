@@ -216,7 +216,7 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
 }
 
 /** The monthly limit and this month's use; free Gemini input may be used by Google (BR-REC-33). */
-function AiSettings({ status, csrfToken, canSetLimit, onChanged }: { status: NonNullable<ReturnType<typeof useAiStatus>["data"]>; csrfToken: string; canSetLimit: boolean; onChanged: () => void }) {
+export function AiSettings({ status, csrfToken, canSetLimit, onChanged }: { status: NonNullable<ReturnType<typeof useAiStatus>["data"]>; csrfToken: string; canSetLimit: boolean; onChanged: () => void }) {
   const [value, setValue] = useState(String(status.limiet));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -278,13 +278,14 @@ type SourcePhotoState = { state: "geen" } | { state: "laden" } | { state: "klaar
  * Step 2: the review. The recipe opens in the editor with every value and its origin; it is
  * only saved on "Goedkeuren". The source photo is fetched and compressed in the meantime.
  */
-export function RecipeReview({ review, csrfToken, nutrition, tagSuggestions, onApprove, onLater, onReject, onCancel }: {
+export function RecipeReview({ review, csrfToken, nutrition, tagSuggestions, onApprove, onLater, onAutoSave, onReject, onCancel }: {
   review: ReviewInput;
   tagSuggestions?: string[];
   csrfToken: string;
   nutrition: NutritionState;
   onApprove: (recipe: Recipe, photo: PhotoChoice | undefined) => void;
   onLater?: ReviewOptions["onLater"];
+  onAutoSave?: ReviewOptions["onAutoSave"];
   onReject?: () => void;
   onCancel: () => void;
 }) {
@@ -327,7 +328,7 @@ export function RecipeReview({ review, csrfToken, nutrition, tagSuggestions, onA
         recipe={review.recipe}
         onSave={onApprove}
         onCancel={onCancel}
-        review={{ initialPhoto, onLater, onReject, suggestedCuisine: review.suggestie ?? null }}
+        review={{ initialPhoto, onLater, onAutoSave, onReject, suggestedCuisine: review.suggestie ?? null }}
         nutrition={nutrition}
         tagSuggestions={tagSuggestions}
       />

@@ -131,6 +131,7 @@ export const RESPONSE_SCHEMA = {
     },
     keuken: { type: "object", properties: { naam: nullable("string"), betrouwbaarheid: { type: "string", enum: RELIABILITY } }, required: ["naam", "betrouwbaarheid"] },
     namenNl: { type: "array", items: { type: "object", properties: { regel: { type: "string" }, naam: { type: "string" } }, required: ["regel", "naam"] } },
+    stappenNl: { type: "array", items: { type: "string" } },
   },
   required: ["isRecept", "titel", "porties", "voorbereidingMinuten", "totaalMinuten", "ingredienten", "stappen", "geschat", "keuken", "namenNl"],
 };
@@ -145,6 +146,7 @@ export const INSTRUCTIONS = [
   "- Titel, porties en tijden: neem ze over als ze er staan. Staan ze er niet, maar kun je ze redelijk schatten, vul ze dan in en zet het veld in \"geschat\" met een betrouwbaarheid (hoog, midden of laag). Kun je het niet schatten, gebruik null.",
   "- \"keuken\": de keuken van het gerecht in het Nederlands in kleine letters (bv. \"italiaans\", \"mexicaans\", \"aziatisch\", \"indisch\", \"belgisch\"), of null bij twijfel.",
   "- \"namenNl\": voor elke ingrediëntregel die NIET in het Nederlands staat: de regel precies zoals in \"ingredienten\" en de naam van het ingrediënt in het Nederlands zoals in België gebruikelijk, zonder hoeveelheid, eenheid of bereiding (bv. regel \"2 cups chopped onion\", naam \"ui\"). Merknamen en productnamen vertaal je niet (\"Philadelphia cream cheese\" wordt \"Philadelphia roomkaas\", \"Sriracha\" blijft \"Sriracha\"). Regels die al in het Nederlands staan, laat je weg.",
+  "- \"stappenNl\": staan de stappen NIET in het Nederlands, geef dan dezelfde stappen vertaald naar het Nederlands zoals in België gebruikelijk, in dezelfde volgorde en evenveel als in \"stappen\", zonder iets toe te voegen of weg te laten; reken ook hier niets om. Staan ze al in het Nederlands, geef een lege lijst.",
   "- Staat er geen recept in de bron, zet isRecept op false en laat de lijsten leeg.",
 ].join("\n");
 
@@ -195,8 +197,20 @@ export function parseAnswer(json) {
     geschat,
     keuken: keukenNaam && RELIABILITY.includes(answer.keuken?.betrouwbaarheid) && /^[a-z -]+$/.test(keukenNaam) ? { naam: keukenNaam, betrouwbaarheid: answer.keuken.betrouwbaarheid } : null,
     namenNl: dutchNames(answer.namenNl, ingredienten),
+    stappenNl: dutchSteps(answer.stappenNl, stappen),
     afgekapt: candidate?.finishReason === "MAX_TOKENS",
   };
+}
+
+/**
+ * The Dutch steps the AI gave: only when there are exactly as many as there are steps (otherwise
+ * they cannot be matched one to one), and only when at least one differs from the original.
+ */
+function dutchSteps(value, stappen) {
+  if (!Array.isArray(value) || value.length !== stappen.length || !stappen.length) return null;
+  const steps = value.map((line) => cleanLine(line, 2000).replace(/^\d+[.)]\s*/, ""));
+  if (steps.some((line) => !line)) return null;
+  return steps.some((line, index) => line.toLowerCase() !== stappen[index].toLowerCase()) ? steps : null;
 }
 
 /**

@@ -8,7 +8,7 @@
 
 import { validateRules, validateThreshold } from "./healthier.js";
 
-export const CATEGORIES = ["groenten-fruit", "vlees-vis", "zuivel-eieren", "brood", "droge-voeding", "conserven", "diepvries", "kruiden-sauzen", "overige"];
+export const CATEGORIES = ["groenten-fruit", "vlees-vis", "zuivel-eieren", "brood", "droge-voeding", "conserven", "diepvries", "kruiden-sauzen", "huishouden", "overige"];
 export const KINDS = ["planning", "recept", "maken", "los"];
 export const MOMENTS = ["ontbijt", "lunch", "diner", "snack"];
 export const MAX_OPERATIONS = 50;

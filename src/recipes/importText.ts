@@ -5,7 +5,7 @@
 
 import type { AiDraft, Betrouwbaarheid, Recipe, RecipeConcept, RecipeImportDraft, Veld } from "../types";
 import { shortId, sourceTypeFromUrl } from "./recipes";
-import { cleanLine, parseIngredients, parseSteps } from "./units";
+import { cleanLine, convertTemperatures, parseIngredients, parseSteps } from "./units";
 
 export interface SplitText {
   titel: string | null;
@@ -216,6 +216,18 @@ function withDutchNames(ingredients: Recipe["ingredienten"], names: Record<strin
   });
 }
 
+/** Uses the Dutch steps the AI gave (label "vertaald", the source step kept as the original). */
+export function withDutchSteps(steps: Recipe["stappen"], dutch: string[] | null | undefined): Recipe["stappen"] {
+  if (!dutch || dutch.length !== steps.length) return steps;
+  return steps.map((step, index) => {
+    const text = cleanLine(dutch[index] ?? "");
+    const original = step.tekst.origineel ?? step.tekst.waarde;
+    if (!text || sameText(text, original)) return step;
+    const converted = convertTemperatures(text);
+    return { ...step, tekst: { waarde: converted.tekst.slice(0, 2000), herkomst: "vertaald" as const, origineel: original } };
+  });
+}
+
 export function reviewFromAi(ai: AiDraft, linkDraft: RecipeImportDraft | null, pastedText: string, typedUrl: string, id: string): ReviewInput {
   const base = reviewFromImport(linkDraft ? { ...linkDraft, gestructureerd: true, ingredienten: ai.ingredienten, stappen: ai.stappen } : null, pastedText, typedUrl, id);
   const field = <T,>(waarde: T | null, key: keyof AiDraft["geschat"]): Veld<T> | null => {
@@ -231,7 +243,7 @@ export function reviewFromAi(ai: AiDraft, linkDraft: RecipeImportDraft | null, p
     porties: field(ai.porties, "porties"),
     tijden: { voorbereiding: field(ai.tijden.voorbereiding, "voorbereiding"), totaal: field(ai.tijden.totaal, "totaal") },
     ingredienten: withDutchNames(parseIngredients(ai.ingredienten.join("\n"), shortId, "bron"), ai.namenNl ?? {}),
-    stappen: parseSteps(ai.stappen.join("\n"), "bron"),
+    stappen: withDutchSteps(parseSteps(ai.stappen.join("\n"), "bron"), ai.stappenNl),
   };
   const notes = [
     "Gelezen met AI (Gemini): controleer alles, AI kan zich vergissen.",

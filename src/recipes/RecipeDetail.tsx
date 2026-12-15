@@ -5,7 +5,7 @@ import { HerkomstLabel, HerkomstLegend, RecipePhoto, ScoreBadge } from "./parts"
 import { MadeToday } from "./MadeToday";
 import { formatMinutes, sourceLabel, statusLabel } from "./recipes";
 import { tagLabel } from "./tags";
-import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor } from "./scale";
+import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor, scaledName } from "./scale";
 import type { PhotoStatus } from "./useRecipes";
 import { incompleteNotes, missingMacros } from "./nutrition";
 
@@ -147,7 +147,7 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
                   <li key={ingredient.id}>
                     <span className="recipe-amount">{formatQuantity(ingredient, factor)}</span>
                     <span>
-                      {ingredient.naam.waarde}{" "}<HerkomstLabel value={ingredient.naam} />
+                      {scaledName(ingredient, factor)}{" "}<HerkomstLabel value={ingredient.naam} />
                       {ingredient.optioneel && <span className="recipe-muted"> (optioneel)</span>}
                       {" "}<HerkomstLabel value={ingredient.hoeveelheid} />
                     </span>

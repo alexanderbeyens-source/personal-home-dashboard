@@ -205,6 +205,8 @@ export interface PendingRecipeChange {
   operation: RecipeOperation;
   label: string;
   error: string | null;
+  /** The error passes by itself (offline, server waking up): it is retried automatically. */
+  tijdelijk?: boolean;
 }
 
 export const OPERATION_PATHS: Record<RecipeOperation["type"], string> = {
@@ -242,7 +244,7 @@ export function loadPending(): PendingRecipeChange[] {
     return value
       .filter((entry) => entry && typeof entry.key === "string" && typeof entry.label === "string" && entry.operation && OPERATION_PATHS[entry.operation.type as RecipeOperation["type"]])
       // After a reload nothing is in flight any more: everything left is unsaved.
-      .map((entry) => ({ ...entry, error: entry.error ?? "Niet opgeslagen voor het herladen." }));
+      .map((entry) => ({ ...entry, error: entry.error ?? "Niet bewaard voor het herladen.", tijdelijk: entry.error ? entry.tijdelijk === true : true }));
   } catch {
     return [];
   }

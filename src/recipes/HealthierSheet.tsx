@@ -3,10 +3,12 @@
 // and you switch each swap on or off. The forbidden swaps and the portion threshold are edited in
 // the same sheet, so the rest of the app stays as it is.
 
+import { useConfirm } from "../components/ConfirmDialog";
 import { useEffect, useMemo, useState } from "react";
 import type { MacroKey, Recipe } from "../types";
 import { HerkomstLabel } from "./parts";
 import { Sheet } from "./Sheet";
+import { SyncStatus } from "./SyncStatus";
 import { formatNumber } from "./scale";
 import { libraryResolver } from "./nutrition";
 import {
@@ -48,7 +50,8 @@ function effectText(effect: MacroValues | null | undefined) {
   return parts.length ? parts.join(" · ") : "effect onbekend";
 }
 
-function RulesBlock({ settings }: { settings: SettingsState }) {
+/** The rules for "Gezonder maken" (BR-REC-80), on the Instellingen screen. */
+export function RulesBlock({ settings }: { settings: SettingsState }) {
   const rules = rulesOf(settings.items ?? undefined);
   const threshold = thresholdOf(settings.items ?? undefined);
   const [van, setVan] = useState("");
@@ -84,8 +87,7 @@ function RulesBlock({ settings }: { settings: SettingsState }) {
   }
 
   return (
-    <details className="healthier-rules">
-      <summary>Regels</summary>
+    <div className="healthier-rules">
       <p className="recipe-help">De AI houdt zich aan deze regels, en de app controleert ze ook zelf.</p>
       <ul>
         {rules.map((rule) => (
@@ -106,11 +108,11 @@ function RulesBlock({ settings }: { settings: SettingsState }) {
         <span><input type="number" inputMode="numeric" min={300} max={2000} step={10} value={kcal} onChange={(event) => setKcal(event.target.value)} onBlur={saveThreshold} /> kcal per portie</span>
       </label>
       {error && <p className="book-error" role="alert">{error}</p>}
-    </details>
+    </div>
   );
 }
 
-export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToken, onPlan, onSaveOwn, onClose }: {
+export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToken, onPlan, onSaveOwn, onClose, onSettings }: {
   recipe: Recipe;
   variants: VariantsState;
   settings: SettingsState;
@@ -121,9 +123,12 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
   /** "Opslaan als eigen recept". */
   onSaveOwn: (variant: Variant) => void;
   onClose: () => void;
+  /** Opens Instellingen, where the rules are changed. */
+  onSettings?: () => void;
 }) {
   const ai = useAiStatus();
   const availability = aiAvailability(ai.data);
+  const { ask, dialog: confirmDialog } = useConfirm();
   const [fresh, setFresh] = useState<Variant | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +146,7 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
   const byId = new Map(recipe.ingredienten.map((ingredient) => [ingredient.id, ingredient]));
 
   async function make(opnieuw: boolean) {
-    if (opnieuw && !window.confirm(`Een nieuw voorstel vervangt dit voorstel en gebruikt 1 AI-aanroep${left !== null ? ` (nog ${left} deze maand)` : ""}. Doorgaan?`)) return;
+    if (opnieuw && !(await ask({ title: "Nieuw voorstel maken?", message: `Een nieuw voorstel vervangt dit voorstel en gebruikt 1 AI-aanroep${left !== null ? ` (nog ${left} deze maand)` : ""}.`, confirm: "Nieuw voorstel", cancel: "Dit voorstel houden" }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -253,12 +258,18 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
               )}
             </ul>
             {variant.weggelaten > 0 && <p className="recipe-help">{variant.weggelaten} {variant.weggelaten === 1 ? "voorstel" : "voorstellen"} weggelaten: verboden ruiling.</p>}
-            {variants.pendingCount > 0 && <p className="recipe-help" role="status">{variants.error ?? "Bewaren…"}</p>}
+            <SyncStatus state={variants} />
           </section>
           {!availability.ok && availability.reden && <p className="recipe-help" role="status">Opnieuw genereren kan nu niet: {availability.reden}</p>}
         </>
       )}
-      <RulesBlock settings={settings} />
+      {onSettings && (
+        <p className="recipe-help">
+          {rulesOf(settings.items ?? undefined).length} {rulesOf(settings.items ?? undefined).length === 1 ? "verboden ruiling" : "verboden ruilingen"}.{" "}
+          <button type="button" className="recipe-link-button" onClick={onSettings}>Regels aanpassen</button>
+        </p>
+      )}
+      {confirmDialog}
     </Sheet>
   );
 }

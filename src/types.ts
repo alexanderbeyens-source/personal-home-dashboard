@@ -716,6 +716,8 @@ export interface Recipe {
   /** 0–10, one decimal. */
   score: number | null;
   favoriet: boolean;
+  /** The recipe this one is based on (a healthier variant of it); null or absent otherwise. */
+  basis?: string | null;
   aangemaakt: string | null;
   gewijzigd: string | null;
   /** Reserved for "gezondere variant" (not in v1). */
@@ -853,6 +855,8 @@ export interface AiDraft {
   keuken: { naam: string; betrouwbaarheid: Betrouwbaarheid } | null;
   /** Dutch ingredient names, keyed by ingredient line (only lines not already in Dutch; brand names kept). */
   namenNl?: Record<string, string>;
+  /** The steps in Dutch, as many as `stappen` and in the same order (null when they were already Dutch). */
+  stappenNl?: string[] | null;
   /** The answer was cut off (too long): check the end. */
   afgekapt: boolean;
 }

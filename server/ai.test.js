@@ -120,6 +120,15 @@ describe("AI-verzoek en antwoord", () => {
     expect(parseAnswer(answer(RECIPE)).namenNl).toEqual({});
   });
 
+  it("Nederlandse stappen: alleen als het er evenveel zijn en ze verschillen", () => {
+    const english = { ...RECIPE, stappen: ["Boil the pasta.", "Mix everything at 350°F."] };
+    expect(parseAnswer(answer({ ...english, stappenNl: ["1. Kook de pasta.", "Meng alles op 350°F."] })).stappenNl).toEqual(["Kook de pasta.", "Meng alles op 350°F."]);
+    expect(parseAnswer(answer({ ...english, stappenNl: ["Kook de pasta."] })).stappenNl).toBeNull();
+    expect(parseAnswer(answer({ ...english, stappenNl: ["Kook de pasta.", " "] })).stappenNl).toBeNull();
+    expect(parseAnswer(answer({ ...RECIPE, stappenNl: ["Kook de pasta.", "Meng alles."] })).stappenNl).toBeNull();
+    expect(parseAnswer(answer(RECIPE)).stappenNl).toBeNull();
+  });
+
   it("geen recept of geen JSON: een duidelijke fout", () => {
     expect(() => parseAnswer(answer({ ...RECIPE, isRecept: false }))).toThrow(/geen recept/);
     expect(() => parseAnswer({ candidates: [{ content: { parts: [{ text: "Sorry" }] } }] })).toThrow();

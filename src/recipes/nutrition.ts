@@ -8,6 +8,7 @@
 // silently showing too little.
 
 import type { Betrouwbaarheid, Food, Herkomst, LibraryEntry, MacroKey, Macros, Recipe, RecipeIngredient, Veld } from "../types";
+import { synonymOf } from "./synonyms";
 import { belgianName, translateName } from "./translate";
 
 export const MACRO_KEYS: MacroKey[] = ["kcal", "eiwit", "koolhydraten", "vet"];
@@ -63,6 +64,11 @@ export function keyCandidates(name: string): string[] {
   // existing link under the Flemish name keeps working.
   const flemish = belgianName(key);
   if (flemish) candidates.push(ingredientKey(flemish));
+  // The same ingredient under another name ("kippenborst" → "kipfilet"), after the name itself.
+  for (const candidate of [...candidates]) {
+    const synonym = synonymOf(candidate);
+    if (synonym) candidates.push(synonym);
+  }
   return [...new Set(candidates.filter(Boolean))];
 }
 

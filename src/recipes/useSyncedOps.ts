@@ -21,6 +21,28 @@ export interface SyncedData {
   updatedAt: string;
 }
 
+/** offline: no network; waiting: the server has not taken them yet; saving: on their way; saved: nothing waits. */
+export type Connection = "offline" | "waiting" | "saving" | "saved";
+
+/** Asks the app to check the session again (it does so by itself too, with a growing pause). */
+export function requestSessionRetry() {
+  window.dispatchEvent(new Event("northstar:session-retry"));
+}
+
+function useOnline() {
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  return online;
+}
+
 export function readStored<T>(key: string, fallback: T): T {
   try {
     return (JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null) ?? fallback;
@@ -80,6 +102,7 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
   const [pending, setPending] = useState<Pending<O>[]>(() => loadPending<O>(pendingKey));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const online = useOnline();
   const pendingRef = useRef(pending);
   const sendingRef = useRef(false);
   const timer = useRef<number | null>(null);
@@ -150,7 +173,11 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
 
   useEffect(() => {
     const retry = () => {
-      if (pendingRef.current.length) void flush();
+      if (!pendingRef.current.length) return;
+      // Without a confirmed session (started offline or while the server woke up), ask the app
+      // to check it again: once it is confirmed, the changes go out by themselves (BR-REC-73).
+      if (!csrfToken) requestSessionRetry();
+      else void flush();
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") retry();
@@ -165,7 +192,7 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
       window.clearInterval(interval);
       if (timer.current !== null) window.clearTimeout(timer.current);
     };
-  }, [flush]);
+  }, [flush, csrfToken]);
 
   /** Applies operations at once and sends them after a short pause, together. */
   const change = useCallback((operations: O[]) => {
@@ -188,7 +215,11 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
     // Without a confirmed session nothing can be sent yet: say so instead of "Bewaren…".
     error: error ?? (!csrfToken && pending.length ? "Ze wachten op dit toestel tot de server bereikbaar is." : null),
     change,
-    retry: () => void flush(),
+    retry: () => {
+      if (!csrfToken) requestSessionRetry();
+      else void flush();
+    },
+    connection: (!pending.length ? "saved" : !online ? "offline" : sending ? "saving" : !csrfToken || error ? "waiting" : "saving") as Connection,
     /** A newer server answer that came from elsewhere (the AI route that stores a proposal). */
     accept: setSaved as (data: D) => void,
   };
@@ -202,6 +233,7 @@ export type SyncedState<L, O> = {
   pendingCount: number;
   sending: boolean;
   error: string | null;
+  connection: Connection;
   change: (operations: O[]) => void;
   retry: () => void;
 };
