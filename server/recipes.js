@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { serializeUsage, validateUsageEntry } from "./ai.js";
 import { localDate, parseScore } from "./books.js";
+import { applyPlanOperations, serializePlan, validatePlanItem } from "./planning.js";
 
 // Recipes (tab Recepten) stored in the private data repository (northstar-data), next to
 // books.json: recepten/recepten.json for the recipes and recepten/fotos/ for compressed photos
@@ -593,6 +594,8 @@ const CONCEPTS_FILE = { name: "concepten.json", key: "concepten", validate: vali
 const LIBRARY_FILE = { name: "ingredienten.json", key: "ingredienten", validate: validateLibraryEntry, serialize: serializeLibrary };
 // The AI counter and limit (phase 5): see server/ai.js.
 const USAGE_FILE = { name: "ai-gebruik.json", key: "gebruik", validate: validateUsageEntry, serialize: serializeUsage };
+// The week planning (v2, fase 1a): see server/planning.js.
+const PLAN_FILE = { name: "weekplanning.json", key: "items", validate: validatePlanItem, serialize: serializePlan };
 
 // ---------- Photos ----------
 
@@ -715,6 +718,17 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     })).value;
   }
 
+  const getPlan = (options) => getFile(PLAN_FILE, options);
+
+  /** A batch of week-planning operations, one commit (BR-REC-63..67). */
+  async function applyPlan(operations) {
+    const nowIso = new Date(now()).toISOString();
+    return (await commitFile(PLAN_FILE, (list) => {
+      const result = applyPlanOperations(list, operations, nowIso, localDate(now()));
+      return { list: result.items, message: result.message };
+    })).value;
+  }
+
   async function applyConcept(operation) {
     const nowIso = new Date(now()).toISOString();
     return (await commitFile(CONCEPTS_FILE, (list) => {
@@ -803,5 +817,5 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     change: async (change) => (await commitFile(USAGE_FILE, change)).value.gebruik,
   };
 
-  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, listImportDir, readBlob, usage };
+  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, getPlan, applyPlan, listImportDir, readBlob, usage };
 }

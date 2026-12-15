@@ -39,7 +39,7 @@ export function PortionStepper({ portions, onChange, base }: { portions: number;
   );
 }
 
-export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto, onMade }: {
+export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onPlan, onToggleFavorite, onBack, onRetryPhoto, onMade }: {
   recipe: Recipe;
   today: string;
   onMade: (score: number | null) => void;
@@ -52,6 +52,8 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
   photoStatus: PhotoStatus | undefined;
   onEdit: () => void;
   onCook: (portions: number) => void;
+  /** "Plan in" in the week planning (v2), with the portions shown. */
+  onPlan?: (portions: number) => void;
   onToggleFavorite: () => void;
   onBack: () => void;
   onRetryPhoto: () => void;
@@ -116,6 +118,7 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
           )}
           <div className="book-actions recipe-detail-actions">
             <button type="button" className="button-primary" onClick={() => onCook(portions)}><Icon name="flame" size={17} /> Kookmodus</button>
+            {onPlan && <button type="button" className="button-ghost" onClick={() => onPlan(portions)}><Icon name="calendar" size={16} /> Plan in</button>}
             <button type="button" className={`button-ghost recipe-fav${recipe.favoriet ? " is-active" : ""}`} aria-pressed={recipe.favoriet} onClick={onToggleFavorite}>
               <Icon name="star" size={16} /> {recipe.favoriet ? "Favoriet" : "Maak favoriet"}
             </button>
