@@ -3,10 +3,15 @@
 // and you switch each swap on or off. The forbidden swaps and the portion threshold are edited in
 // the same sheet, so the rest of the app stays as it is.
 
+import { Icon } from "../components/Icon";
+import { Linker } from "./NutritionPanel";
+import { computeMacros } from "./nutrition";
+import { useConfirm } from "../components/ConfirmDialog";
 import { useEffect, useMemo, useState } from "react";
 import type { MacroKey, Recipe } from "../types";
 import { HerkomstLabel } from "./parts";
 import { Sheet } from "./Sheet";
+import { SyncStatus } from "./SyncStatus";
 import { formatNumber } from "./scale";
 import { libraryResolver } from "./nutrition";
 import {
@@ -19,6 +24,7 @@ import {
   type ForbiddenRule,
   type MacroValues,
   type Variant,
+  variantIngredients,
 } from "./healthier";
 import { AiError, aiAvailability, aiHealthier, useAiStatus } from "./useAi";
 import type { NutritionState } from "./useNutrition";
@@ -48,7 +54,8 @@ function effectText(effect: MacroValues | null | undefined) {
   return parts.length ? parts.join(" · ") : "effect onbekend";
 }
 
-function RulesBlock({ settings }: { settings: SettingsState }) {
+/** The rules for "Gezonder maken" (BR-REC-80), on the Instellingen screen. */
+export function RulesBlock({ settings }: { settings: SettingsState }) {
   const rules = rulesOf(settings.items ?? undefined);
   const threshold = thresholdOf(settings.items ?? undefined);
   const [van, setVan] = useState("");
@@ -84,8 +91,7 @@ function RulesBlock({ settings }: { settings: SettingsState }) {
   }
 
   return (
-    <details className="healthier-rules">
-      <summary>Regels</summary>
+    <div className="healthier-rules">
       <p className="recipe-help">De AI houdt zich aan deze regels, en de app controleert ze ook zelf.</p>
       <ul>
         {rules.map((rule) => (
@@ -106,11 +112,11 @@ function RulesBlock({ settings }: { settings: SettingsState }) {
         <span><input type="number" inputMode="numeric" min={300} max={2000} step={10} value={kcal} onChange={(event) => setKcal(event.target.value)} onBlur={saveThreshold} /> kcal per portie</span>
       </label>
       {error && <p className="book-error" role="alert">{error}</p>}
-    </details>
+    </div>
   );
 }
 
-export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToken, onPlan, onSaveOwn, onClose }: {
+export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToken, onPlan, onSaveOwn, onClose, onSettings }: {
   recipe: Recipe;
   variants: VariantsState;
   settings: SettingsState;
@@ -121,9 +127,12 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
   /** "Opslaan als eigen recept". */
   onSaveOwn: (variant: Variant) => void;
   onClose: () => void;
+  /** Opens Instellingen, where the rules are changed. */
+  onSettings?: () => void;
 }) {
   const ai = useAiStatus();
   const availability = aiAvailability(ai.data);
+  const { ask, dialog: confirmDialog } = useConfirm();
   const [fresh, setFresh] = useState<Variant | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +142,17 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
   const resolve = useMemo(() => libraryResolver(nutrition.library, nutrition.proposals), [nutrition.library, nutrition.proposals]);
   const comparison = useMemo(() => (variant ? compareMacros(recipe, variant, resolve) : null), [recipe, variant, resolve]);
   const { propose } = nutrition;
+  // "Koppel nu": the first new ingredient whose macros are unknown, linked right here (UX report UC24).
+  const [linking, setLinking] = useState(false);
+  const unlinked = useMemo(() => {
+    if (!variant || !comparison?.nieuweNamen.length) return null;
+    const ingredients = variantIngredients(recipe, variant);
+    const result = computeMacros(ingredients, resolve);
+    const ingredient = ingredients.find((entry) => comparison.nieuweNamen.includes(entry.naam.waarde));
+    const status = ingredient ? result.status.get(ingredient.id) : undefined;
+    return ingredient && status ? { ingredient, status } : null;
+  }, [recipe, variant, comparison, resolve]);
+  const [more, setMore] = useState(false);
   const wanted = comparison?.nieuweNamen.join("|") ?? "";
   useEffect(() => {
     if (wanted) propose(wanted.split("|"));
@@ -141,7 +161,7 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
   const byId = new Map(recipe.ingredienten.map((ingredient) => [ingredient.id, ingredient]));
 
   async function make(opnieuw: boolean) {
-    if (opnieuw && !window.confirm(`Een nieuw voorstel vervangt dit voorstel en gebruikt 1 AI-aanroep${left !== null ? ` (nog ${left} deze maand)` : ""}. Doorgaan?`)) return;
+    if (opnieuw && !(await ask({ title: "Nieuw voorstel maken?", message: `Een nieuw voorstel vervangt dit voorstel en gebruikt 1 AI-aanroep${left !== null ? ` (nog ${left} deze maand)` : ""}.`, confirm: "Nieuw voorstel", cancel: "Dit voorstel houden" }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -168,8 +188,15 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
       footer={variant ? (
         <div className="healthier-actions">
           <button type="button" className="button-primary" onClick={onPlan}>Plan deze versie in</button>
-          <button type="button" className="button-ghost" onClick={() => onSaveOwn(variant)}>Opslaan als eigen recept</button>
-          <button type="button" className="recipe-link-button" disabled={busy || !availability.ok} onClick={() => void make(true)}>{busy ? "Bezig…" : "Opnieuw genereren"}</button>
+          <button type="button" className="icon-button" aria-label="Meer: eigen recept of opnieuw" aria-expanded={more} onClick={() => setMore((value) => !value)}>
+            <Icon name="more" size={22} />
+          </button>
+          {more && (
+            <div className="healthier-more">
+              <button type="button" className="button-ghost" onClick={() => onSaveOwn(variant)}>Opslaan als eigen recept</button>
+              <button type="button" className="button-ghost" disabled={busy || !availability.ok} onClick={() => void make(true)}>{busy ? "Bezig…" : "Nieuw voorstel (1 AI-aanroep)"}</button>
+            </div>
+          )}
         </div>
       ) : undefined}
     >
@@ -186,6 +213,13 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
       {variant && comparison && (
         <>
           {staleVariant(recipe, variant) && <p className="plan-status is-waiting" role="status">Het recept is gewijzigd sinds dit voorstel. Kijk de ruilingen na of genereer opnieuw.</p>}
+          {comparison.origineel && comparison.aangepast && comparison.origineel.kcal !== null && comparison.aangepast.kcal !== null && (
+            <p className="healthier-summary" role="status">
+              <strong>{signed(comparison.aangepast.kcal - comparison.origineel.kcal, "kcal", "kcal")}</strong>
+              {comparison.origineel.eiwit !== null && comparison.aangepast.eiwit !== null && <> · <strong>{signed(comparison.aangepast.eiwit - comparison.origineel.eiwit, "eiwit", "g")}</strong> eiwit</>}
+              {" "}{comparison.perPortie ? "per portie" : "voor het hele recept"}
+            </p>
+          )}
           <section aria-labelledby="healthier-compare">
             <h3 id="healthier-compare" className="healthier-heading">{comparison.perPortie ? "Per portie" : "Voor het hele recept"}</h3>
             {comparison.origineel ? (
@@ -219,6 +253,7 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
             <p className="recipe-macro-note">
               Herkomst: <HerkomstLabel value={reliability} />
               {comparison.onvolledig && " · onvolledig: een nieuw ingrediënt is nog niet gekoppeld en telt niet mee."}
+              {unlinked && !linking && <>{" "}<button type="button" className="recipe-link-button" onClick={() => setLinking(true)}>Koppel {unlinked.ingredient.naam.waarde} nu</button></>}
             </p>
           </section>
           <section aria-labelledby="healthier-swaps">
@@ -244,7 +279,7 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
                   <label className="healthier-switch">
                     <input type="checkbox" role="switch" checked={variant.kleinerePortie.aan} onChange={(event) => toggle("portie", event.target.checked)} />
                     <span>
-                      <strong>Kleinere portie (×{formatNumber(variant.kleinerePortie.factor)})</strong>
+                      <strong>Kleinere portie (×{formatNumber(variant.kleinerePortie.factor)}) <span className="recipe-muted">(optioneel)</span></strong>
                       <small>{effectText(comparison.effecten.get("portie"))}</small>
                       {variant.kleinerePortie.uitleg && <small>{variant.kleinerePortie.uitleg}</small>}
                     </span>
@@ -252,13 +287,30 @@ export function HealthierSheet({ recipe, variants, settings, nutrition, csrfToke
                 </li>
               )}
             </ul>
-            {variant.weggelaten > 0 && <p className="recipe-help">{variant.weggelaten} {variant.weggelaten === 1 ? "voorstel" : "voorstellen"} weggelaten: verboden ruiling.</p>}
-            {variants.pendingCount > 0 && <p className="recipe-help" role="status">{variants.error ?? "Bewaren…"}</p>}
+            {variant.weggelaten > 0 && (
+              <p className="recipe-help">
+                {variant.weggelatenNamen?.length
+                  ? `Weggelaten (verboden ruiling): ${variant.weggelatenNamen.join("; ")}.`
+                  : `${variant.weggelaten} ${variant.weggelaten === 1 ? "voorstel" : "voorstellen"} weggelaten: verboden ruiling.`}
+              </p>
+            )}
+            <SyncStatus state={variants} />
           </section>
           {!availability.ok && availability.reden && <p className="recipe-help" role="status">Opnieuw genereren kan nu niet: {availability.reden}</p>}
         </>
       )}
-      <RulesBlock settings={settings} />
+      {linking && unlinked && (
+        <div className="healthier-linker">
+          <Linker ingredient={unlinked.ingredient} status={unlinked.status} nutrition={nutrition} onDone={() => setLinking(false)} />
+        </div>
+      )}
+      {onSettings && (
+        <p className="recipe-help">
+          {rulesOf(settings.items ?? undefined).length} {rulesOf(settings.items ?? undefined).length === 1 ? "verboden ruiling" : "verboden ruilingen"}.{" "}
+          <button type="button" className="recipe-link-button" onClick={onSettings}>Regels aanpassen</button>
+        </p>
+      )}
+      {confirmDialog}
     </Sheet>
   );
 }

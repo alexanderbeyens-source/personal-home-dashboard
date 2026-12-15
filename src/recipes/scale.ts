@@ -6,7 +6,7 @@ import type { MacroKey, Recipe, RecipeIngredient } from "../types";
 
 const MEASURED = new Set(["g", "ml", "mg", "cl", "dl"]);
 const LARGE = new Set(["kg", "l"]);
-const NICE_FRACTIONS: [number, string][] = [[0, ""], [0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"], [1, ""]];
+const NICE_FRACTIONS: [number, string][] = [[0, ""], [0.125, "⅛"], [0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"], [1, ""]];
 
 const decimal = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 const twoDecimals = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
@@ -37,15 +37,42 @@ export const PLURALS: Record<string, string> = {
   zakje: "zakjes", stengel: "stengels", kopje: "kopjes", pak: "pakken", bos: "bossen", stuk: "stuks",
 };
 
+const SPOONS = new Set(["tl", "el", "kl"]);
+
 /** The scaled quantity of an ingredient as text ("335 g", "2–3 teentjes"), or "" without quantity. */
 export function formatQuantity(ingredient: RecipeIngredient, factor: number) {
   if (!ingredient.hoeveelheid) return "";
   const unit = ingredient.eenheid?.waarde ?? null;
+  // Less than about ⅛ spoon is not something you measure: "0,1 tl kaneel" becomes "snufje".
+  if (unit && SPOONS.has(unit) && (ingredient.hoeveelheidTot ?? ingredient.hoeveelheid.waarde) * factor < 0.1) return "snufje";
   const from = formatAmount(ingredient.hoeveelheid.waarde * factor, unit);
   const amount = ingredient.hoeveelheidTot !== null ? `${from}–${formatAmount(ingredient.hoeveelheidTot * factor, unit)}` : from;
   if (!unit) return amount;
   const largest = (ingredient.hoeveelheidTot ?? ingredient.hoeveelheid.waarde) * factor;
   return `${amount} ${largest > 1 && PLURALS[unit] ? PLURALS[unit] : unit}`;
+}
+
+/** Plural ingredient names and their singular, for "½ tomaat" instead of "½ tomaten". */
+const SINGULAR: Record<string, string> = {
+  tomaten: "tomaat", uien: "ui", ajuinen: "ajuin", pepers: "peper", chilipepers: "chilipeper", kruidnagels: "kruidnagel",
+  sjalotten: "sjalot", sjalotjes: "sjalotje", eieren: "ei", wortels: "wortel", wortelen: "wortel", "paprika's": "paprika",
+  citroenen: "citroen", limoenen: "limoen", "tortilla's": "tortilla", "wraps": "wrap", aardappelen: "aardappel", aardappels: "aardappel",
+  courgettes: "courgette", aubergines: "aubergine", appels: "appel", appelen: "appel", bananen: "banaan", "avocado's": "avocado",
+  champignons: "champignon", laurierblaadjes: "laurierblaadje", teentjes: "teentje", komkommers: "komkommer", preien: "prei",
+  "mango's": "mango", peren: "peer", sinaasappels: "sinaasappel", kerstomaten: "kerstomaat", kerstomaatjes: "kerstomaatje",
+  lenteuitjes: "lente-uitje", bosuitjes: "bosuitje", eidooiers: "eidooier", eiwitten: "eiwit", knoflookteentjes: "knoflookteentje",
+};
+
+/** The name to show next to a scaled amount: singular for one or less of a counted thing. */
+export function scaledName(ingredient: RecipeIngredient, factor: number) {
+  const name = ingredient.naam.waarde;
+  if (!ingredient.hoeveelheid || ingredient.eenheid) return name;
+  if ((ingredient.hoeveelheidTot ?? ingredient.hoeveelheid.waarde) * factor > 1) return name;
+  return name.replace(/([\p{L}']+)(?=\s*$|\s*\()/u, (word) => {
+    const single = SINGULAR[word.toLowerCase()];
+    if (!single) return word;
+    return word[0] === word[0].toUpperCase() ? single[0].toUpperCase() + single.slice(1) : single;
+  });
 }
 
 export function basePortions(recipe: Pick<Recipe, "porties">) {

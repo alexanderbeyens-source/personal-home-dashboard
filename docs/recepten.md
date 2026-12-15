@@ -1033,3 +1033,92 @@ Scenario: Zonder Google-instellingen
   Given AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET of ALLOWED_GOOGLE_EMAILS ontbreekt
   Then biedt de aanmeldpagina alleen GitHub aan en werkt alles zoals vroeger
 ```
+
+## 18. UX-verbeteringen (na de UX-test, `docs/ux-rapport.md`)
+
+Geen nieuwe dienst en geen nieuwe opslag. Wel twee optionele velden: `stappenNl` in het AI-antwoord en `basis` in een recept.
+
+### Business rules
+
+- **BR-REC-95 – Verbinding.**
+  - Na 3 s zegt de app "De server wordt gewekt; dit kan tot een minuut duren."
+  - Een tijdelijke fout (netwerk, 5xx of 429) toont "Even geduld" met "Opnieuw proberen", en de app probeert het zelf opnieuw na 2, 5, 10 en daarna elke 30 s.
+  - Ook bij `online` en wanneer de pagina weer zichtbaar wordt, probeert de app het opnieuw.
+  - Alleen "niet geconfigureerd" of een andere 4xx-fout blijft een vaste foutmelding.
+- **BR-REC-96 – Wachtende wijzigingen.**
+  - Week, lijst en varianten tonen één statusregel: "Offline · n wijzigingen wachten", "Server wordt gewekt…", "Bewaren…" of "Alles bewaard ✓" (3 s).
+  - Komt de sessie of de verbinding terug, dan worden de wachtende wijzigingen meteen verstuurd, ook na herladen zonder netwerk, en zonder opnieuw te laden.
+  - Een recept dat niet bewaard werd, probeert de app vanzelf opnieuw te bewaren; je kunt de wijziging ook weggooien.
+- **BR-REC-97 – Ongedaan maken.**
+  - Een gerecht uit de week halen, een lijn uit de lijst halen en de lijst leegmaken tonen een melding met "Ongedaan maken" (5 s). Het verwijderen wordt pas daarna verstuurd.
+  - Andere bevestigingen gebruiken een eigen dialoog, nooit het venster van de browser.
+- **BR-REC-98 – Synoniemen.**
+  - `src/recipes/synonyms.ts` (bv. kippenborst → kipfilet) geldt voor "Wat kan ik maken?" én voor het koppelen van voedingswaarden.
+  - Families gelden alleen voor "Wat kan ik maken?".
+  - Koppelt de bibliotheek nu meer van een bewaard recept dan toen het bewaard werd, dan biedt het detail "Macro's bijwerken" aan. Eigen waarden worden nooit vervangen.
+- **BR-REC-99 – Hoeveelheden.**
+  - Een cup van een vaste stof (bloem, suiker, rijst, kaas, …) wordt een gewicht in g ("omgerekend", "geschat"), geen ml.
+  - Pas je in de review alleen een hoeveelheid aan, dan blijven de vertaalde naam en de koppeling van die regel bewaard.
+  - Bij schalen wordt een naam enkelvoud bij ≤ 1 (2 tomaten → 1 tomaat). Minder dan ⅛ tl/el heet "snufje".
+- **BR-REC-100 – Stappen vertalen.**
+  - Met AI geeft hetzelfde antwoord ook `stappenNl`, zonder extra aanroep.
+  - Alleen als het aantal stappen gelijk is, geen stap leeg is en minstens één stap echt verschilt, krijgen de stappen de herkomst "vertaald", met het origineel bewaard. Temperaturen worden daarna omgerekend.
+- **BR-REC-101 – Eigen recept uit een variant.**
+  - Het nieuwe recept krijgt `basis` (de id van het origineel). Het detail toont dan "Gebaseerd op …" met een link.
+  - De foto van het origineel gaat mee.
+  - Een weggelaten verboden ruiling wordt bij naam genoemd ("spaghetti → courgetti").
+- **BR-REC-102 – Instellingen.**
+  - `/recepten/instellingen` bundelt de basisvoorraad, de regels voor "Gezonder maken" en het AI-gebruik (de limiet aanpassen alleen voor de eigenaar).
+  - Bereikbaar via het tandwiel op de boodschappenlijst, via "Wat kan ik maken?" en via "Maak boodschappenlijst".
+- **BR-REC-103 – Boodschappenlijst.**
+  - Nieuwe categorie "Huishouden & verzorging".
+  - De bronregel is kort ("Soep (ma)" of "3 recepten · ma–wo"); de details staan in het itemblad.
+  - "omgerekend" staat alleen bij een echte eenheidsomrekening.
+  - Een afgevinkte lijn blijft 1 s staan voor ze naar "In je kar" gaat.
+- **BR-REC-104 – Eenvoudiger schermen.**
+  - Eén knop "Recept toevoegen" met keuzes (link, tekst, screenshots, zelf typen, veel tegelijk).
+  - Zoeken en "Filters" staan op één regel, en actieve filters als chips.
+  - Kaarten tonen "≈ kcal/portie".
+  - Het detail heeft Kookmodus, Plan in en "⋯" (de rest).
+  - Een herkomstlabel is één label per regel; tik erop voor uitleg en de betrouwbaarheid (1–3 bolletjes).
+  - Macro's tonen per portie, per 100 g of totaal.
+  - De review heeft inklapbare blokken en een vaste knoppenbalk; bij import staat "Al gegeten?" standaard op "Nog te proberen".
+  - Wie met de terugknop een review verlaat, vindt ze terug bij "Later beoordelen".
+- **BR-REC-105 – Toegankelijkheid (app-breed).**
+  - Lettergroottes in rem (ze volgen de tekstgrootte van het toestel).
+  - Tikdoelen minstens 44 px; velden 48 px hoog met 16 px tekst.
+  - Labels in de tabbalk 13 px.
+  - Geen horizontale scroll vanaf 260 px breed.
+
+### Acceptatiecriteria
+
+```
+Scenario: Offline afvinken, herladen en weer online
+  Given de boodschappenlijst staat op dit toestel
+  When ik offline 5 lijnen afvink en de pagina herlaad
+  Then zie ik "Offline · 5 wijzigingen wachten"
+  When de verbinding terugkomt
+  Then staan de 5 lijnen op de server zonder dat ik herlaad
+
+Scenario: Server slaapt
+  When de server na 3 s nog niet antwoordt
+  Then zie ik "De server wordt gewekt; dit kan tot een minuut duren."
+  When de server een 502 geeft
+  Then zie ik "Even geduld" en probeert de app het zelf opnieuw
+
+Scenario: Gerecht per ongeluk uit de week gehaald
+  When ik op × tik bij een gerecht
+  Then verdwijnt het en zie ik "Ongedaan maken"
+  When ik binnen 5 s "Ongedaan maken" tik
+  Then staat het gerecht er weer en is er niets verstuurd
+
+Scenario: Synoniem bij voedingswaarden
+  Given de bibliotheek kent "kipfilet"
+  When een recept "kippenborst" bevat
+  Then telt de kippenborst mee in de macro's
+  And biedt een eerder bewaard recept "Macro's bijwerken" aan
+
+Scenario: Smal scherm
+  Given een scherm van 260 px breed of 150 % tekst
+  Then is er geen horizontale scroll en zijn knoppen minstens 44 px hoog
+```

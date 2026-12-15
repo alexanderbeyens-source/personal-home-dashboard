@@ -80,14 +80,21 @@ const SHORT_WEEKDAY = new Intl.DateTimeFormat("nl-BE", { weekday: "short", timeZ
 /** "maandag 21 dec." */
 export const dayLabel = (day: string) => `${WEEKDAY.format(new Date(toMs(day)))} ${SHORT_MONTH.format(new Date(toMs(day)))}`;
 /** "ma" */
+/** "maandag 21 dec · diner", for the message after planning a dish. */
+export const planLabel = (day: string, moment: Moment) => `${dayLabel(day)} · ${MOMENT_LABELS[moment].toLowerCase()}`;
 export const shortDayLabel = (day: string) => SHORT_WEEKDAY.format(new Date(toMs(day))).replace(/\.$/, "");
 
 /** "Week 52 · 21–27 dec." (or "28 dec.–3 jan." across months). */
-export function weekLabel(monday: string) {
+export function weekLabel(monday: string, thisWeek?: string) {
   const sunday = addDays(monday, 6);
   const [first, last] = [SHORT_MONTH.format(new Date(toMs(monday))), SHORT_MONTH.format(new Date(toMs(sunday)))];
   const sameMonth = monday.slice(5, 7) === sunday.slice(5, 7);
-  return `Week ${isoWeek(monday).week} · ${sameMonth ? `${first.split(" ")[0]}–${last}` : `${first}–${last}`}`;
+  const range = sameMonth ? `${first.split(" ")[0]}–${last}` : `${first}–${last}`;
+  // "Deze week" and "Volgende week" say more than a week number (UX report UC14).
+  if (thisWeek === monday) return `Deze week · ${range}`;
+  if (thisWeek && addDays(thisWeek, 7) === monday) return `Volgende week · ${range}`;
+  if (thisWeek && addDays(thisWeek, -7) === monday) return `Vorige week · ${range}`;
+  return `Week ${isoWeek(monday).week} · ${range}`;
 }
 
 // ---------- Operations ----------

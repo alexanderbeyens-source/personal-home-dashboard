@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LibraryEntry, Macros, Recipe } from "../types";
 import { parseIngredients } from "./units";
 import { autoTags, categoryOf, classifyIngredient, effectiveTags, tagLabel } from "./tags";
-import { canonical, familyOf, whatCanIMake } from "./pantry";
+import { canonical, familyOf, matchingSuggestions, whatCanIMake } from "./pantry";
 
 let n = 0;
 const recipe = (titel: string, ingredients: string, overrides: Partial<Recipe> = {}): Recipe => ({
@@ -159,6 +159,19 @@ describe("wat kan ik maken", () => {
     expect(canonical("rode peper")).toBe("chilipeper");
     expect(familyOf("basmatirijst")).toBe("rijst");
     expect(familyOf("volkorenspaghetti")).toBe("pasta");
+  });
+
+  it("sorteert eerst op het minst aantal ontbrekende ingrediënten", () => {
+    const big = recipe("Groot", "1 ui\n1 paprika\n200 g rijst\n1 wortel\n1 prei\n1 selder");
+    const small = recipe("Klein", "1 ui\n1 paprika\n1 wortel");
+    const result = whatCanIMake([big, small], ["ui", "paprika", "rijst"], [], 2);
+    expect(result.map((entry) => entry.recipe.titel.waarde)).toEqual(["Klein", "Groot"]);
+  });
+
+  it("stelt ook synoniemen voor, maar niet wat al gekozen is", () => {
+    expect(matchingSuggestions("kippen", ["kipfilet", "rijst"], [])).toContain("kippenborst");
+    expect(matchingSuggestions("rij", ["kipfilet", "rijst"], [])).toEqual(["rijst"]);
+    expect(matchingSuggestions("kippen", ["kipfilet"], ["kipfilet"])).toEqual([]);
   });
 });
 

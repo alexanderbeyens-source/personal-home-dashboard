@@ -246,18 +246,24 @@ export function parseHealthierAnswer(json, { recipe, rules, magKleinerePortie })
   }
   const swappedLines = candidates.filter((entry) => entry.origineelId !== null).map((entry) => byId.get(entry.origineelId).tekstOrigineel);
   let weggelaten = 0;
+  // The dropped swaps by name ("spaghetti → courgetti"), so the sheet can say what was left out.
+  const weggelatenNamen = [];
   const allowed = candidates.filter((entry) => {
     const forbidden = entry.origineelId === null
       ? forbiddenAddition(entry.nieuw, swappedLines, rules)
       : isForbidden(byId.get(entry.origineelId).tekstOrigineel, entry.nieuw, rules);
-    if (forbidden) weggelaten += 1;
+    if (forbidden) {
+      weggelaten += 1;
+      const from = entry.origineelId === null ? null : clean(byId.get(entry.origineelId).naam?.waarde ?? byId.get(entry.origineelId).tekstOrigineel, 60);
+      if (weggelatenNamen.length < MAX_SWAPS) weggelatenNamen.push(from ? `${from} → ${entry.nieuw}` : `+ ${entry.nieuw}`);
+    }
     return !forbidden;
   });
   const ruilingen = allowed.slice(0, MAX_SWAPS).map((entry, index) => ({ id: `r${index + 1}`, ...entry, aan: true }));
   const portion = answer.kleinerePortie;
   const factor = isRecord(portion) && typeof portion.factor === "number" && Number.isFinite(portion.factor) ? Math.round(Math.min(MAX_FACTOR, Math.max(MIN_FACTOR, portion.factor)) * 100) / 100 : null;
   const kleinerePortie = magKleinerePortie && factor !== null ? { factor, uitleg: clean(portion.uitleg, MAX_REASON), aan: false } : null;
-  return { ruilingen, kleinerePortie, weggelaten };
+  return { ruilingen, kleinerePortie, weggelaten, weggelatenNamen };
 }
 
 // ---------- Stored proposals (varianten.json) ----------
@@ -300,6 +306,7 @@ export function validateVariant(input) {
     ruilingen,
     kleinerePortie,
     weggelaten: Number.isInteger(input.weggelaten) && input.weggelaten >= 0 && input.weggelaten <= 100 ? input.weggelaten : 0,
+    weggelatenNamen: (Array.isArray(input.weggelatenNamen) ? input.weggelatenNamen : []).map((name) => clean(name, 140)).filter(Boolean).slice(0, MAX_SWAPS),
   };
 }
 

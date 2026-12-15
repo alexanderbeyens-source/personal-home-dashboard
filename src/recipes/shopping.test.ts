@@ -13,6 +13,8 @@ import {
   quantityOf,
   rememberedCategories,
   shareText,
+  lineName,
+  shortSourcesOf,
   sourcesOf,
   splitPantry,
   type Contribution,
@@ -65,13 +67,18 @@ describe("contributions from the week", () => {
     expect(list[0].naam).toBe("ui");
     expect(quantityOf(list[0].bijdragen).tekst).toBe("350 g");
     expect(sourcesOf(list[0].bijdragen)).toBe("Soep (ma) · Curry (wo)");
+    expect(shortSourcesOf(list[0].bijdragen)).toBe("2 recepten · ma–wo");
+    expect(shortSourcesOf(listFrom([], contributionsFor([planned(soep, "2026-12-21")]))[0].bijdragen)).toBe("Soep (ma)");
   });
 
-  it("scales to the planned portions and marks that as converted", () => {
+  it("scales to the planned portions without calling that a conversion", () => {
     const lasagne = recipe("Lasagne", "500 g gehakt", 4);
     const [entry] = contributionsFor([planned(lasagne, "2026-12-21", 2)]);
-    expect(entry.bijdrage).toMatchObject({ hoeveelheid: 250, eenheid: "g", omgerekend: true });
-    expect(quantityOf([entry.bijdrage])).toMatchObject({ tekst: "250 g", omgerekend: true });
+    expect(entry.bijdrage).toMatchObject({ hoeveelheid: 250, eenheid: "g", omgerekend: false });
+    expect(quantityOf([entry.bijdrage])).toMatchObject({ tekst: "250 g", omgerekend: false });
+    const pannenkoek = recipe("Pannenkoek", "1 cup melk", 4);
+    const [converted] = contributionsFor([planned(pannenkoek, "2026-12-21", 4)]);
+    expect(converted.bijdrage).toMatchObject({ eenheid: "ml", omgerekend: true });
   });
 
   it("adds nothing twice when the list is made again for the same days", () => {
@@ -131,7 +138,8 @@ describe("categories", () => {
     expect(guessCategory("bloemkool", noLibrary, new Map()).categorie).toBe("groenten-fruit");
     expect(guessCategory("kipfilet", noLibrary, new Map()).categorie).toBe("vlees-vis");
     expect(guessCategory("tomaten uit blik", noLibrary, new Map()).categorie).toBe("conserven");
-    expect(guessCategory("wc-papier", noLibrary, new Map())).toEqual({ categorie: "overige", herkomst: "geschat" });
+    expect(guessCategory("wc-papier", noLibrary, new Map())).toEqual({ categorie: "huishouden", herkomst: "geschat" });
+    expect(guessCategory("verjaardagskaart", noLibrary, new Map())).toEqual({ categorie: "overige", herkomst: "geschat" });
   });
 
   it("reads the shared settings", () => {
@@ -145,7 +153,7 @@ describe("categories", () => {
 describe("loose items, the local view and sharing", () => {
   it("keeps a typed line as typed, in a guessed category", () => {
     const item = looseItem("  2 rollen  wc-papier ", uuid(), categoryOf)!;
-    expect(item).toMatchObject({ naam: "2 rollen wc-papier", key: null, categorie: "overige", categorieHerkomst: "geschat" });
+    expect(item).toMatchObject({ naam: "2 rollen wc-papier", key: null, categorie: "huishouden", categorieHerkomst: "geschat" });
     expect(looseItem("1 liter melk", uuid(), categoryOf)!.categorie).toBe("zuivel-eieren");
     expect(looseItem("   ", uuid(), categoryOf)).toBeNull();
   });
@@ -166,5 +174,12 @@ describe("loose items, the local view and sharing", () => {
     const list = listFrom([], contributionsFor([planned(soep, "2026-12-21")]));
     const checked = list.map((item) => (item.naam === "kipfilet" ? { ...item, afgevinkt: true } : item));
     expect(shareText(checked)).toBe("Boodschappen\n\nGroenten & fruit\n- ui 200 g");
+  });
+
+  it("toont het woord van het recept als alleen een synoniem het op de sleutel zet", () => {
+    expect(lineName("look", "knoflook")).toBe("knoflook");
+    expect(lineName("look", "2 teentjes knoflook")).toBe("knoflook");
+    expect(lineName("kipfilet", "kippenborst")).toBe("kippenborst");
+    expect(lineName("ui", "ajuin")).toBe("ui");
   });
 });

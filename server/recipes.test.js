@@ -153,6 +153,17 @@ describe("validateRecipe", () => {
   });
 });
 
+describe("basis (gezondere variant van)", () => {
+  it("keeps the id of the recipe a variant is based on, and refuses anything else", () => {
+    const base = "11111111-1111-4111-8111-111111111111";
+    expect(validateRecipe(recipe()).basis).toBeNull();
+    expect(validateRecipe(recipe({ basis: base.toUpperCase() })).basis).toBe(base);
+    expect(() => validateRecipe(recipe({ basis: "../recepten" }))).toThrow("Ongeldig basisrecept.");
+    const own = recipe();
+    expect(() => validateRecipe({ ...own, basis: own.id })).toThrow("niet op zichzelf");
+  });
+});
+
 describe("applyOperation", () => {
   it("voegt toe met datum, en een herhaalde add verandert niets", () => {
     const input = recipe();

@@ -90,3 +90,21 @@ export async function compressPhoto(file: Blob, { sides = [MAX_SIDE, 900, 700], 
  * (at most 2000 px and 1 MB; the server accepts 1.2 MB). Only sent to Gemini, never stored.
  */
 export const compressScreenshot = (file: Blob) => compressPhoto(file, { sides: [2000, 1600, 1280], targetBytes: 1024 * 1024 });
+
+/**
+ * The stored photo of a recipe, to give a copy of it to another recipe (a healthier variant gets
+ * the photo of the original). It is already compressed, so it is sent as it is; null when it
+ * cannot be fetched (the copy then simply has no photo).
+ */
+export async function copyStoredPhoto(url: string): Promise<CompressedPhoto | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    if (!/^image\/(jpeg|webp)$/.test(blob.type)) return null;
+    const preview = await readAsDataUrl(blob);
+    return { data: preview.slice(preview.indexOf(",") + 1), preview, bytes: blob.size };
+  } catch {
+    return null;
+  }
+}

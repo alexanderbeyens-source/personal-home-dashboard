@@ -3,7 +3,7 @@ import { MadeToday } from "./MadeToday";
 import { Icon } from "../components/Icon";
 import type { Recipe } from "../types";
 import { groupIngredients, PortionStepper } from "./RecipeDetail";
-import { basePortions, formatQuantity, scaleFactor } from "./scale";
+import { basePortions, formatQuantity, scaleFactor, scaledName } from "./scale";
 import { useWakeLock } from "./useWakeLock";
 
 const CHECKED_KEY = "northstar.recipes-cooking";
@@ -111,7 +111,7 @@ export function CookingMode({ recipe, today, initialPortions, onMade, onClose }:
                 <label className={checked.has(ingredient.id) ? "is-checked" : undefined}>
                   <input type="checkbox" checked={checked.has(ingredient.id)} onChange={() => toggle(ingredient.id)} />
                   <span className="recipe-amount">{formatQuantity(ingredient, factor)}</span>
-                  <span>{ingredient.naam.waarde}{ingredient.optioneel && " (optioneel)"}</span>
+                  <span>{scaledName(ingredient, factor)}{ingredient.optioneel && " (optioneel)"}</span>
                 </label>
               </li>
             ))}

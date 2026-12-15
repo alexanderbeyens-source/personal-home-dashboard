@@ -32,6 +32,8 @@ export interface Variant {
   kleinerePortie: { factor: number; uitleg: string; aan: boolean } | null;
   /** Proposals dropped because they were a forbidden swap. */
   weggelaten: number;
+  /** Those dropped swaps by name ("spaghetti → courgetti"); absent in older proposals. */
+  weggelatenNamen?: string[];
 }
 
 export interface VariantsData {
@@ -222,7 +224,6 @@ export function variantRecipe(recipe: Recipe, variant: Variant): Recipe {
 export function ownRecipeFrom(recipe: Recipe, variant: Variant, resolve: Resolver, id: string, nowIso: string): Recipe {
   const ingredients = variantIngredients(recipe, variant);
   const result = computeMacros(ingredients, resolve);
-  const note = `Gezondere variant van ${recipe.titel.waarde}: /recepten/${recipe.id}`;
   return {
     ...recipe,
     id,
@@ -232,7 +233,8 @@ export function ownRecipeFrom(recipe: Recipe, variant: Variant, resolve: Resolve
     ingredienten: withLinks(ingredients, result),
     macros: recipeMacros(result, recipe.porties?.waarde ?? null),
     tags: [...recipe.tags.filter((tag) => tag.naam !== HEALTHIER_TAG), { naam: HEALTHIER_TAG, categorie: "eigen" as const, herkomst: "handmatig" as const }].slice(0, 30),
-    notities: (recipe.notities ? `${note}\n\n${recipe.notities}` : note).slice(0, 4000),
+    notities: recipe.notities,
+    basis: recipe.id,
     gegeten: false,
     gemaakt: { laatst: null, aantal: 0 },
     score: null,

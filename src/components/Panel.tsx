@@ -14,8 +14,8 @@ function useNow(intervalMs = 30_000) {
   return now;
 }
 
-export function resourceStatus(resource: LiveResource<unknown>, stale: boolean, now: number): { tone: Tone; chip: string; detail: string } {
-  if (resource.loading && resource.data === null) return { tone: "busy", chip: "Laden…", detail: "Live gegevens laden…" };
+export function resourceStatus(resource: LiveResource<unknown>, stale: boolean, now: number, loadingText = "Live gegevens laden…"): { tone: Tone; chip: string; detail: string } {
+  if (resource.loading && resource.data === null) return { tone: "busy", chip: "Laden…", detail: loadingText };
   if (resource.refreshing) return { tone: "busy", chip: "Vernieuwen…", detail: "Vernieuwen…" };
   if (resource.notConfigured) return { tone: "muted", chip: "Niet geconfigureerd", detail: "Niet geconfigureerd op de server" };
   if (resource.error && resource.data === null) return { tone: "error", chip: "Fout", detail: `Laden mislukt: ${resource.error}` };
@@ -37,6 +37,7 @@ export function Panel({
   moreHref,
   moreLabel = "Alles bekijken",
   headerExtra,
+  loadingText,
   as: Tag = "section",
 }: {
   title: string;
@@ -49,10 +50,11 @@ export function Panel({
   moreHref?: string;
   moreLabel?: string;
   headerExtra?: ReactNode;
+  loadingText?: string;
   as?: "section" | "article";
 }) {
   const now = useNow();
-  const status = resourceStatus(resource, stale, now);
+  const status = resourceStatus(resource, stale, now, loadingText);
   const headingId = `panel-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
   return (
@@ -99,10 +101,10 @@ export function Panel({
   );
 }
 
-export function ResourceState({ loading, empty }: { loading: boolean; empty: string }) {
+export function ResourceState({ loading, empty, loadingLabel = "Gegevens laden" }: { loading: boolean; empty: string; loadingLabel?: string }) {
   if (loading) {
     return (
-      <div className="skeleton-stack" aria-label="Gegevens laden">
+      <div className="skeleton-stack" aria-label={loadingLabel}>
         <span className="skeleton" />
         <span className="skeleton short" />
         <span className="skeleton" />

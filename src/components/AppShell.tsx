@@ -1,3 +1,4 @@
+import { ToastHost } from "./Toast";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { SnuggleSquad } from "./SnuggleSquad";
@@ -234,6 +235,7 @@ export function AppShell({
           <span>Meer</span>
         </button>
       </nav>
+      <ToastHost />
     </div>
   );
 }

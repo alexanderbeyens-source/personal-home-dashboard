@@ -4,8 +4,9 @@
 
 import { useMemo, useState } from "react";
 import type { Recipe } from "../types";
-import { formatTime } from "../format";
 import { formatNumber } from "./scale";
+import { Icon } from "../components/Icon";
+import { showToast } from "../components/Toast";
 import { Sheet } from "./Sheet";
 import { normalize, newId } from "./recipes";
 import {
@@ -18,6 +19,7 @@ import {
   mondayOf,
   newPlanItem,
   nextPlanPortions,
+  planLabel,
   shortDayLabel,
   weekDays,
   weekLabel,
@@ -25,7 +27,7 @@ import {
   type PlanItem,
 } from "./planning";
 import type { PlanningState } from "./usePlanning";
-import type { SyncedState } from "./useSyncedOps";
+import { SyncStatus } from "./SyncStatus";
 
 const portionsLabel = (value: number) => `${formatNumber(value)} ${value === 1 ? "portie" : "porties"}`;
 const defaultPortions = (recipe: Recipe | undefined) => {
@@ -231,7 +233,24 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, hasV
   const items = planning.items ?? [];
   const days = weekDays(monday);
   const thisWeek = mondayOf(today);
-  const planned = items.filter((item) => days.includes(item.datum)).length;
+  // A deleted dish disappears at once; it is only sent after 5 s, so "Ongedaan maken" needs nothing from the server.
+  const [removed, setRemoved] = useState<string[]>([]);
+  const shownItems = useMemo(() => items.filter((item) => !removed.includes(item.id)), [items, removed]);
+  const planned = shownItems.filter((item) => days.includes(item.datum)).length;
+
+  function remove(item: PlanItem) {
+    const title = byId.get(item.receptId)?.titel.waarde ?? "Gerecht";
+    setRemoved((current) => [...current, item.id]);
+    const show = () => setRemoved((current) => current.filter((id) => id !== item.id));
+    showToast({
+      message: `${title} verwijderd uit ${dayLabel(item.datum)}.`,
+      onUndo: show,
+      onExpire: () => {
+        planning.change([{ type: "delete", id: item.id }]);
+        show();
+      },
+    });
+  }
 
   function copyToNextWeek() {
     const operations = copyWeekOperations(items, monday, newId);
@@ -246,36 +265,52 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, hasV
     <div className="plan-week">
       <div className="plan-week-head">
         <button type="button" className="button-ghost" aria-label="Vorige week" onClick={() => onWeek(addDays(monday, -7))}>‹</button>
-        <h3 aria-live="polite">{weekLabel(monday)}</h3>
+        <h3 aria-live="polite">{weekLabel(monday, thisWeek)}</h3>
         <button type="button" className="button-ghost" aria-label="Volgende week" onClick={() => onWeek(addDays(monday, 7))}>›</button>
+        {monday !== thisWeek && <button type="button" className="button-ghost plan-this-week" onClick={() => onWeek(thisWeek)}>Terug naar deze week</button>}
       </div>
-      {monday !== thisWeek && <button type="button" className="button-ghost plan-this-week" onClick={() => onWeek(thisWeek)}>Deze week</button>}
-      <PlanStatus planning={planning} />
+      <SyncStatus state={planning} />
       {notice && <p className="recipe-help" role="status">{notice}</p>}
       <ol className="plan-days-list">
         {days.map((day) => {
-          const dayItems = itemsOfDay(items, day);
+          const dayItems = itemsOfDay(shownItems, day);
+          const add = (
+            <button type="button" className="button-ghost plan-add" aria-label={`Gerecht toevoegen op ${dayLabel(day)}`} onClick={() => { setNotice(null); setAdding(day); }}>+ Toevoegen</button>
+          );
+          // An empty day is one short line: the week fits on a phone screen (UX report UC14).
+          if (!dayItems.length) {
+            return (
+              <li key={day} className={`plan-day is-empty${day === today ? " is-today" : ""}`}>
+                <h4>{dayLabel(day)}{day === today && <span className="plan-today"> · vandaag</span>}</h4>
+                {add}
+              </li>
+            );
+          }
           return (
             <li key={day} className={`plan-day${day === today ? " is-today" : ""}`}>
               <h4>{dayLabel(day)}{day === today && <span className="plan-today"> · vandaag</span>}</h4>
-              {dayItems.length > 0 && (
-                <ul className="plan-items">
-                  {dayItems.map((item) => {
-                    const recipe = byId.get(item.receptId);
-                    return (
-                      <li key={item.id}>
-                        <span className="plan-moment">{MOMENT_LABELS[item.moment]}</span>
-                        {recipe ? (
-                          <a href={`/recepten/${recipe.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); onOpenRecipe(recipe.id); }}>{recipe.titel.waarde}</a>
-                        ) : <span className="recipe-muted">Verwijderd recept</span>}
-                        <small>{portionsLabel(item.porties)}{item.versie === "gezonder" && " · gezonder"}</small>
-                        <button type="button" className="button-ghost plan-edit" aria-label={`Wijzig ${recipe?.titel.waarde ?? "gerecht"} op ${dayLabel(day)}`} onClick={() => setEditing(item)}>Wijzig</button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <button type="button" className="button-ghost plan-add" onClick={() => { setNotice(null); setAdding(day); }}>+ Toevoegen</button>
+              <ul className="plan-items">
+                {dayItems.map((item) => {
+                  const recipe = byId.get(item.receptId);
+                  const title = recipe?.titel.waarde ?? "gerecht";
+                  return (
+                    <li key={item.id}>
+                      <span className="plan-moment">{MOMENT_LABELS[item.moment]}</span>
+                      {recipe ? (
+                        <a href={`/recepten/${recipe.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); onOpenRecipe(recipe.id); }}>{recipe.titel.waarde}</a>
+                      ) : <span className="recipe-muted">Verwijderd recept</span>}
+                      <small>{portionsLabel(item.porties)}{item.versie === "gezonder" && " · gezonder"}</small>
+                      <span className="plan-item-actions">
+                        <button type="button" className="button-ghost plan-edit" aria-label={`Wijzig ${title} op ${dayLabel(day)}`} onClick={() => setEditing(item)}>Wijzig</button>
+                        <button type="button" className="icon-button plan-remove" aria-label={`Verwijder ${title} van ${dayLabel(day)}`} onClick={() => remove(item)}>
+                          <Icon name="close" size={18} />
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {add}
             </li>
           );
         })}
@@ -292,7 +327,12 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, hasV
           today={today}
           lastMoment={lastMoment}
           hasVariant={hasVariant}
-          onPlan={(item) => { onMoment(item.moment); planning.change([{ type: "add", item }]); setAdding(null); }}
+          onPlan={(item) => {
+            onMoment(item.moment);
+            planning.change([{ type: "add", item }]);
+            setAdding(null);
+            showToast({ message: `Ingepland: ${byId.get(item.receptId)?.titel.waarde ?? "gerecht"}, ${planLabel(item.datum, item.moment)}.` });
+          }}
           onClose={() => setAdding(null)}
         />
       )}
@@ -306,26 +346,10 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, hasV
             planning.change([{ type: "update", id: editing.id, ...changes, tijdstip: new Date().toISOString() }]);
             setEditing(null);
           }}
-          onDelete={() => { planning.change([{ type: "delete", id: editing.id }]); setEditing(null); }}
+          onDelete={() => { remove(editing); setEditing(null); }}
           onClose={() => setEditing(null)}
         />
       )}
     </div>
   );
-}
-
-/** Saved, waiting or shown from the device (BR-REC-66). */
-export function PlanStatus({ planning }: { planning: Pick<SyncedState<unknown, unknown>, "error" | "pendingCount" | "retry" | "fromDevice" | "updatedAt"> }) {
-  if (planning.error && planning.pendingCount > 0) {
-    return (
-      <p className="plan-status is-waiting" role="status">
-        {planning.pendingCount} {planning.pendingCount === 1 ? "wijziging" : "wijzigingen"} nog niet bewaard. {planning.error}{" "}
-        <button type="button" className="button-ghost" onClick={planning.retry}>Opnieuw proberen</button>
-      </p>
-    );
-  }
-  if (planning.error) return <p className="book-error" role="alert">{planning.error}</p>;
-  if (planning.pendingCount > 0) return <p className="plan-status" role="status">Bewaren…</p>;
-  if (planning.fromDevice) return <p className="plan-status" role="status">Bewaard op dit toestel{planning.updatedAt ? ` · bijgewerkt om ${formatTime(planning.updatedAt)}` : ""}. De server wordt gewekt…</p>;
-  return null;
 }

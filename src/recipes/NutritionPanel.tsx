@@ -103,7 +103,7 @@ function ManualForm({ current, pieceUnit, piece, onPiece, busy, onSave, onCancel
 }
 
 /** Search NEVO and Open Food Facts for one ingredient and link the chosen food, or enter own values. */
-function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeIngredient; status: IngredientStatus; nutrition: NutritionState; onDone: () => void }) {
+export function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeIngredient; status: IngredientStatus; nutrition: NutritionState; onDone: () => void }) {
   // A new link is stored under the Dutch name; an existing one keeps its key.
   const key = status.state === "gekoppeld" || status.state === "gewicht-onbekend" ? status.key : preferredKey(ingredient.naam.waarde) ?? ("key" in status ? status.key : "");
   const [query, setQuery] = useState(key || ingredient.naam.waarde);

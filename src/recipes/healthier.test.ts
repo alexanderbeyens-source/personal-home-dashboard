@@ -110,14 +110,15 @@ describe("gezondere variant: lijst en eigen recept", () => {
     expect(keys).not.toContain("room");
   });
 
-  it("Scenario: opslaan als eigen recept: nieuw, met tag en link, niet gegeten", () => {
+  it("Scenario: opslaan als eigen recept: nieuw, met tag en basis, niet gegeten", () => {
     const own = ownRecipeFrom(RECIPE, VARIANT, resolve, "33333333-3333-4333-8333-333333333333", "2026-12-15T10:00:00.000Z");
     expect(own).toMatchObject({
       id: "33333333-3333-4333-8333-333333333333",
       titel: { waarde: "Testpasta (gezonder)" },
       bron: { type: "eigen", url: null },
       gegeten: false, score: null, favoriet: false, gemaakt: { laatst: null, aantal: 0 },
-      notities: `Gezondere variant van Testpasta: /recepten/${RECIPE.id}`,
+      notities: null,
+      basis: RECIPE.id,
     });
     expect(own.tags.map((tag) => tag.naam)).toEqual(["italiaans", "gezondere variant"]);
     expect(own.macros.perPortie?.kcal?.waarde).toBe(770);

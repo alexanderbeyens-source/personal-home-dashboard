@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   convertTemperatures,
+  cupsToGrams,
   fahrenheitToCelsius,
   ingredientsToText,
   parseIngredientLine,
@@ -50,7 +51,8 @@ describe("Scenario: Imperiale eenheden worden metrisch", () => {
     expect(ingredient("½ tsp salt").hoeveelheid?.waarde).toBe(2.5);
     expect(ingredient("1 lb ground beef")).toMatchObject({ hoeveelheid: { waarde: 455 }, eenheid: { waarde: "g" } });
     expect(ingredient("8 oz cheddar")).toMatchObject({ hoeveelheid: { waarde: 225 }, eenheid: { waarde: "g" } });
-    expect(ingredient("1 1/2 cups flour").hoeveelheid?.waarde).toBe(360);
+    // A cup of a dry ingredient is weighed, not measured: 1½ cups flour ≈ 190 g (estimated).
+    expect(ingredient("1 1/2 cups flour")).toMatchObject({ hoeveelheid: { waarde: 190, herkomst: "geschat", origineel: "1 1/2 cups" }, eenheid: { waarde: "g", herkomst: "omgerekend" } });
     expect(ingredient("2 sticks of butter")).toMatchObject({ hoeveelheid: { waarde: 225 }, eenheid: { waarde: "g" }, naam: { waarde: "butter" } });
   });
 
@@ -108,6 +110,24 @@ describe("parseIngredients", () => {
     expect(edited[0]).toBe(imported[0]);
     expect(edited[1]).toBe(imported[1]);
     expect(edited[2]).toMatchObject({ naam: { herkomst: "handmatig" }, groep: "Saus" });
+  });
+
+  it("Scenario: alleen de hoeveelheid aanpassen houdt de vertaalde naam en de koppeling", () => {
+    const [spinach] = parseIngredients("200 g spinach", id, "bron");
+    const translated: RecipeIngredient = { ...spinach, naam: { waarde: "spinazie", herkomst: "vertaald", origineel: "spinach" }, ingredientKey: "spinazie" };
+    const [edited] = parseIngredients("300 g spinach", id, "handmatig", [translated]);
+    expect(edited.naam).toEqual(translated.naam);
+    expect(edited.ingredientKey).toBe("spinazie");
+    expect(edited.hoeveelheid).toMatchObject({ waarde: 300, herkomst: "handmatig" });
+    // Another ingredient gets its own name.
+    const [other] = parseIngredients("300 g kale", id, "handmatig", [translated]);
+    expect(other.naam.waarde).toBe("kale");
+  });
+
+  it("cups van droge ingrediënten worden gram (geschat); vloeistoffen blijven ml", () => {
+    expect(cupsToGrams(1, "grated parmesan")).toBe(100);
+    expect(cupsToGrams(1, "milk")).toBeNull();
+    expect(parseIngredients("1 cup grated parmesan", id, "bron")[0]).toMatchObject({ hoeveelheid: { waarde: 100, herkomst: "geschat" }, eenheid: { waarde: "g", herkomst: "omgerekend", origineel: "cup" } });
   });
 });
 

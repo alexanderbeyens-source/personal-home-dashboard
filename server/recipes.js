@@ -192,6 +192,13 @@ function validateTags(input) {
   return tags;
 }
 
+function validateBasis(input, id) {
+  if (empty(input)) return null;
+  if (typeof input !== "string" || !UUID.test(input)) throw badRequest("Ongeldig basisrecept.");
+  if (typeof id === "string" && input.toLowerCase() === id.toLowerCase()) throw badRequest("Een recept kan niet op zichzelf gebaseerd zijn.");
+  return input.toLowerCase();
+}
+
 function validateFoto(input) {
   if (empty(input)) return null;
   if (!isRecord(input) || typeof input.pad !== "string" || !PHOTO_PATH.test(input.pad)) throw badRequest("Ongeldige foto.");
@@ -251,6 +258,8 @@ export function validateRecipe(input) {
     gemaakt: validateMade(input.gemaakt),
     score: parseScore(input.score),
     favoriet: input.favoriet === true,
+    // The recipe this one is based on (a healthier variant of it); null for an ordinary recipe.
+    basis: validateBasis(input.basis, input.id),
     aangemaakt: isoOrNull(input.aangemaakt),
     gewijzigd: isoOrNull(input.gewijzigd),
     // Reserved for "gezondere variant" (not in v1).
@@ -271,7 +280,7 @@ export function findDuplicate(recipes, recipe) {
 
 // ---------- Operations ----------
 
-export const EDITABLE = ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "gegeten", "gemaakt", "score", "favoriet"];
+export const EDITABLE = ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "gegeten", "gemaakt", "score", "favoriet", "basis"];
 
 function notFound() {
   const error = new Error("Dit recept bestaat niet (meer).");

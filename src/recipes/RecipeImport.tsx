@@ -14,10 +14,26 @@ import { fetchSourcePhoto, importLink } from "./useConcepts";
  * data goes straight to the review; for Instagram, TikTok without caption and pages without
  * recipe data the app explains what to paste (the link is kept as the source).
  */
-export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe, onCancel, onBulk, basis, canSetLimit = true }: {
+export type ImportMode = "link" | "tekst" | "screenshots";
+
+const MODES: { key: ImportMode; label: string }[] = [
+  { key: "link", label: "Link" },
+  { key: "tekst", label: "Tekst" },
+  { key: "screenshots", label: "Screenshots" },
+];
+
+/** "januari": the month after `maand` ("2026-12"), when the AI credit is back on the 1st. */
+export function nextMonthName(maand: string) {
+  const [year, month] = maand.split("-").map(Number);
+  if (!year || !month) return null;
+  const next = new Date(Date.UTC(month === 12 ? year + 1 : year, month % 12, 1));
+  return new Intl.DateTimeFormat("nl-BE", { month: "long", timeZone: "UTC" }).format(next);
+}
+
+export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe, onCancel, onBulk, basis, initialMode = "link" }: {
   csrfToken: string;
-  /** The second user (role recepten) uses AI within the limit but cannot change it (§17). */
-  canSetLimit?: boolean;
+  /** Which way to import is open first (the "Recept toevoegen" sheet chooses it). */
+  initialMode?: ImportMode;
   recipes: Recipe[];
   onReview: (review: ReviewInput) => void;
   onOpenRecipe: (id: string) => void;
@@ -45,9 +61,13 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
   const textRef = useRef<HTMLTextAreaElement>(null);
   const textHelp = useId();
   const [shots, setShots] = useState<{ id: string; preview: string; data: string; type: string }[]>([]);
-  const [shotsBusy, setShotsBusy] = useState(false);
+  const [shotsBusy, setShotsBusy] = useState<{ done: number; total: number } | null>(null);
+  const [mode, setMode] = useState<ImportMode>(basis ? "tekst" : initialMode);
   const ai = useAiStatus();
   const availability = aiAvailability(ai.data);
+  const creditBack = ai.data ? nextMonthName(ai.data.maand) : null;
+  // At the limit: screenshots cannot be read, so they are not offered; text and links still work.
+  const limitReached = Boolean(ai.data && ai.data.beschikbaar && ai.data.limiet > 0 && ai.data.gebruikt >= ai.data.limiet);
 
   const link = draft?.bron.url ?? url.trim();
   const existing = link ? recipes.find((recipe) => recipe.id !== basis?.recipe.id && sameSource(recipe.bron.url, link)) : undefined;
@@ -68,6 +88,7 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
       setDraft(result);
       if (result.tekst && !text.trim()) setText(result.tekst);
       // Show what to paste and put the cursor where it goes.
+      setMode("tekst");
       window.setTimeout(() => textRef.current?.focus(), 0);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "De link kon niet opgehaald worden.");
@@ -95,11 +116,12 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
       setError("Hoogstens 4 screenshots per recept.");
       return;
     }
-    setShotsBusy(true);
+    setShotsBusy({ done: 0, total: files.length });
     setError(null);
     try {
       const added: typeof shots = [];
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
+        setShotsBusy({ done: index, total: files.length });
         const compressed = await compressScreenshot(file);
         added.push({ id: newId(), preview: compressed.preview, data: compressed.data, type: compressed.type });
       }
@@ -107,7 +129,7 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Een screenshot kon niet gelezen worden.");
     } finally {
-      setShotsBusy(false);
+      setShotsBusy(null);
     }
   }
 
@@ -136,15 +158,38 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
     }
   }
 
+  const linkLabel = draft?.bron.type === "instagram" ? "de post" : draft?.bron.type === "tiktok" ? "de video" : "de pagina";
+  const creditText = creditBack ? ` tot 1 ${creditBack}` : "";
+
   return (
-    <div className="recipe-import">
-      <form className="recipe-import-step" onSubmit={(event) => void fetchLink(event)}>
-        <label>
-          Link naar het recept
-          <input type="url" inputMode="url" value={url} placeholder="Dagelijkse Kost, een receptensite, TikTok of Instagram" maxLength={2000} onChange={(event) => { setUrl(event.target.value); setError(null); }} />
-        </label>
-        <button className="button-primary" type="submit" disabled={busy}>{busy ? "Ophalen…" : "Ophalen"}</button>
-      </form>
+    <div className="recipe-import" aria-busy={busy}>
+      {busy && <div className="recipe-progress" role="status"><span className="loader" /> {mode === "link" ? "Link ophalen…" : "Het recept wordt gelezen… dit kan even duren."}</div>}
+
+      {!basis && (
+        <div className="recipe-segmented recipe-import-modes" role="group" aria-label="Hoe wil je importeren?">
+          {MODES.map((entry) => (
+            <button
+              key={entry.key}
+              type="button"
+              aria-pressed={mode === entry.key}
+              className={mode === entry.key ? "is-active" : undefined}
+              onClick={() => { setMode(entry.key); setError(null); }}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mode === "link" && (
+        <form className="recipe-import-step" onSubmit={(event) => void fetchLink(event)}>
+          <label>
+            Link naar het recept
+            <input type="url" inputMode="url" value={url} placeholder="Dagelijkse Kost, een receptensite, TikTok of Instagram" maxLength={2000} onChange={(event) => { setUrl(event.target.value); setError(null); }} />
+          </label>
+          <button className="button-primary" type="submit" disabled={busy}>{busy ? "Ophalen…" : "Ophalen"}</button>
+        </form>
+      )}
 
       {existing && (
         <p className="notice-list recipe-import-notice" role="status">
@@ -152,63 +197,93 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
           <button type="button" className="button-ghost" onClick={() => onOpenRecipe(existing.id)}>Open het</button>
         </p>
       )}
-      {draft?.melding && <p className="notice-list recipe-import-notice" role="status">{draft.melding}</p>}
-
-      <div className="recipe-import-step">
-        <label>
-          Tekst van het recept
-          <textarea
-            ref={textRef}
-            value={text}
-            rows={10}
-            onChange={(event) => { setText(event.target.value); setError(null); }}
-            placeholder={"Plak hier de caption of de tekst van het recept.\n\nIngrediënten:\n200 g pasta\n2 el olijfolie\n\nBereiding:\n1. Kook de pasta…"}
-            aria-describedby={textHelp}
-          />
-        </label>
-        <p id={textHelp} className="recipe-help">
-          De app herkent kopjes als "Ingrediënten" en "Bereiding", hoeveelheden en genummerde stappen. Je controleert alles voor het bewaard wordt.
-        </p>
-      </div>
-
-      <div className="recipe-import-step">
-        <div className="recipe-shots-head">
-          <span>Screenshots <span className="recipe-muted">(alleen met AI, hoogstens 4)</span></span>
-          <label className={`button-ghost recipe-file${shots.length >= 4 ? " is-disabled" : ""}`}>
-            {shotsBusy ? "Verkleinen…" : "Screenshots kiezen"}
-            <input type="file" accept="image/*" multiple onChange={(event) => void chooseShots(event)} disabled={shotsBusy || shots.length >= 4} />
-          </label>
+      {draft?.melding && (
+        <div className="notice-list recipe-import-notice" role="status">
+          <p>{draft.melding}</p>
+          <div className="book-actions">
+            {draft.bron.url && <a className="button-ghost" href={draft.bron.url} target="_blank" rel="noreferrer">Open {linkLabel}</a>}
+            {mode !== "tekst" && <button type="button" className="button-ghost" onClick={() => { setMode("tekst"); window.setTimeout(() => textRef.current?.focus(), 0); }}>Tekst plakken</button>}
+            {mode !== "screenshots" && !limitReached && availability.ok && <button type="button" className="button-ghost" onClick={() => setMode("screenshots")}>Screenshots kiezen</button>}
+          </div>
         </div>
-        {shots.length > 0 && (
-          <ul className="recipe-shots" aria-label="Gekozen screenshots">
-            {shots.map((shot, index) => (
-              <li key={shot.id}>
-                <img src={shot.preview} alt={`Screenshot ${index + 1}`} />
-                <button type="button" aria-label={`Screenshot ${index + 1} weghalen`} onClick={() => setShots((current) => current.filter((entry) => entry.id !== shot.id))}>×</button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="recipe-help">
-          {availability.ok
-            ? "Met AI leest de app ook screenshots. Zonder AI: open de screenshot in Foto's, houd de tekst ingedrukt, kies \"Kopieer\" en plak hierboven."
-            : `${availability.reden ?? (ai.error ? "AI is nu niet beschikbaar." : "AI-status laden…")} Een screenshot? Open hem in Foto's, houd de tekst ingedrukt, kies "Kopieer" en plak hierboven.`}
-        </p>
-      </div>
+      )}
+
+      {mode === "tekst" && (
+        <div className="recipe-import-step">
+          <label>
+            Tekst van het recept
+            <textarea
+              ref={textRef}
+              value={text}
+              rows={10}
+              onChange={(event) => { setText(event.target.value); setError(null); }}
+              placeholder={"Plak hier de caption of de tekst van het recept.\n\nIngrediënten:\n200 g pasta\n2 el olijfolie\n\nBereiding:\n1. Kook de pasta…"}
+              aria-describedby={textHelp}
+            />
+          </label>
+          <p id={textHelp} className="recipe-help">
+            De app herkent kopjes als "Ingrediënten" en "Bereiding", hoeveelheden en genummerde stappen. Je controleert alles voor het bewaard wordt.
+          </p>
+        </div>
+      )}
+
+      {mode === "screenshots" && (
+        <div className="recipe-import-step">
+          {limitReached ? (
+            <p className="notice-list recipe-import-notice" role="status">
+              Je AI-tegoed is op{creditText}. Screenshots lezen kan alleen met AI. Handmatig werkt gewoon: open de screenshot in Foto's, houd de tekst ingedrukt, kies "Kopieer" en plak ze bij{" "}
+              <button type="button" className="recipe-link-button" onClick={() => setMode("tekst")}>Tekst</button>.
+            </p>
+          ) : (
+            <>
+              <div className="recipe-shots-head">
+                <span>Screenshots <span className="recipe-muted">(hoogstens 4)</span></span>
+                <label className={`button-ghost recipe-file${shots.length >= 4 || !availability.ok ? " is-disabled" : ""}`}>
+                  {shotsBusy ? `Beeld ${shotsBusy.done + 1} van ${shotsBusy.total} verkleinen…` : "Screenshots kiezen"}
+                  <input type="file" accept="image/*" multiple onChange={(event) => void chooseShots(event)} disabled={Boolean(shotsBusy) || shots.length >= 4 || !availability.ok} />
+                </label>
+              </div>
+              {shots.length > 0 && (
+                <ul className="recipe-shots" aria-label="Gekozen screenshots">
+                  {shots.map((shot, index) => (
+                    <li key={shot.id}>
+                      <img src={shot.preview} alt={`Screenshot ${index + 1}`} />
+                      <button type="button" aria-label={`Screenshot ${index + 1} weghalen`} onClick={() => setShots((current) => current.filter((entry) => entry.id !== shot.id))}>×</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="recipe-help">
+                {availability.ok
+                  ? "De AI leest de screenshots. Je controleert alles voor het bewaard wordt."
+                  : `${availability.reden ?? (ai.error ? "AI is nu niet beschikbaar." : "AI-status laden…")} Zonder AI: open de screenshot in Foto's, houd de tekst ingedrukt, kies "Kopieer" en plak ze bij Tekst.`}
+              </p>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="book-actions">
-        {availability.ok && <button className="button-primary" type="button" onClick={() => void readWithAi()} disabled={busy || shotsBusy}>{busy ? "AI leest…" : "Lezen met AI"}</button>}
-        <button className={availability.ok ? "button-ghost" : "button-primary"} type="button" onClick={process} disabled={busy}>{availability.ok ? "Verwerken zonder AI" : "Verwerken"}</button>
+        {mode !== "link" && availability.ok && (mode === "tekst" || shots.length > 0) && (
+          <button className="button-primary" type="button" onClick={() => void readWithAi()} disabled={busy || Boolean(shotsBusy)}>{busy ? "AI leest…" : "Lezen met AI"}</button>
+        )}
+        {mode === "tekst" && (
+          <button className={availability.ok ? "button-ghost" : "button-primary"} type="button" onClick={process} disabled={busy}>{availability.ok ? "Verwerken zonder AI" : "Verwerken"}</button>
+        )}
         <button className="button-ghost" type="button" onClick={onCancel}>Annuleren</button>
       </div>
 
-      {ai.data && <AiSettings status={ai.data} csrfToken={csrfToken} canSetLimit={canSetLimit} onChanged={() => void ai.refresh()} />}
+      {ai.data?.beschikbaar && ai.data.limiet > 0 && (
+        <p className="recipe-help">
+          {limitReached ? `Je AI-tegoed is op${creditText}. Handmatig werkt gewoon.` : `AI deze maand: ${ai.data.gebruikt} van ${ai.data.limiet}.`}
+        </p>
+      )}
 
       {error && <p className="book-error" role="alert">{error}</p>}
 
       {onBulk && (
         <p className="recipe-help recipe-bulk-link">
-          Veel recepten tegelijk? <button type="button" className="button-ghost" onClick={onBulk}>Importeer je opgeslagen video's</button>
+          Veel recepten tegelijk? <button type="button" className="recipe-link-button" onClick={onBulk}>Importeer je opgeslagen video's</button>
         </p>
       )}
     </div>
@@ -216,7 +291,7 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
 }
 
 /** The monthly limit and this month's use; free Gemini input may be used by Google (BR-REC-33). */
-function AiSettings({ status, csrfToken, canSetLimit, onChanged }: { status: NonNullable<ReturnType<typeof useAiStatus>["data"]>; csrfToken: string; canSetLimit: boolean; onChanged: () => void }) {
+export function AiSettings({ status, csrfToken, canSetLimit, onChanged }: { status: NonNullable<ReturnType<typeof useAiStatus>["data"]>; csrfToken: string; canSetLimit: boolean; onChanged: () => void }) {
   const [value, setValue] = useState(String(status.limiet));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -278,13 +353,14 @@ type SourcePhotoState = { state: "geen" } | { state: "laden" } | { state: "klaar
  * Step 2: the review. The recipe opens in the editor with every value and its origin; it is
  * only saved on "Goedkeuren". The source photo is fetched and compressed in the meantime.
  */
-export function RecipeReview({ review, csrfToken, nutrition, tagSuggestions, onApprove, onLater, onReject, onCancel }: {
+export function RecipeReview({ review, csrfToken, nutrition, tagSuggestions, onApprove, onLater, onAutoSave, onReject, onCancel }: {
   review: ReviewInput;
   tagSuggestions?: string[];
   csrfToken: string;
   nutrition: NutritionState;
   onApprove: (recipe: Recipe, photo: PhotoChoice | undefined) => void;
   onLater?: ReviewOptions["onLater"];
+  onAutoSave?: ReviewOptions["onAutoSave"];
   onReject?: () => void;
   onCancel: () => void;
 }) {
@@ -327,7 +403,7 @@ export function RecipeReview({ review, csrfToken, nutrition, tagSuggestions, onA
         recipe={review.recipe}
         onSave={onApprove}
         onCancel={onCancel}
-        review={{ initialPhoto, onLater, onReject, suggestedCuisine: review.suggestie ?? null }}
+        review={{ initialPhoto, onLater, onAutoSave, onReject, suggestedCuisine: review.suggestie ?? null }}
         nutrition={nutrition}
         tagSuggestions={tagSuggestions}
       />

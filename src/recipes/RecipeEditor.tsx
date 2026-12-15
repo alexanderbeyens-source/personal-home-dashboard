@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { showToast } from "../components/Toast";
+import { useConfirm } from "../components/ConfirmDialog";
 import type { Betrouwbaarheid, LibraryEntry, MacroKey, Macros, Recipe, RecipeIngredient, RecipeTag, Veld } from "../types";
 import { formatScore } from "../books/books";
-import { HerkomstLabel, RecipePhoto } from "./parts";
+import { HerkomstLabel, HerkomstLabels, RecipePhoto } from "./parts";
 import { compressPhoto } from "./photo";
 import { formatQuantity } from "./scale";
 import { belgianToday, newId, parseScoreInput, shortId, sourceTypeFromUrl } from "./recipes";
@@ -81,12 +83,23 @@ function initialForm(recipe: Recipe | null, askStatus: boolean): FormState {
     macros: { kcal: numberText(macros?.kcal?.waarde), eiwit: numberText(macros?.eiwit?.waarde), koolhydraten: numberText(macros?.koolhydraten?.waarde), vet: numberText(macros?.vet?.waarde) },
     tags: recipe?.tags.filter((tag) => tag.herkomst === "handmatig").map((tag) => tag.naam) ?? [],
     notities: recipe?.notities ?? "",
-    gegeten: askStatus ? null : recipe?.gegeten ?? null,
+    // An import is usually something you have not made yet (UX report UC02); a recipe you type asks.
+    gegeten: askStatus ? (recipe ? false : null) : recipe?.gegeten ?? null,
     laatst: askStatus ? "" : recipe?.gemaakt.laatst ?? "",
     aantal: askStatus || !recipe?.gemaakt.aantal ? "" : String(recipe.gemaakt.aantal),
     score: recipe?.score !== null && recipe?.score !== undefined ? formatScore(recipe.score) : "",
     favoriet: recipe?.favoriet ?? false,
   };
+}
+
+/** A part of the form that folds away, so a long recipe stays easy to check (UX report UC03). */
+function EditorBlock({ id, title, open, onToggle, children }: { id: string; title: string; open: boolean; onToggle: (id: string, open: boolean) => void; children: ReactNode }) {
+  return (
+    <details className="book-wide recipe-editor-block" open={open} onToggle={(event) => { if (event.currentTarget.open !== open) onToggle(id, event.currentTarget.open); }}>
+      <summary><h3>{title}</h3></summary>
+      <div className="recipe-editor-block-body">{children}</div>
+    </details>
+  );
 }
 
 export interface PhotoChoice {
@@ -102,6 +115,8 @@ export interface ReviewOptions {
   initialPhoto?: PhotoChoice | null;
   /** "Later beoordelen": keep it in the review queue. */
   onLater?: (recipe: Recipe) => Promise<void>;
+  /** The browser's back button during a review: keep it in the review queue, without asking. */
+  onAutoSave?: (recipe: Recipe) => Promise<void>;
   /** "Niet bewaren": remove it from the review queue. */
   onReject?: () => void;
   /** A cuisine the AI suggested: offered as a tag, never added on its own. */
@@ -122,6 +137,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   currentPhoto?: string | null;
   review?: ReviewOptions;
 }) {
+  const { ask, dialog: confirmDialog } = useConfirm();
   // A new recipe and every import ask whether you have eaten it; a saved recipe keeps its status.
   const askStatus = !recipe || Boolean(review);
   const initial = useMemo(() => initialForm(recipe, askStatus), [recipe, askStatus]);
@@ -133,6 +149,10 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   const [error, setError] = useState<string | null>(null);
   const [removedAuto, setRemovedAuto] = useState<string[]>(recipe?.verwijderdeAutoTags ?? []);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  // Nutrition and tags fold away at first; everything opens when there is an error to show.
+  const [closedBlocks, setClosedBlocks] = useState<string[]>(["voeding", "extra"]);
+  const isOpen = (block: string) => !closedBlocks.includes(block);
+  const toggleBlock = (block: string, open: boolean) => setClosedBlocks((current) => (open ? current.filter((entry) => entry !== block) : [...current, block]));
   const id = useMemo(() => recipe?.id ?? newId(), [recipe]);
   // An import under review is never saved yet, so leaving it always asks first.
   const dirty = Boolean(review) || photo !== undefined || JSON.stringify(form) !== JSON.stringify(initial)
@@ -153,6 +173,30 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
+
+  // Going back with the browser during a review keeps the review (with your edits) under "Later
+  // beoordelen" instead of losing it (UX report UC22). Buttons in the form mark it as finished.
+  const finished = useRef(false);
+  const buildRef = useRef<(options?: { requireStatus?: boolean }) => Recipe | null>(() => null);
+  const onAutoSave = review?.onAutoSave;
+  useEffect(() => {
+    if (!onAutoSave) return undefined;
+    const onPop = () => {
+      if (finished.current) return;
+      finished.current = true;
+      const built = buildRef.current({ requireStatus: false });
+      if (!built) return;
+      onAutoSave(built)
+        .then(() => showToast({ message: "Bewaard bij Later beoordelen" }))
+        .catch(() => showToast({ message: "Het recept kon niet bewaard worden voor later." }));
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [onAutoSave]);
+
+  useEffect(() => {
+    if (error) setClosedBlocks([]);
+  }, [error]);
 
   useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -327,10 +371,13 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     if (entries.size) nutrition.link([...entries.values()]).catch(() => undefined);
   }
 
+  buildRef.current = build;
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const built = build();
     if (!built) return;
+    finished.current = true;
     keepAutomaticLinks();
     onSave(built, photo);
   }
@@ -338,6 +385,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   async function later() {
     const built = build({ requireStatus: false });
     if (!built || !review?.onLater) return;
+    finished.current = true;
     setLaterBusy(true);
     try {
       await review.onLater(built);
@@ -348,8 +396,14 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     }
   }
 
-  function cancel() {
-    if (dirty && !window.confirm(review ? "Dit recept is nog niet bewaard. Toch sluiten?" : "Je wijzigingen zijn nog niet bewaard. Toch sluiten?")) return;
+  async function cancel() {
+    if (dirty) {
+      const yes = await ask(review
+        ? { title: "Recept niet bewaren?", message: "Dit recept is nog niet bewaard. Kies \"Later beoordelen\" om het te bewaren voor later.", confirm: "Weggooien", cancel: "Verder controleren", destructive: true }
+        : { title: "Wijzigingen weggooien?", message: "Je wijzigingen zijn nog niet bewaard.", confirm: "Weggooien", cancel: "Verder bewerken", destructive: true });
+      if (!yes) return;
+    }
+    finished.current = true;
     onCancel();
   }
 
@@ -357,7 +411,8 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
 
   return (
     <form className="book-form recipe-editor" onSubmit={submit} aria-label={review ? "Geïmporteerd recept controleren" : recipe ? `${recipe.titel.waarde} bewerken` : "Nieuw recept"} noValidate>
-      <label className="book-wide">Titel <HerkomstLabel value={unchanged(recipe?.titel, form.titel)} /><input value={form.titel} maxLength={200} onChange={set("titel")} autoComplete="off" required /></label>
+      <EditorBlock id="basis" title="Basis" open={isOpen("basis")} onToggle={toggleBlock}>
+      <label className="book-wide">Titel <HerkomstLabel value={unchanged(recipe?.titel, form.titel)} plain /><input value={form.titel} maxLength={200} onChange={set("titel")} autoComplete="off" required /></label>
 
       <div className="book-wide recipe-photo-field">
         <RecipePhoto recipe={{ id, foto: recipe?.foto ?? null, titel: { waarde: form.titel || "?", herkomst: "handmatig" } }} preview={shownPhoto} size="thumb" />
@@ -374,11 +429,34 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
 
       <label className="book-wide">Bronlink<input type="url" inputMode="url" value={form.url} maxLength={2000} placeholder="https://…" onChange={set("url")} /></label>
       <div className="recipe-form-row book-wide">
-        <label>Porties <HerkomstLabel value={unchanged(recipe?.porties, form.porties)} /><input inputMode="decimal" value={form.porties} maxLength={5} placeholder="bv. 4" onChange={set("porties")} /></label>
-        <label>Voorbereiding (min) <HerkomstLabel value={unchanged(recipe?.tijden.voorbereiding, form.voorbereiding)} /><input inputMode="numeric" value={form.voorbereiding} maxLength={4} onChange={set("voorbereiding")} /></label>
-        <label>Totale tijd (min) <HerkomstLabel value={unchanged(recipe?.tijden.totaal, form.totaal)} /><input inputMode="numeric" value={form.totaal} maxLength={4} onChange={set("totaal")} /></label>
+        <label>Porties <HerkomstLabel value={unchanged(recipe?.porties, form.porties)} plain /><input inputMode="decimal" value={form.porties} maxLength={5} placeholder="bv. 4" onChange={set("porties")} /></label>
+        <label>Voorbereiding (min) <HerkomstLabel value={unchanged(recipe?.tijden.voorbereiding, form.voorbereiding)} plain /><input inputMode="numeric" value={form.voorbereiding} maxLength={4} onChange={set("voorbereiding")} /></label>
+        <label>Totale tijd (min) <HerkomstLabel value={unchanged(recipe?.tijden.totaal, form.totaal)} plain /><input inputMode="numeric" value={form.totaal} maxLength={4} onChange={set("totaal")} /></label>
       </div>
 
+      <fieldset className="book-wide recipe-status-field" aria-describedby={form.gegeten === null ? "recipe-status-help" : undefined}>
+        <legend>Al gegeten?</legend>
+        <div className="recipe-segmented" role="radiogroup" aria-label="Al gegeten?">
+          <button type="button" role="radio" aria-checked={form.gegeten === true} className={form.gegeten === true ? "is-active" : undefined} onClick={() => chooseStatus(true)}>Ja, al gegeten</button>
+          <button type="button" role="radio" aria-checked={form.gegeten === false} className={form.gegeten === false ? "is-active" : undefined} onClick={() => chooseStatus(false)}>Nog te proberen</button>
+        </div>
+        {form.gegeten === null && <p id="recipe-status-help" className="recipe-help">Kies er een: een score geef je pas als je het recept gegeten hebt.</p>}
+        {dropsOnSwitch && <p className="recipe-help">Bij "Nog te proberen" worden de score en het aantal keer gemaakt weggehaald.</p>}
+        {form.gegeten === true && (
+          <div className="recipe-form-row">
+            <label>Score (0–10)<input inputMode="decimal" value={form.score} maxLength={4} onChange={set("score")} /></label>
+            <label>Laatst gemaakt<input type="date" value={form.laatst} max={today} onChange={set("laatst")} /></label>
+            <label>Aantal keer<input inputMode="numeric" value={form.aantal} maxLength={4} placeholder="0" onChange={set("aantal")} /></label>
+          </div>
+        )}
+      </fieldset>
+      <label className="recipe-check">
+        <input type="checkbox" checked={form.favoriet} onChange={(event) => setForm((current) => ({ ...current, favoriet: event.target.checked }))} />
+        Favoriet
+      </label>
+      </EditorBlock>
+
+      <EditorBlock id="ingredienten" title="Ingrediënten" open={isOpen("ingredienten")} onToggle={toggleBlock}>
       <label className="book-wide">
         Ingrediënten
         <textarea value={form.ingredienten} rows={8} onChange={set("ingredienten")} placeholder={"200 g spaghetti\n1 ui\n1 cup melk\nVoor de saus:\n2 el olijfolie"} aria-describedby="recipe-ingredients-help" />
@@ -389,9 +467,9 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
           {ingredients.map((ingredient) => (
             <li key={ingredient.id}>
               {ingredient.groep && <span className="recipe-preview-group">{ingredient.groep} · </span>}
-              <strong>{formatQuantity(ingredient, 1)}</strong> {ingredient.naam.waarde}{ingredient.naam.herkomst === "vertaald" && <>{" "}<HerkomstLabel value={ingredient.naam} /></>}
+              <strong>{formatQuantity(ingredient, 1)}</strong> {ingredient.naam.waarde}
               {ingredient.optioneel && <span className="recipe-muted"> (optioneel)</span>}
-              {" "}<HerkomstLabel value={ingredient.hoeveelheid} />
+              {" "}<HerkomstLabels values={[ingredient.naam.herkomst === "vertaald" ? ingredient.naam : null, ingredient.hoeveelheid]} />
             </li>
           ))}
         </ul>
@@ -403,6 +481,9 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         </p>
       )}
 
+      </EditorBlock>
+
+      <EditorBlock id="bereiding" title="Bereiding" open={isOpen("bereiding")} onToggle={toggleBlock}>
       <label className="book-wide">
         Bereiding
         <textarea value={form.stappen} rows={8} onChange={set("stappen")} placeholder={"Snij de ui fijn.\nBak de ui glazig in de olie.\n…"} aria-describedby="recipe-steps-help" />
@@ -412,6 +493,9 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         {convertedSteps > 0 && ` ${convertedSteps} ${convertedSteps === 1 ? "temperatuur" : "temperaturen"} omgerekend naar °C.`}
       </p>
 
+      </EditorBlock>
+
+      <EditorBlock id="voeding" title="Voedingswaarden" open={isOpen("voeding")} onToggle={toggleBlock}>
       <NutritionPanel ingredients={ingredients} result={macroResult} portions={portionsValue} nutrition={nutrition} />
 
       <fieldset className="book-wide recipe-macro-fields">
@@ -429,6 +513,9 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         ))}
       </fieldset>
 
+      </EditorBlock>
+
+      <EditorBlock id="extra" title="Tags en notities" open={isOpen("extra")} onToggle={toggleBlock}>
       <fieldset className="book-wide recipe-tag-editor" aria-describedby="recipe-tags-help">
         <legend>Tags</legend>
         {ownTagNames.length + activeAutoTags.length > 0 ? (
@@ -497,27 +584,8 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         )}
       </fieldset>
 
-      <fieldset className="book-wide recipe-status-field" aria-describedby={form.gegeten === null ? "recipe-status-help" : undefined}>
-        <legend>Al gegeten?</legend>
-        <div className="recipe-segmented" role="radiogroup" aria-label="Al gegeten?">
-          <button type="button" role="radio" aria-checked={form.gegeten === true} className={form.gegeten === true ? "is-active" : undefined} onClick={() => chooseStatus(true)}>Ja, al gegeten</button>
-          <button type="button" role="radio" aria-checked={form.gegeten === false} className={form.gegeten === false ? "is-active" : undefined} onClick={() => chooseStatus(false)}>Nog te proberen</button>
-        </div>
-        {form.gegeten === null && <p id="recipe-status-help" className="recipe-help">Kies er een: een score geef je pas als je het recept gegeten hebt.</p>}
-        {dropsOnSwitch && <p className="recipe-help">Bij "Nog te proberen" worden de score en het aantal keer gemaakt weggehaald.</p>}
-        {form.gegeten === true && (
-          <div className="recipe-form-row">
-            <label>Score (0–10)<input inputMode="decimal" value={form.score} maxLength={4} onChange={set("score")} /></label>
-            <label>Laatst gemaakt<input type="date" value={form.laatst} max={today} onChange={set("laatst")} /></label>
-            <label>Aantal keer<input inputMode="numeric" value={form.aantal} maxLength={4} placeholder="0" onChange={set("aantal")} /></label>
-          </div>
-        )}
-      </fieldset>
-      <label className="recipe-check">
-        <input type="checkbox" checked={form.favoriet} onChange={(event) => setForm((current) => ({ ...current, favoriet: event.target.checked }))} />
-        Favoriet
-      </label>
       <label className="book-wide">Notities<textarea value={form.notities} maxLength={4000} rows={3} onChange={set("notities")} placeholder="Wat je de volgende keer anders doet…" /></label>
+      </EditorBlock>
 
       {error && <p ref={errorRef} tabIndex={-1} className="book-error book-wide" role="alert">{error}</p>}
       <div className="book-actions book-wide recipe-editor-actions">
@@ -525,23 +593,35 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         {review?.onLater && (
           <button className="button-ghost" type="button" onClick={() => void later()} disabled={photoBusy || laterBusy}>{laterBusy ? "Bewaren…" : "Later beoordelen"}</button>
         )}
-        <button className="button-ghost" type="button" onClick={cancel}>Annuleren</button>
+        <button className="button-ghost" type="button" onClick={() => void cancel()}>Annuleren</button>
         {review?.onReject && (
-          <button className="button-ghost is-danger" type="button" onClick={() => { if (window.confirm("Dit geïmporteerde recept niet bewaren?")) review.onReject?.(); }}>Niet bewaren</button>
+          <button
+            className="button-ghost is-danger"
+            type="button"
+            onClick={async () => {
+              if (await ask({ title: "Niet bewaren?", message: "Dit geïmporteerde recept wordt weggegooid.", confirm: "Niet bewaren", cancel: "Verder controleren", destructive: true })) {
+                finished.current = true;
+                review.onReject?.();
+              }
+            }}
+          >
+            Niet bewaren
+          </button>
         )}
         {onDelete && recipe && (
           <button
             className="button-ghost is-danger"
             type="button"
-            onClick={() => {
+            onClick={async () => {
               // BR-REC-08
-              if (window.confirm(`"${recipe.titel.waarde}" verwijderen uit je recepten?`)) onDelete();
+              if (await ask({ title: "Recept verwijderen?", message: `"${recipe.titel.waarde}" verdwijnt uit je recepten, met de foto.`, confirm: "Verwijderen", cancel: "Bewaren", destructive: true })) onDelete();
             }}
           >
             Verwijderen
           </button>
         )}
       </div>
+      {confirmDialog}
     </form>
   );
 }

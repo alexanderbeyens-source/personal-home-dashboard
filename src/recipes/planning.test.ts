@@ -28,6 +28,10 @@ describe("weken", () => {
   it("toont de week leesbaar", () => {
     expect(weekLabel("2026-12-14")).toMatch(/^Week 51 · 14–20 dec\.?$/);
     expect(weekLabel("2026-12-28")).toMatch(/^Week 53 · 28 dec\.?–3 jan\.?$/);
+    expect(weekLabel("2026-12-14", "2026-12-14")).toMatch(/^Deze week · 14–20 dec\.?$/);
+    expect(weekLabel("2026-12-21", "2026-12-14")).toMatch(/^Volgende week · 21–27 dec\.?$/);
+    expect(weekLabel("2026-12-07", "2026-12-14")).toMatch(/^Vorige week · /);
+    expect(weekLabel("2026-12-28", "2026-12-14")).toMatch(/^Week 53 · /);
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
   });
 });

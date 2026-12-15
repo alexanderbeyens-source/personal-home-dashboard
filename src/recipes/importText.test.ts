@@ -143,8 +143,9 @@ describe("reviewFromAi", () => {
     expect(review.recipe.titel).toEqual({ waarde: "Testbowl", herkomst: "bron" });
     expect(review.recipe.porties).toEqual({ waarde: 2, herkomst: "geschat", betrouwbaarheid: "midden" });
     expect(review.recipe.tijden.totaal).toEqual({ waarde: 20, herkomst: "bron" });
-    // The app converts units itself, so the AI's "1 cup" becomes 240 ml "omgerekend".
-    expect(review.recipe.ingredienten[0].hoeveelheid).toMatchObject({ waarde: 240, herkomst: "omgerekend" });
+    // The app converts units itself: a cup of a dry ingredient becomes an estimated weight.
+    expect(review.recipe.ingredienten[0].hoeveelheid).toMatchObject({ waarde: 185, herkomst: "geschat", origineel: "1 cup" });
+    expect(review.recipe.ingredienten[0].eenheid).toMatchObject({ waarde: "g", herkomst: "omgerekend" });
     expect(review.recipe.bron).toMatchObject({ type: "instagram", url: "https://www.instagram.com/reel/test/" });
     expect(review.suggestie).toEqual({ naam: "aziatisch", betrouwbaarheid: "midden" });
     expect(review.melding).toMatch(/Gelezen met AI/);
@@ -160,5 +161,21 @@ describe("reviewFromAi", () => {
     expect(rice.naam).toEqual({ waarde: "rijst", herkomst: "vertaald", origineel: "rice" });
     expect(cheese.naam).toEqual({ waarde: "Philadelphia roomkaas", herkomst: "vertaald", origineel: "Philadelphia cream cheese" });
     expect(chicken.naam).toEqual({ waarde: "kipfilet", herkomst: "bron" });
+  });
+
+  it("Scenario: de AI vertaalt de stappen; het origineel blijft bewaard", () => {
+    const review = reviewFromAi({
+      ...ai,
+      stappen: ["Boil the rice.", "Bake at 400°F for 20 minutes."],
+      stappenNl: ["Kook de rijst.", "Bak 20 minuten op 400°F."],
+    }, null, "caption", "", "00000000-0000-4000-8000-000000000011");
+    const [first, second] = review.recipe.stappen;
+    expect(first.tekst).toEqual({ waarde: "Kook de rijst.", herkomst: "vertaald", origineel: "Boil the rice." });
+    expect(second.tekst.herkomst).toBe("vertaald");
+    expect(second.tekst.waarde).toBe("Bak 20 minuten op 205 °C.");
+    expect(second.tekst.origineel).toBe("Bake at 400°F for 20 minutes.");
+    // Not as many steps: the source steps stay.
+    const kept = reviewFromAi({ ...ai, stappen: ["Boil the rice."], stappenNl: ["Kook.", "Extra."] }, null, "c", "", "00000000-0000-4000-8000-000000000012");
+    expect(kept.recipe.stappen[0].tekst).toEqual({ waarde: "Boil the rice.", herkomst: "bron" });
   });
 });

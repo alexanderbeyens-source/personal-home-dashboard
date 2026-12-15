@@ -22,6 +22,8 @@ describe("ingredient keys", () => {
     expect(ingredientKey("Fijngehakte rode uien (groot)")).toBe("rode uien");
     expect(keyCandidates("uien")).toContain("ui");
     expect(keyCandidates("tomaten")).toContain("tomaat");
+    // Synonyms count for the macros too: kippenborst uses kipfilet.
+    expect(keyCandidates("kippenborst")).toContain("kipfilet");
     expect(keyCandidates("eieren")).toContain("ei");
     expect(keyCandidates("olive oil")).toContain("olijfolie");
   });

@@ -4,11 +4,13 @@
 
 import type { LibraryEntry, Recipe } from "../types";
 import type { ForbiddenRule } from "./healthier";
+import { ingredientKey } from "./nutrition";
 import { canonical, ingredientMatchKey } from "./pantry";
+import { PORTION_WORDS, SYNONYMS } from "./synonyms";
 import { MOMENT_LABELS, shortDayLabel, type Moment } from "./planning";
 import { PLURALS, formatAmount, scaleFactor } from "./scale";
 
-export type ShopCategory = "groenten-fruit" | "vlees-vis" | "zuivel-eieren" | "brood" | "droge-voeding" | "conserven" | "diepvries" | "kruiden-sauzen" | "overige";
+export type ShopCategory = "groenten-fruit" | "vlees-vis" | "zuivel-eieren" | "brood" | "droge-voeding" | "conserven" | "diepvries" | "kruiden-sauzen" | "huishouden" | "overige";
 
 /** The fixed order of a walk through the shop. */
 export const CATEGORIES: { id: ShopCategory; label: string }[] = [
@@ -20,6 +22,7 @@ export const CATEGORIES: { id: ShopCategory; label: string }[] = [
   { id: "conserven", label: "Conserven" },
   { id: "diepvries", label: "Diepvries" },
   { id: "kruiden-sauzen", label: "Kruiden & sauzen" },
+  { id: "huishouden", label: "Huishouden & verzorging" },
   { id: "overige", label: "Overige" },
 ];
 export const CATEGORY_LABEL = Object.fromEntries(CATEGORIES.map((entry) => [entry.id, entry.label])) as Record<ShopCategory, string>;
@@ -147,6 +150,7 @@ const GROUP_RULES: [RegExp, ShopCategory][] = [
 
 /** A fixed word list for ingredients without a NEVO link (matched on the canonical name). */
 const WORD_RULES: [RegExp, ShopCategory][] = [
+  [/wc-papier|wc papier|toiletpapier|keukenrol|keukenpapier|zeep|afwasmiddel|vaatwas|wasmiddel|wasverzachter|shampoo|douchegel|tandpasta|tandenborstel|deodorant|scheer|maandverband|tampon|luier|vuilniszak|afvalzak|zakdoek|aluminiumfolie|bakpapier|vershoudfolie|schoonmaak|spons|batterij|kaars|wattenstaafje/, "huishouden"],
   [/diepvries|bevroren/, "diepvries"],
   [/uit blik|in blik|\bblik|passata|tomatenpuree|kokosmelk|kikkererwten|kidneybonen|mais\b/, "conserven"],
   [/kip|rund|gehakt|varken|spek|\bham\b|bacon|worst|chorizo|zalm|kabeljauw|vis\b|tonijn|garnaal|garnalen|scampi|\blam|kalkoen|biefstuk|steak/, "vlees-vis"],
@@ -181,7 +185,17 @@ export interface RecipeRequest {
 
 export interface KeyedContribution {
   key: string;
+  /** The name to show: the key, or the recipe's own word when a synonym made the key ("knoflook", not "look"). */
+  naam?: string;
   bijdrage: Contribution;
+}
+
+/** The recipe's own word for a line when only a synonym links it to the key. */
+export function lineName(key: string, ingredientName: string): string {
+  const words = ingredientKey(ingredientName).split(" ").filter(Boolean);
+  while (words.length > 1 && PORTION_WORDS.has(words[0])) words.shift();
+  const own = words.join(" ");
+  return own && own !== key && SYNONYMS[own] === key ? own : key;
 }
 
 /** What recipes add to the list, scaled to the planned portions (BR-REC-69). */
@@ -196,6 +210,7 @@ export function contributionsFor(requests: RecipeRequest[]): KeyedContribution[]
       const amount = ingredient.hoeveelheidTot ?? ingredient.hoeveelheid?.waarde ?? null;
       result.push({
         key,
+        naam: lineName(key, ingredient.naam.waarde),
         bijdrage: {
           sleutel: `${soort}:${recipe.id}:${datum ?? ""}:${moment ?? ""}:${ingredient.id}`,
           soort,
@@ -207,7 +222,7 @@ export function contributionsFor(requests: RecipeRequest[]): KeyedContribution[]
           eenheid: amount === null ? null : (ingredient.eenheid?.waarde ?? null),
           tekst: ingredient.tekstOrigineel.slice(0, 200),
           optioneel: ingredient.optioneel,
-          omgerekend: amount !== null && (factor !== 1 || ingredient.hoeveelheid?.herkomst === "omgerekend"),
+          omgerekend: amount !== null && (ingredient.hoeveelheid?.herkomst === "omgerekend" || ingredient.eenheid?.herkomst === "omgerekend"),
         },
       });
     }
@@ -232,17 +247,19 @@ export function splitPantry(entries: KeyedContribution[], pantry: string[]) {
 export function addOperations(items: ShoppingItem[], entries: KeyedContribution[], newId: () => string, categoryOf: (key: string) => { categorie: ShopCategory; herkomst: "geschat" | "handmatig" }) {
   const known = new Set(items.flatMap((item) => item.bijdragen.map((entry) => entry.sleutel)));
   const byKey = new Map<string, Contribution[]>();
-  for (const { key, bijdrage } of entries) {
+  const names = new Map<string, string>();
+  for (const { key, naam, bijdrage } of entries) {
     if (known.has(bijdrage.sleutel)) continue;
     known.add(bijdrage.sleutel);
     byKey.set(key, [...(byKey.get(key) ?? []), bijdrage]);
+    if (!names.has(key)) names.set(key, naam ?? key);
   }
   const operations: ShoppingOperation[] = [];
   let newLines = 0;
   for (const [key, bijdragen] of byKey) {
     if (!items.some((item) => item.key === key && !item.afgevinkt)) newLines += 1;
     const { categorie, herkomst } = categoryOf(key);
-    operations.push({ type: "add", item: { id: newId(), key, naam: key, categorie, categorieHerkomst: herkomst, afgevinkt: false, gewijzigd: null, tijdstip: null, door: null, bijdragen } });
+    operations.push({ type: "add", item: { id: newId(), key, naam: items.find((item) => item.key === key && !item.afgevinkt)?.naam ?? names.get(key) ?? key, categorie, categorieHerkomst: herkomst, afgevinkt: false, gewijzigd: null, tijdstip: null, door: null, bijdragen } });
   }
   return { operations, ingredients: [...byKey.values()].reduce((sum, list) => sum + list.length, 0), newLines };
 }
@@ -325,6 +342,18 @@ export function sourcesOf(bijdragen: Contribution[]) {
     if (!labels.includes(label)) labels.push(label);
   }
   return labels.join(" · ");
+}
+
+/**
+ * A short source line for the list: one recipe by name ("Soep (ma)"), more as a count with the
+ * days they are planned ("3 recepten · ma–wo"). The item sheet shows them all.
+ */
+export function shortSourcesOf(bijdragen: Contribution[]) {
+  const titles = new Set(bijdragen.filter((entry) => entry.titel).map((entry) => `${entry.receptId ?? ""}\n${entry.titel}`));
+  if (titles.size <= 1) return sourcesOf(bijdragen);
+  const days = [...new Set(bijdragen.filter((entry) => entry.soort === "planning" && entry.datum).map((entry) => entry.datum!))].sort();
+  const range = days.length === 0 ? "" : days.length === 1 ? ` · ${shortDayLabel(days[0])}` : ` · ${shortDayLabel(days[0])}–${shortDayLabel(days[days.length - 1])}`;
+  return `${titles.size} recepten${range}`;
 }
 
 export function contributionLabel(entry: Contribution) {

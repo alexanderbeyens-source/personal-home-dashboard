@@ -4,8 +4,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { LibraryEntry, Recipe } from "../types";
+import { Icon } from "../components/Icon";
+import { showToast } from "../components/Toast";
 import { Sheet } from "./Sheet";
-import { PlanStatus } from "./WeekPlanner";
+import { SyncStatus } from "./SyncStatus";
 import { newId } from "./recipes";
 import { DEFAULT_PANTRY } from "./pantry";
 import { dayLabel, itemsOfDay, weekDays, type PlanItem } from "./planning";
@@ -23,7 +25,7 @@ import {
   quantityOf,
   rememberedCategories,
   shareText,
-  sourcesOf,
+  shortSourcesOf,
   splitPantry,
   type KeyedContribution,
   type RecipeRequest,
@@ -57,11 +59,11 @@ export function addToList(shopping: ShoppingState, entries: KeyedContribution[],
   shopping.change(operations);
   const skipped = [...new Set(inPantry.map((entry) => entry.key))];
   const added = ingredients ? `${ingredients} ${ingredients === 1 ? "ingrediënt" : "ingrediënten"} op de boodschappenlijst gezet.` : "Alles stond al op de boodschappenlijst.";
-  return skipped.length ? `${added} Niet toegevoegd (basisvoorraad): ${skipped.join(", ")}.` : added;
+  return skipped.length ? `${added} Niet op de lijst: ${skipped.join(", ")} (basisvoorraad).` : added;
 }
 
 /** "Maak boodschappenlijst": the days of the week with dishes, all ticked; the pantry apart. */
-export function MakeListSheet({ monday, planItems, recipes, variants, shopping, pantry, categoryOf, onDone, onClose }: {
+export function MakeListSheet({ monday, planItems, recipes, variants, shopping, pantry, categoryOf, onDone, onClose, onSettings }: {
   monday: string;
   planItems: PlanItem[];
   recipes: Recipe[];
@@ -72,6 +74,8 @@ export function MakeListSheet({ monday, planItems, recipes, variants, shopping, 
   categoryOf: CategoryOf;
   onDone: (message: string) => void;
   onClose: () => void;
+  /** Opens Instellingen, where the pantry is changed. */
+  onSettings?: () => void;
 }) {
   const days = weekDays(monday);
   const byId = useMemo(() => new Map(recipes.map((recipe) => [recipe.id, recipe])), [recipes]);
@@ -94,7 +98,9 @@ export function MakeListSheet({ monday, planItems, recipes, variants, shopping, 
 
   function add() {
     shopping.change(preview.operations);
-    onDone(preview.ingredients ? `${preview.ingredients} ${preview.ingredients === 1 ? "ingrediënt" : "ingrediënten"} op de boodschappenlijst gezet.` : "Alles stond al op de boodschappenlijst.");
+    const left = pantryKeys.filter((key) => !extra.has(key));
+    const added = preview.ingredients ? `${preview.ingredients} ${preview.ingredients === 1 ? "ingrediënt" : "ingrediënten"} op de boodschappenlijst gezet.` : "Alles stond al op de boodschappenlijst.";
+    onDone(left.length ? `${added} Niet op de lijst: ${left.join(", ")} (basisvoorraad).` : added);
   }
 
   return (
@@ -132,7 +138,7 @@ export function MakeListSheet({ monday, planItems, recipes, variants, shopping, 
       </fieldset>
       {pantryKeys.length > 0 && (
         <div className="shop-pantry">
-          <p className="recipe-help">Niet op de lijst (basisvoorraad):</p>
+          <p className="recipe-help">Niet op de lijst: {pantryKeys.join(", ")} (basisvoorraad).</p>
           <ul>
             {pantryKeys.map((key) => (
               <li key={key}>
@@ -152,7 +158,10 @@ export function MakeListSheet({ monday, planItems, recipes, variants, shopping, 
               </li>
             ))}
           </ul>
-          <p className="recipe-help">Tik op een ingrediënt om het toch toe te voegen.</p>
+          <p className="recipe-help">
+            Tik op een ingrediënt om het toch toe te voegen.
+            {onSettings && <> <button type="button" className="recipe-link-button" onClick={onSettings}>Basisvoorraad aanpassen</button></>}
+          </p>
         </div>
       )}
     </Sheet>
@@ -160,14 +169,47 @@ export function MakeListSheet({ monday, planItems, recipes, variants, shopping, 
 }
 
 /** One line: the tick box, and the text that opens the details. */
+const SETTLE_MS = 1000;
+
 function ShoppingRow({ item, onCheck, onOpen }: { item: ShoppingItem; onCheck: (value: boolean) => void; onOpen: () => void }) {
   const { tekst, omgerekend, optioneel } = quantityOf(item.bijdragen);
-  const sources = sourcesOf(item.bijdragen);
+  const sources = shortSourcesOf(item.bijdragen);
   const notes = [sources, optioneel ? "optioneel" : null, omgerekend ? "omgerekend" : null].filter(Boolean).join(" · ");
+  // A ticked line stays in place, struck through, for a second before it moves to "In je kar":
+  // you see that it worked, and a wrong tap is easy to undo (UX report UC20).
+  const [settling, setSettling] = useState(false);
+  const timer = useRef<number | null>(null);
+  const onCheckRef = useRef(onCheck);
+  onCheckRef.current = onCheck;
+  useEffect(() => () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      onCheckRef.current(true);
+    }
+  }, []);
+  function toggle(value: boolean) {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+      setSettling(false);
+      if (!value) return;
+    }
+    if (value && !item.afgevinkt) {
+      setSettling(true);
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        setSettling(false);
+        onCheckRef.current(true);
+      }, SETTLE_MS);
+      return;
+    }
+    onCheck(value);
+  }
+  const checked = item.afgevinkt || settling;
   return (
-    <li className={`shop-row${item.afgevinkt ? " is-checked" : ""}`}>
+    <li className={`shop-row${checked ? " is-checked" : ""}`}>
       <label className="shop-check">
-        <input type="checkbox" checked={item.afgevinkt} onChange={(event) => onCheck(event.target.checked)} aria-label={`${item.naam} ${item.afgevinkt ? "terugzetten" : "afvinken"}`} />
+        <input type="checkbox" checked={checked} onChange={(event) => toggle(event.target.checked)} aria-label={`${item.naam} ${checked ? "terugzetten" : "afvinken"}`} />
       </label>
       <button type="button" className="shop-line" onClick={onOpen} aria-label={`Details van ${item.naam}`}>
         <span className="shop-name"><strong>{item.naam}</strong>{tekst && <span> {tekst}</span>}</span>
@@ -181,6 +223,11 @@ function ShoppingRow({ item, onCheck, onOpen }: { item: ShoppingItem; onCheck: (
 function ItemSheet({ item, onCategory, onDelete, onClose }: { item: ShoppingItem; onCategory: (value: ShopCategory) => void; onDelete: () => void; onClose: () => void }) {
   const [category, setCategory] = useState<ShopCategory>(item.categorie);
   const { tekst } = quantityOf(item.bijdragen);
+  const choose = (value: ShopCategory) => {
+    if (value === category) return;
+    setCategory(value);
+    onCategory(value);
+  };
   return (
     <Sheet
       open
@@ -188,8 +235,8 @@ function ItemSheet({ item, onCategory, onDelete, onClose }: { item: ShoppingItem
       onClose={onClose}
       footer={(
         <>
-          <button type="button" className="button-ghost" onClick={onDelete}>Verwijderen</button>
-          <button type="button" className="button-primary" onClick={() => { if (category !== item.categorie) onCategory(category); onClose(); }}>Bewaren</button>
+          <button type="button" className="button-ghost is-danger" onClick={onDelete}>Verwijderen</button>
+          <button type="button" className="button-primary" onClick={onClose}>Klaar</button>
         </>
       )}
     >
@@ -202,62 +249,46 @@ function ItemSheet({ item, onCategory, onDelete, onClose }: { item: ShoppingItem
           </li>
         ))}
       </ul>
-      <label className="shop-category">
-        Winkelcategorie{item.categorieHerkomst === "geschat" && category === item.categorie ? " (geschat)" : ""}
-        <select value={category} onChange={(event) => setCategory(event.target.value as ShopCategory)}>
-          {CATEGORIES.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
-        </select>
-      </label>
-      {item.key && <p className="recipe-help">Je keuze wordt onthouden voor {item.key}.</p>}
+      <fieldset className="shop-category">
+        <legend>Winkelcategorie{item.categorieHerkomst === "geschat" && category === item.categorie ? " (geschat)" : ""}</legend>
+        <div className="recipe-chips">
+          {CATEGORIES.map((entry) => (
+            <button key={entry.id} type="button" className={`recipe-chip${category === entry.id ? " is-active" : ""}`} aria-pressed={category === entry.id} onClick={() => choose(entry.id)}>
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {item.key && <p className="recipe-help">Je keuze wordt meteen bewaard en onthouden voor {item.key}.</p>}
     </Sheet>
   );
 }
 
-const UNDO_MS = 5000;
-
-export function ShoppingList({ shopping, settings, categoryOf }: { shopping: ShoppingState; settings: SettingsState; categoryOf: CategoryOf }) {
+export function ShoppingList({ shopping, settings, categoryOf, onSettings }: { shopping: ShoppingState; settings: SettingsState; categoryOf: CategoryOf; onSettings?: () => void }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState<ShoppingItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // "Lijst leegmaken" waits 5 s, so "Ongedaan maken" needs nothing from the server.
-  const [clearing, setClearing] = useState<{ ids: string[]; label: string } | null>(null);
-  const clearTimer = useRef<number | null>(null);
-  const clearingRef = useRef(clearing);
-  clearingRef.current = clearing;
+  // Clearing waits 5 s behind a toast, so "Ongedaan maken" needs nothing from the server.
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const { change } = shopping;
 
-  const commitClear = useCallback(() => {
-    if (clearTimer.current !== null) window.clearTimeout(clearTimer.current);
-    clearTimer.current = null;
-    const pending = clearingRef.current;
-    if (pending) change([{ type: "deleteMany", ids: pending.ids }]);
-    setClearing(null);
-  }, [change]);
-  // Leaving the screen within the 5 s still clears the list.
-  useEffect(() => () => {
-    if (clearTimer.current !== null) {
-      window.clearTimeout(clearTimer.current);
-      const pending = clearingRef.current;
-      if (pending) change([{ type: "deleteMany", ids: pending.ids }]);
-    }
-  }, [change]);
-
-  const hidden = useMemo(() => new Set(clearing?.ids ?? []), [clearing]);
+  const hidden = useMemo(() => new Set(hiddenIds), [hiddenIds]);
   const items = (shopping.items ?? []).filter((item) => !hidden.has(item.id));
   const { groups, open: toGet, inCart } = groupedList(items);
   const now = () => new Date().toISOString();
 
   function clear(ids: string[], label: string) {
-    if (clearing) commitClear();
     setNotice(null);
-    setClearing({ ids, label });
-    clearTimer.current = window.setTimeout(commitClear, UNDO_MS);
-  }
-
-  function undo() {
-    if (clearTimer.current !== null) window.clearTimeout(clearTimer.current);
-    clearTimer.current = null;
-    setClearing(null);
+    setHiddenIds((current) => [...current, ...ids]);
+    const show = () => setHiddenIds((current) => current.filter((id) => !ids.includes(id)));
+    showToast({
+      message: label,
+      onUndo: show,
+      onExpire: () => {
+        change([{ type: "deleteMany", ids }]);
+        show();
+      },
+    });
   }
 
   function add(event: FormEvent) {
@@ -275,6 +306,7 @@ export function ShoppingList({ shopping, settings, categoryOf }: { shopping: Sho
     if (typeof navigator.share === "function") {
       try {
         await navigator.share({ title: "Boodschappen", text: body });
+        if (inCart.length) setNotice(`Gedeeld. ${inCart.length} al in je kar, niet gedeeld.`);
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -282,7 +314,7 @@ export function ShoppingList({ shopping, settings, categoryOf }: { shopping: Sho
     }
     try {
       await navigator.clipboard.writeText(body);
-      setNotice("Gekopieerd: plak de lijst waar je wilt.");
+      setNotice(`Gekopieerd: plak de lijst waar je wilt.${inCart.length ? ` (${inCart.length} al in je kar, niet gedeeld.)` : ""}`);
     } catch {
       setNotice("Delen lukte niet op dit toestel.");
     }
@@ -291,22 +323,23 @@ export function ShoppingList({ shopping, settings, categoryOf }: { shopping: Sho
   return (
     <div className="shop-list">
       <div className="shop-head">
-        <h3 aria-live="polite">{toGet === 0 ? "Niets te halen" : `${toGet} te halen`}</h3>
+        <h3 aria-live="polite">{shopping.items === null ? "Lijst laden…" : toGet === 0 ? "Niets te halen" : `${toGet} te halen`}</h3>
+        {onSettings && (
+          <button type="button" className="icon-button" aria-label="Instellingen: basisvoorraad en categorieën" title="Instellingen" onClick={onSettings}>
+            <Icon name="settings" size={20} />
+          </button>
+        )}
       </div>
-      <PlanStatus planning={shopping} />
+      <SyncStatus state={shopping} />
       <form className="shop-add" onSubmit={add}>
         <label className="visually-hidden" htmlFor="shop-add-input">Iets toevoegen</label>
         <input id="shop-add-input" type="text" value={text} onChange={(event) => setText(event.target.value)} placeholder="Iets toevoegen, bv. 2 rollen wc-papier" maxLength={80} autoComplete="off" autoCorrect="off" enterKeyHint="done" />
         <button type="submit" className="button-primary" aria-label="Toevoegen" disabled={!text.trim()}>+</button>
       </form>
-      {clearing && (
-        <p className="plan-status" role="status">
-          {clearing.label}{" "}
-          <button type="button" className="button-ghost" onClick={undo}>Ongedaan maken</button>
-        </p>
-      )}
       {notice && <p className="recipe-help" role="status">{notice}</p>}
-      {groups.length === 0 && inCart.length === 0 ? (
+      {shopping.items === null ? (
+        <p className="empty-state" role="status"><span className="loader" /> Lijst laden…</p>
+      ) : groups.length === 0 && inCart.length === 0 ? (
         <p className="empty-state">De lijst is leeg. Maak een lijst vanuit je week, of typ hierboven iets.</p>
       ) : groups.length === 0 ? (
         <p className="empty-state">Alles zit in je kar.</p>
@@ -330,8 +363,10 @@ export function ShoppingList({ shopping, settings, categoryOf }: { shopping: Sho
               <ShoppingRow key={item.id} item={item} onOpen={() => setOpen(item)} onCheck={(value) => change([{ type: "check", id: item.id, afgevinkt: value, tijdstip: now() }])} />
             ))}
           </ul>
-          <button type="button" className="button-ghost" onClick={() => clear(inCart.map((item) => item.id), `${inCart.length} afgevinkte ${inCart.length === 1 ? "lijn" : "lijnen"} verwijderd.`)}>Afgevinkte verwijderen</button>
         </details>
+      )}
+      {inCart.length > 0 && (
+        <button type="button" className="button-ghost shop-cart-clear" onClick={() => clear(inCart.map((item) => item.id), `${inCart.length} afgevinkte ${inCart.length === 1 ? "lijn" : "lijnen"} verwijderd.`)}>Afgevinkte verwijderen</button>
       )}
       {items.length > 0 && (
         <div className="plan-week-foot">
@@ -339,7 +374,7 @@ export function ShoppingList({ shopping, settings, categoryOf }: { shopping: Sho
           <button
             type="button"
             className="button-ghost"
-            onClick={() => { if (window.confirm(`De hele lijst leegmaken (${items.length} ${items.length === 1 ? "lijn" : "lijnen"})?`)) clear(items.map((item) => item.id), "Lijst leeggemaakt."); }}
+            onClick={() => clear(items.map((item) => item.id), `Lijst leeggemaakt (${items.length} ${items.length === 1 ? "lijn" : "lijnen"}).`)}
           >
             Lijst leegmaken
           </button>
@@ -352,9 +387,9 @@ export function ShoppingList({ shopping, settings, categoryOf }: { shopping: Sho
           onCategory={(categorie) => {
             change([{ type: "update", id: open.id, categorie, tijdstip: now() }]);
             if (open.key) settings.change([{ type: "setCategory", key: open.key, categorie }]);
-            setNotice(`${open.naam} staat nu bij ${CATEGORY_LABEL[categorie]}.`);
+            showToast({ message: `${open.naam} staat nu bij ${CATEGORY_LABEL[categorie]}.` });
           }}
-          onDelete={() => { change([{ type: "delete", id: open.id }]); setOpen(null); }}
+          onDelete={() => { clear([open.id], `${open.naam} verwijderd.`); setOpen(null); }}
           onClose={() => setOpen(null)}
         />
       )}
