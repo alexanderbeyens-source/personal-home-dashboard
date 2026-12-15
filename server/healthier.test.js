@@ -126,6 +126,8 @@ describe("Gezonder maken: verzoek en antwoord", () => {
   it("Scenario: spaghetti → courgetti wordt weggelaten; onbekende ids en doelen vallen weg", () => {
     const result = parseHealthierAnswer(answer(PROPOSAL), { recipe: recipe(), rules: DEFAULT_RULES, magKleinerePortie: true });
     expect(result.weggelaten).toBe(1);
+    expect(result.weggelatenNamen).toHaveLength(1);
+    expect(result.weggelatenNamen[0]).toMatch(/→ .*courgetti/i);
     expect(result.ruilingen).toEqual([
       { id: "r1", origineelId: "i2", nieuw: "150 g magere kwark", uitleg: "Minder vet, meer eiwit; de saus blijft romig.", doelen: ["kcal", "eiwit"], aan: true },
       { id: "r2", origineelId: "i3", nieuw: "300 g mager rundsgehakt", uitleg: "Minder vet.", doelen: ["kcal", "eiwit"], aan: true },

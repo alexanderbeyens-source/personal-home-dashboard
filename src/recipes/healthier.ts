@@ -32,6 +32,8 @@ export interface Variant {
   kleinerePortie: { factor: number; uitleg: string; aan: boolean } | null;
   /** Proposals dropped because they were a forbidden swap. */
   weggelaten: number;
+  /** Those dropped swaps by name ("spaghetti → courgetti"); absent in older proposals. */
+  weggelatenNamen?: string[];
 }
 
 export interface VariantsData {

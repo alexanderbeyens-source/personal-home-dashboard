@@ -2,6 +2,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { showToast } from "../components/Toast";
 import { copyStoredPhoto } from "../recipes/photo";
 import { RecipeSettings } from "../recipes/Settings";
+import { Sheet } from "../recipes/Sheet";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { AppShell, isRecipesOnly, type PageProps } from "../components/AppShell";
 import { Icon } from "../components/Icon";
@@ -10,9 +11,9 @@ import { BulkImport } from "../recipes/BulkImport";
 import { LINK_ONLY_NOTICE, isLinkOnly } from "../recipes/bulk";
 import { CookingMode } from "../recipes/CookingMode";
 import { RecipeDetail } from "../recipes/RecipeDetail";
-import { FilterPanel } from "../recipes/FilterPanel";
+import { FilterPanel, STATUS_OPTIONS } from "../recipes/FilterPanel";
 import { RecipeEditor, type PhotoChoice } from "../recipes/RecipeEditor";
-import { RecipeImport, RecipeReview } from "../recipes/RecipeImport";
+import { RecipeImport, RecipeReview, type ImportMode } from "../recipes/RecipeImport";
 import { useNutrition } from "../recipes/useNutrition";
 import { conceptBody, reviewFromConcept, type ReviewInput } from "../recipes/importText";
 import { useRecipeRoute, type RecipeRoute } from "../recipes/navigation";
@@ -23,7 +24,6 @@ import {
   filterRecipes,
   formatMinutes,
   hasFilters,
-  matchesStatus,
   newId,
   sortRecipes,
   sourceLabel,
@@ -87,7 +87,11 @@ function RecipeCard({ recipe, tags, today, unsaved, preview, onOpen }: { recipe:
   // At most two tags on the card: cuisine and protein source tell the most (BR-REC-54).
   const order = ["keuken", "eiwitbron", "dieet", "maaltijd"];
   const shownTags = tags.filter((tag) => order.includes(tag.categorie)).sort((a, b) => order.indexOf(a.categorie) - order.indexOf(b.categorie)).slice(0, 2).map((tag) => tagLabel(tag.naam));
-  const meta = [time ? formatMinutes(time.waarde) : null, ...shownTags].filter(Boolean);
+  // "≈" when the value is estimated or not every ingredient is linked (BR-REC-41).
+  const kcal = recipe.macros.perPortie?.kcal ?? null;
+  const approximate = kcal !== null && (kcal.herkomst === "geschat" || (recipe.macros.dekking !== null && recipe.macros.dekking < 1));
+  const energy = kcal !== null ? `${approximate ? "≈ " : ""}${Math.round(kcal.waarde)} kcal/portie` : null;
+  const meta = [time ? formatMinutes(time.waarde) : null, energy, ...shownTags].filter(Boolean);
   const status = statusLabel(recipe, today);
   return (
     <li className={`recipe-card${unsaved ? " is-unsaved" : ""}`}>
@@ -108,11 +112,32 @@ function RecipeCard({ recipe, tags, today, unsaved, preview, onOpen }: { recipe:
   );
 }
 
-const STATUS_OPTIONS: { key: RecipeStatus; label: string }[] = [
-  { key: "alle", label: "Alles" },
-  { key: "gegeten", label: "Gegeten" },
-  { key: "proberen", label: "Nog te proberen" },
-];
+const statusName = (status: RecipeStatus) => STATUS_OPTIONS.find((option) => option.key === status)?.label ?? status;
+
+/** "Recept toevoegen": one button, then the way you have the recipe (UX report UC02). */
+function AddRecipeSheet({ open, onChoose, onClose }: { open: boolean; onChoose: (kind: ImportMode | "zelf" | "bulk") => void; onClose: () => void }) {
+  const choices: { kind: ImportMode | "zelf" | "bulk"; title: string; text: string }[] = [
+    { kind: "link", title: "Link plakken", text: "Een receptensite, TikTok of Instagram" },
+    { kind: "tekst", title: "Tekst plakken", text: "Een caption of een recept uit een bericht" },
+    { kind: "screenshots", title: "Screenshots", text: "Foto's van een recept, gelezen met AI" },
+    { kind: "zelf", title: "Zelf typen", text: "Een eigen recept of een uit een kookboek" },
+    { kind: "bulk", title: "Veel tegelijk", text: "Je opgeslagen video's van Instagram of TikTok" },
+  ];
+  return (
+    <Sheet open={open} title="Recept toevoegen" onClose={onClose}>
+      <ul className="recipe-add-choices">
+        {choices.map((choice) => (
+          <li key={choice.kind}>
+            <button type="button" onClick={() => onChoose(choice.kind)}>
+              <strong>{choice.title}</strong>
+              <small>{choice.text}</small>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}
 
 export function RecipesPage(props: PageProps) {
   const { ask, dialog: confirmDialog } = useConfirm();
@@ -165,6 +190,25 @@ export function RecipesPage(props: PageProps) {
   const tagNames = useMemo(() => tags.map((tag) => tag.naam), [tags]);
   // The counts follow the search and the other filters, so they say what a tap will show.
   const counts = useMemo(() => statusCounts(filterRecipes(all, { ...filters, status: "alle" }, tagsOf)), [all, filters, tagsOf]);
+  const favoriteCount = useMemo(() => filterRecipes(all, { ...filters, favorieten: true }, tagsOf).length, [all, filters, tagsOf]);
+  // Live counts: what a tap on a tag would show with everything else as it is (UX report UC01).
+  const tagChoices = useMemo(() => tags.map((tag) => ({
+    ...tag,
+    count: filters.tags.includes(tag.naam) ? filterRecipes(all, filters, tagsOf).length : filterRecipes(all, { ...filters, tags: [...filters.tags, tag.naam] }, tagsOf).length,
+  })), [tags, all, filters, tagsOf]);
+  const activeFilterCount = filters.tags.length + (filters.status !== "alle" ? 1 : 0) + (filters.favorieten ? 1 : 0);
+  const [addOpen, setAddOpen] = useState(false);
+  const [importMode, setImportMode] = useState<ImportMode>("link");
+  const startAdd = (kind: ImportMode | "zelf" | "bulk") => {
+    setAddOpen(false);
+    setReview(null);
+    if (kind === "zelf") navigate({ view: "nieuw" });
+    else if (kind === "bulk") navigate({ view: "bulk" });
+    else {
+      setImportMode(kind);
+      navigate({ view: "importeren" });
+    }
+  };
   const today = resource.data?.today ?? belgianToday();
   const failed = pending.filter((change) => change.error !== null);
   const filtered = hasFilters(filters);
@@ -207,8 +251,8 @@ export function RecipesPage(props: PageProps) {
         {shopping.items || !shopping.resource.error ? (
           <ShoppingList shopping={shopping} settings={settings} categoryOf={categoryOf} onSettings={() => navigate({ view: "instellingen" })} />
         ) : (
-          <Panel title="Boodschappen" icon="check" resource={shopping.resource}>
-            <ResourceState loading={shopping.resource.loading} empty="De boodschappenlijst kon niet geladen worden." />
+          <Panel title="Boodschappen" icon="check" resource={shopping.resource} loadingText="Lijst laden…">
+            <ResourceState loading={shopping.resource.loading} loadingLabel="Lijst laden" empty="De boodschappenlijst kon niet geladen worden." />
           </Panel>
         )}
       </>
@@ -231,16 +275,16 @@ export function RecipesPage(props: PageProps) {
     );
   } else if (!recipes) {
     content = (
-      <Panel title="Recepten" icon="pot" resource={resource} stale={stale}>
+      <Panel title="Recepten" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
         {resource.notConfigured
           ? <p className="empty-state">Er is nog geen data-repository gekoppeld. Zet GITHUB_DATA_TOKEN en GITHUB_DATA_REPO op de server (dezelfde als voor Boeken).</p>
-          : <ResourceState loading={resource.loading} empty="De recepten konden niet geladen worden." />}
+          : <ResourceState loading={resource.loading} loadingLabel="Recepten laden" empty="De recepten konden niet geladen worden." />}
       </Panel>
     );
   } else if (route.view === "nieuw" || route.view === "bewerken") {
     const existing = route.view === "bewerken" ? current : null;
     content = route.view === "bewerken" && !existing ? missing : (
-      <Panel title={existing ? "Recept bewerken" : "Nieuw recept"} icon="pot" resource={resource} stale={stale}>
+      <Panel title={existing ? "Recept bewerken" : "Nieuw recept"} icon="pot" resource={resource} stale={stale} loadingText="Recept laden…">
         <RecipeEditor
           key={existing?.id ?? "nieuw"}
           recipe={existing}
@@ -255,7 +299,7 @@ export function RecipesPage(props: PageProps) {
     );
   } else if (route.view === "importeren") {
     content = (
-      <Panel title={review ? "Recept controleren" : "Recept importeren"} icon="pot" resource={resource} stale={stale}>
+      <Panel title={review ? "Recept controleren" : "Recept importeren"} icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
         {review ? (
           <RecipeReview
             key={review.recipe.id}
@@ -270,8 +314,9 @@ export function RecipesPage(props: PageProps) {
           />
         ) : (
           <RecipeImport
+            key={importMode}
             csrfToken={props.csrfToken}
-            canSetLimit={!isRecipesOnly(props.user)}
+            initialMode={importMode}
             recipes={all}
             onReview={setReview}
             onOpenRecipe={(id) => navigate({ view: "detail", id })}
@@ -283,7 +328,7 @@ export function RecipesPage(props: PageProps) {
     );
   } else if (route.view === "bulk") {
     content = (
-      <Panel title="Bulkimport" icon="pot" resource={conceptsState.resource}>
+      <Panel title="Bulkimport" icon="pot" resource={conceptsState.resource} loadingText="Recepten laden…">
         <BulkImport
           csrfToken={props.csrfToken}
           recipes={all}
@@ -302,7 +347,7 @@ export function RecipesPage(props: PageProps) {
         <button type="button" className="button-ghost" onClick={() => navigate({ view: "lijst" })}>Naar alle recepten</button>
       </div>
     ) : (
-      <Panel title={review ? "Recept controleren" : "Recept aanvullen"} icon="pot" resource={resource} stale={stale}>
+      <Panel title={review ? "Recept controleren" : "Recept aanvullen"} icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
         {review ? (
           <RecipeReview
             key={review.recipe.id}
@@ -318,7 +363,6 @@ export function RecipesPage(props: PageProps) {
         ) : (
           <RecipeImport
             csrfToken={props.csrfToken}
-            canSetLimit={!isRecipesOnly(props.user)}
             recipes={all}
             basis={{ conceptId: base.id, recipe: base.recept, fotoUrl: base.fotoUrl }}
             onReview={setReview}
@@ -338,7 +382,7 @@ export function RecipesPage(props: PageProps) {
         <button type="button" className="button-ghost" onClick={() => navigate({ view: "lijst" })}>Naar alle recepten</button>
       </div>
     ) : (
-      <Panel title="Recept controleren" icon="pot" resource={resource} stale={stale}>
+      <Panel title="Recept controleren" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
         {isLinkOnly(concept) && (
           <div className="notice-list recipe-import-notice recipe-link-only" role="status">
             <p>Van dit recept is alleen de link bekend. Open de {concept.recept.bron.type === "instagram" ? "post" : "video"}, kopieer de caption of maak een screenshot, en voeg die toe.</p>
@@ -367,7 +411,7 @@ export function RecipesPage(props: PageProps) {
     );
   } else if (route.view === "maken") {
     content = (
-      <Panel title="Wat kan ik maken?" icon="pot" resource={resource} stale={stale}>
+      <Panel title="Wat kan ik maken?" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
         <WhatCanIMake
           recipes={all}
           libraryKeys={nutrition.library.keys()}
@@ -404,7 +448,7 @@ export function RecipesPage(props: PageProps) {
             onMakeList={() => { setListNotice(null); setMakeListFor(monday); }}
           />
         ) : (
-          <Panel title="Week" icon="calendar" resource={planning.resource}>
+          <Panel title="Week" icon="calendar" resource={planning.resource} loadingText="Week laden…">
             <ResourceState loading={planning.resource.loading} empty="De weekplanning kon niet geladen worden." />
           </Panel>
         )}
@@ -444,7 +488,19 @@ export function RecipesPage(props: PageProps) {
           onHealthier={() => setHealthierFor(current.id)}
           onToggleFavorite={() => mutate({ type: "update", id: current.id, changes: { favoriet: !current.favoriet } }, `${current.favoriet ? "Geen favoriet meer" : "Favoriet"}: ${current.titel.waarde}`)}
           onRetryPhoto={() => void retryPhoto(current.id)}
-          onMade={(score) => mutate({ type: "made", id: current.id, score, datum: belgianToday() }, `Gemaakt: ${current.titel.waarde}`)}
+          onMade={(score) => { mutate({ type: "made", id: current.id, score, datum: belgianToday() }, `Gemaakt: ${current.titel.waarde}`); showToast({ message: "Vandaag gemaakt: bewaard" }); }}
+          onScore={(score) => { mutate({ type: "update", id: current.id, changes: { score } }, `Score: ${current.titel.waarde}`); showToast({ message: "Score bewaard" }); }}
+          onTags={(tagList, removedAuto) => {
+            mutate({ type: "update", id: current.id, changes: { tags: tagList, verwijderdeAutoTags: [...new Set([...current.verwijderdeAutoTags, ...removedAuto])].slice(0, 50) } }, `Tags: ${current.titel.waarde}`);
+            showToast({ message: "Tags bewaard" });
+          }}
+          onDelete={() => {
+            mutate({ type: "delete", id: current.id }, `Verwijderd: ${current.titel.waarde}`);
+            navigate({ view: "lijst" }, { replace: true });
+            showToast({ message: `${current.titel.waarde} verwijderd` });
+          }}
+          basis={current.basis ? all.find((recipe) => recipe.id === current.basis) ?? null : null}
+          onOpenRecipe={(id) => navigate({ view: "detail", id })}
         />
         {planFor?.id === current.id && (
           <PlanSheet
@@ -506,7 +562,7 @@ export function RecipesPage(props: PageProps) {
       <div className="recipe-stack">
       <SectionNav active="lijst" navigate={navigate} />
       {concepts.length > 0 && (
-        <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource}>
+        <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource} loadingText="Recepten laden…">
           <ul className="recipe-concepts">
             {(allConcepts ? queue : queue.slice(0, CONCEPTS_SHOWN)).map((entry) => (
               <li key={entry.id}>
@@ -524,88 +580,85 @@ export function RecipesPage(props: PageProps) {
           )}
         </Panel>
       )}
-      <Panel title="Mijn recepten" icon="pot" resource={resource} stale={stale}>
-        <div className="recipe-toolbar">
-          <label className="book-search">
-            <span className="visually-hidden">Zoek op titel, ingrediënt of tag</span>
-            <input type="search" value={filters.query} placeholder="Zoek op titel of ingrediënt" onChange={(event) => { setFilters({ ...filters, query: event.target.value }); setVisible(PAGE_SIZE); }} />
-          </label>
-          <label className="book-sort">
-            <span className="visually-hidden">Sorteren</span>
-            <select value={sort} onChange={(event) => setSort(event.target.value as RecipeSort)} aria-label="Sorteren">
-              <option value="nieuwste">Laatst toegevoegd</option>
-              <option value="score">Hoogste score</option>
-              <option value="lang-niet">Lang niet meer gemaakt</option>
-              <option value="titel">Titel A–Z</option>
-              <option value="tijd">Snelste eerst</option>
-            </select>
-          </label>
-        </div>
-        <div className="recipe-segmented recipe-status-filter" role="radiogroup" aria-label="Status">
-          {STATUS_OPTIONS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              role="radio"
-              aria-checked={filters.status === option.key}
-              className={filters.status === option.key ? "is-active" : undefined}
-              onClick={() => { setFilters({ ...filters, status: option.key }); setVisible(PAGE_SIZE); }}
-            >
-              {option.label} <span className="recipe-chip-count">{counts[option.key]}</span>
-            </button>
-          ))}
-        </div>
-        <div className="recipe-chips" role="group" aria-label="Filters">
-          <button type="button" className={`recipe-chip${filters.favorieten ? " is-active" : ""}`} aria-pressed={filters.favorieten} onClick={() => { setFilters({ ...filters, favorieten: !filters.favorieten }); setVisible(PAGE_SIZE); }}>
-            <Icon name="star" size={14} /> Favorieten
-          </button>
-          {tags.length > 0 && (
-            <button ref={filterButton} type="button" className={`recipe-chip${filters.tags.length ? " is-active" : ""}`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
-              Filters{filters.tags.length > 0 && <> · {filters.tags.length}</>}
-            </button>
-          )}
-        </div>
-        {filters.tags.length > 0 && (
-          <div className="recipe-active-filters" role="group" aria-label="Gekozen tags">
-            {filters.tags.map((naam) => (
-              <button key={naam} type="button" className="recipe-active-filter" aria-label={`Filter ${tagLabel(naam)} weghalen`} onClick={() => setFilters({ ...filters, tags: filters.tags.filter((entry) => entry !== naam) })}>
-                {tagLabel(naam)} <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            <button type="button" className="recipe-link-button" onClick={() => setFilters(NO_FILTERS)}>Wis alles</button>
+      <Panel title="Mijn recepten" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
+        {all.length === 0 ? (
+          <div className="recipe-empty">
+            <Icon name="pot" size={40} className="recipe-empty-icon" />
+            <p className="empty-state">Nog geen recepten. Plak een link, de tekst van een recept of een screenshot, of typ er zelf een.</p>
+            <button type="button" className="button-primary" onClick={() => setAddOpen(true)}><Icon name="plus" size={16} /> Eerste recept toevoegen</button>
           </div>
-        )}
-        <FilterPanel
-          open={filtersOpen}
-          options={tags.filter((tag) => all.some((recipe) => matchesStatus(recipe, filters.status) && tagsOf(recipe).some((entry) => entry.naam === tag.naam)) || filters.tags.includes(tag.naam))}
-          selected={filters.tags}
-          resultCount={shown.length}
-          onToggle={(naam) => { setFilters({ ...filters, tags: filters.tags.includes(naam) ? filters.tags.filter((entry) => entry !== naam) : [...filters.tags, naam] }); setVisible(PAGE_SIZE); }}
-          onClear={() => setFilters({ ...filters, tags: [] })}
-          onClose={() => { setFiltersOpen(false); filterButton.current?.focus(); }}
-        />
-        <p className="visually-hidden" role="status" aria-live="polite">{filtered ? `${shown.length} van ${all.length} recepten` : `${all.length} recepten`}</p>
-        {shown.length ? (
+        ) : (
           <>
-            <ul className="recipe-grid">
-              {shown.slice(0, visible).map((recipe) => (
-                <RecipeCard key={recipe.id} recipe={recipe} tags={tagsOf(recipe)} today={today} unsaved={unsavedIds.has(recipe.id)} preview={preview(recipe.id)} onOpen={() => navigate({ view: "detail", id: recipe.id })} />
-              ))}
-            </ul>
-            {shown.length > visible && (
-              <button className="button-secondary is-block" type="button" onClick={() => setVisible((value) => value + PAGE_SIZE)}>Toon meer ({shown.length - visible})</button>
+            <div className="recipe-toolbar">
+              <label className="book-search">
+                <span className="visually-hidden">Zoek op titel, ingrediënt of tag</span>
+                <input type="search" value={filters.query} placeholder="Zoek op titel of ingrediënt" onChange={(event) => { setFilters({ ...filters, query: event.target.value }); setVisible(PAGE_SIZE); }} />
+              </label>
+              <button ref={filterButton} type="button" className={`button-ghost recipe-filter-button${activeFilterCount ? " is-active" : ""}`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+                Filters{activeFilterCount > 0 && <span className="recipe-chip-count">{activeFilterCount}</span>}
+              </button>
+            </div>
+            {activeFilterCount > 0 && (
+              <div className="recipe-active-filters" role="group" aria-label="Gekozen filters">
+                {filters.status !== "alle" && (
+                  <button type="button" className="recipe-active-filter" aria-label={`Filter ${statusName(filters.status)} weghalen`} onClick={() => setFilters({ ...filters, status: "alle" })}>
+                    {statusName(filters.status)} <span aria-hidden="true">×</span>
+                  </button>
+                )}
+                {filters.favorieten && (
+                  <button type="button" className="recipe-active-filter" aria-label="Filter favorieten weghalen" onClick={() => setFilters({ ...filters, favorieten: false })}>
+                    Favorieten <span aria-hidden="true">×</span>
+                  </button>
+                )}
+                {filters.tags.map((naam) => (
+                  <button key={naam} type="button" className="recipe-active-filter" aria-label={`Filter ${tagLabel(naam)} weghalen`} onClick={() => setFilters({ ...filters, tags: filters.tags.filter((entry) => entry !== naam) })}>
+                    {tagLabel(naam)} <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+                <button type="button" className="recipe-link-button" onClick={() => setFilters({ ...NO_FILTERS, query: filters.query })}>Wis filters</button>
+              </div>
+            )}
+            <FilterPanel
+              open={filtersOpen}
+              options={tagChoices}
+              selected={filters.tags}
+              status={filters.status}
+              statusCounts={counts}
+              favorites={filters.favorieten}
+              favoriteCount={favoriteCount}
+              sort={sort}
+              resultCount={shown.length}
+              onToggle={(naam) => { setFilters({ ...filters, tags: filters.tags.includes(naam) ? filters.tags.filter((entry) => entry !== naam) : [...filters.tags, naam] }); setVisible(PAGE_SIZE); }}
+              onStatus={(status) => { setFilters({ ...filters, status }); setVisible(PAGE_SIZE); }}
+              onFavorites={(favorieten) => { setFilters({ ...filters, favorieten }); setVisible(PAGE_SIZE); }}
+              onSort={setSort}
+              onClear={() => setFilters({ ...NO_FILTERS, query: filters.query })}
+              onClose={() => { setFiltersOpen(false); filterButton.current?.focus(); }}
+            />
+            <p className="visually-hidden" role="status" aria-live="polite">{filtered ? `${shown.length} van ${all.length} recepten` : `${all.length} recepten`}</p>
+            {shown.length ? (
+              <>
+                <ul className="recipe-grid">
+                  {shown.slice(0, visible).map((recipe) => (
+                    <RecipeCard key={recipe.id} recipe={recipe} tags={tagsOf(recipe)} today={today} unsaved={unsavedIds.has(recipe.id)} preview={preview(recipe.id)} onOpen={() => navigate({ view: "detail", id: recipe.id })} />
+                  ))}
+                </ul>
+                {shown.length > visible && (
+                  <button className="button-secondary is-block" type="button" onClick={() => setVisible((value) => value + PAGE_SIZE)}>Toon meer ({shown.length - visible})</button>
+                )}
+              </>
+            ) : (
+              <div className="recipe-no-results">
+                <p className="empty-state">
+                  {filters.query.trim() ? `Geen recept met "${filters.query.trim()}"${activeFilterCount ? " en deze filters" : ""}.` : "Geen recepten die bij deze filters passen."}
+                </p>
+                <div className="book-actions">
+                  {filters.query.trim() && <button type="button" className="button-ghost" onClick={() => setFilters({ ...filters, query: "" })}>Wis zoekterm</button>}
+                  {activeFilterCount > 0 && <button type="button" className="button-ghost" onClick={() => setFilters({ ...NO_FILTERS, query: filters.query })}>Wis filters</button>}
+                </div>
+              </div>
             )}
           </>
-        ) : all.length ? (
-          <p className="empty-state">Geen recepten die hierbij passen. <button type="button" className="button-ghost" onClick={() => setFilters(NO_FILTERS)}>Wis filters</button></p>
-        ) : (
-          <div className="recipe-empty">
-            <p className="empty-state">Nog geen recepten. Importeer een recept uit een link of tekst, of typ er zelf een.</p>
-            <div className="book-actions">
-              <button type="button" className="button-primary" onClick={() => navigate({ view: "importeren" })}>Importeren</button>
-              <button type="button" className="button-ghost" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button>
-            </div>
-          </div>
         )}
       </Panel>
       </div>
@@ -616,12 +669,11 @@ export function RecipesPage(props: PageProps) {
     <AppShell
       {...props}
       title="Recepten"
-      intro={route.view === "lijst" ? <p>Je recepten staan in je privé data-repository op GitHub; elke wijziging is een commit.</p> : undefined}
-      actions={route.view === "lijst" && recipes ? (
+      intro={route.view === "lijst" ? <p>Bewaar, plan en kook je recepten.</p> : undefined}
+      actions={route.view === "lijst" && recipes && all.length > 0 ? (
         <>
-          <button type="button" className="button-primary" onClick={() => { setReview(null); navigate({ view: "importeren" }); }}>Importeren</button>
-          <button type="button" className="button-ghost" onClick={() => navigate({ view: "nieuw" })}><Icon name="plus" size={16} /> Nieuw recept</button>
-          {all.length > 0 && <button type="button" className="button-ghost" onClick={() => navigate({ view: "maken" })}>Wat kan ik maken?</button>}
+          <button type="button" className="button-primary" onClick={() => setAddOpen(true)}><Icon name="plus" size={16} /> Recept toevoegen</button>
+          <button type="button" className="button-ghost" onClick={() => navigate({ view: "maken" })}>Wat kan ik maken?</button>
         </>
       ) : undefined}
     >
@@ -649,6 +701,7 @@ export function RecipesPage(props: PageProps) {
         </div>
       )}
       {confirmDialog}
+      <AddRecipeSheet open={addOpen} onChoose={startAdd} onClose={() => setAddOpen(false)} />
       {content}
     </AppShell>
   );
