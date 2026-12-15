@@ -156,6 +156,8 @@ export function reviewFromImport(draft: RecipeImportDraft | null, pastedText: st
     tags: [],
     verwijderdeAutoTags: [],
     notities: null,
+    gegeten: false,
+    gemaakt: { laatst: null, aantal: 0 },
     score: null,
     favoriet: false,
     aangemaakt: null,

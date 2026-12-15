@@ -252,6 +252,9 @@ export function effectiveTags(recipe: TagInput & Pick<Recipe, "tags" | "verwijde
   return [...own, ...autoTags(recipe, library).filter((tag) => !removed.has(tag.naam) && !names.has(tag.naam))];
 }
 
+/** A tag as shown: stored in lower case, shown with a capital ("meal prep" → "Meal prep"). */
+export const tagLabel = (naam: string) => naam.charAt(0).toLocaleUpperCase("nl-BE") + naam.slice(1);
+
 /** Category of a tag name: an automatic one keeps its category, anything else is "eigen". */
 export function categoryOf(naam: string): TagCategorie {
   if (CUISINES.some((cuisine) => cuisine.naam === naam)) return "keuken";

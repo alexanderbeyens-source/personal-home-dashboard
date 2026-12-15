@@ -4,11 +4,11 @@ import { formatScore } from "../books/books";
 import { HerkomstLabel, RecipePhoto } from "./parts";
 import { compressPhoto } from "./photo";
 import { formatQuantity } from "./scale";
-import { newId, parseScoreInput, shortId, sourceTypeFromUrl } from "./recipes";
+import { belgianToday, newId, parseScoreInput, shortId, sourceTypeFromUrl } from "./recipes";
 import { ingredientsToText, parseIngredients, parseSteps, stepsToText } from "./units";
 import { computeMacros, libraryResolver, preferredKey, recipeMacros, withLinks } from "./nutrition";
 import { NutritionPanel } from "./NutritionPanel";
-import { autoTags, categoryOf } from "./tags";
+import { autoTags, categoryOf, tagLabel } from "./tags";
 import { translateName } from "./translate";
 import type { NutritionState } from "./useNutrition";
 
@@ -54,13 +54,18 @@ interface FormState {
   ingredienten: string;
   stappen: string;
   macros: Record<MacroKey, string>;
-  tags: string;
+  /** Your own tags (lower case); automatic tags are computed. */
+  tags: string[];
   notities: string;
+  /** null until you choose (a new recipe or an import, BR-REC-49). */
+  gegeten: boolean | null;
+  laatst: string;
+  aantal: string;
   score: string;
   favoriet: boolean;
 }
 
-function initialForm(recipe: Recipe | null): FormState {
+function initialForm(recipe: Recipe | null, askStatus: boolean): FormState {
   // Only values you typed yourself are form input; calculated ones are recalculated.
   const own = (value: Veld<number> | null | undefined) => (value?.herkomst === "handmatig" ? value : null);
   const perPortie = recipe?.macros.perPortie;
@@ -74,9 +79,11 @@ function initialForm(recipe: Recipe | null): FormState {
     ingredienten: recipe ? ingredientsToText(recipe.ingredienten) : "",
     stappen: recipe ? stepsToText(recipe.stappen) : "",
     macros: { kcal: numberText(macros?.kcal?.waarde), eiwit: numberText(macros?.eiwit?.waarde), koolhydraten: numberText(macros?.koolhydraten?.waarde), vet: numberText(macros?.vet?.waarde) },
-    // Only your own tags are text; automatic tags are chips you can remove.
-    tags: recipe?.tags.filter((tag) => tag.herkomst === "handmatig").map((tag) => tag.naam).join(", ") ?? "",
+    tags: recipe?.tags.filter((tag) => tag.herkomst === "handmatig").map((tag) => tag.naam) ?? [],
     notities: recipe?.notities ?? "",
+    gegeten: askStatus ? null : recipe?.gegeten ?? null,
+    laatst: askStatus ? "" : recipe?.gemaakt.laatst ?? "",
+    aantal: askStatus || !recipe?.gemaakt.aantal ? "" : String(recipe.gemaakt.aantal),
     score: recipe?.score !== null && recipe?.score !== undefined ? formatScore(recipe.score) : "",
     favoriet: recipe?.favoriet ?? false,
   };
@@ -101,8 +108,10 @@ export interface ReviewOptions {
   suggestedCuisine?: { naam: string; betrouwbaarheid: Betrouwbaarheid } | null;
 }
 
-export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto, review, nutrition }: {
+export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto, review, nutrition, tagSuggestions = [] }: {
   recipe: Recipe | null;
+  /** Tags used in your other recipes, offered while typing a new one. */
+  tagSuggestions?: string[];
   /** The ingredient library, to calculate macros (BR-REC-19…). */
   nutrition: NutritionState;
   /** The recipe to save, and a new photo choice (undefined = unchanged, data null = remove). */
@@ -113,7 +122,10 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   currentPhoto?: string | null;
   review?: ReviewOptions;
 }) {
-  const initial = useMemo(() => initialForm(recipe), [recipe]);
+  // A new recipe and every import ask whether you have eaten it; a saved recipe keeps its status.
+  const askStatus = !recipe || Boolean(review);
+  const initial = useMemo(() => initialForm(recipe, askStatus), [recipe, askStatus]);
+  const [tagInput, setTagInput] = useState("");
   const [form, setForm] = useState<FormState>(initial);
   const [photo, setPhoto] = useState<PhotoChoice | undefined>(undefined);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -163,7 +175,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   }, [form.porties]);
 
   // Automatic tags as the recipe stands now (title, ingredients, calculated macros).
-  const ownTagNames = useMemo(() => [...new Set(form.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))], [form.tags]);
+  const ownTagNames = form.tags;
   const liveAutoTags = useMemo(() => {
     const macros = recipeMacros(macroResult, portionsValue);
     return autoTags({ titel: { waarde: form.titel, herkomst: "handmatig" }, ingredienten: withLinks(ingredients, macroResult), macros }, nutrition.library)
@@ -187,7 +199,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     if (unlinked) propose(unlinked.split("\n"));
   }, [unlinked, propose]);
 
-  const set = (key: Exclude<keyof FormState, "macros" | "favoriet">) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+  const set = (key: Exclude<keyof FormState, "macros" | "favoriet" | "tags" | "gegeten">) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((current) => ({ ...current, [key]: event.target.value }));
     setError(null);
   };
@@ -208,8 +220,32 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     }
   }
 
-  /** The recipe as filled in, or null after showing what is wrong. */
-  function build(): Recipe | null {
+  /** Adds the tags typed in the field ("snel, pittig" adds two). */
+  function addTags(text: string) {
+    const names = text.split(",").map((tag) => tag.trim().replace(/\s+/g, " ").toLowerCase()).filter(Boolean);
+    if (!names.length) return;
+    if (names.some((naam) => naam.length > 40)) {
+      setError("Een tag is hoogstens 40 tekens.");
+      return;
+    }
+    setForm((current) => ({ ...current, tags: [...new Set([...current.tags, ...names])].slice(0, 30) }));
+    // A tag you type yourself also brings back an automatic tag with that name.
+    setRemovedAuto((current) => current.filter((naam) => !names.includes(naam)));
+    setTagInput("");
+    setError(null);
+  }
+
+  const chooseStatus = (gegeten: boolean) => {
+    setForm((current) => ({ ...current, gegeten }));
+    setError(null);
+  };
+  // Switching back to "nog te proberen" drops the score and the times made (BR-REC-49).
+  const dropsOnSwitch = form.gegeten === false && (form.score.trim() !== "" || form.aantal.trim() !== "" || form.laatst !== "");
+  const today = belgianToday();
+  const unchosenSuggestions = tagSuggestions.filter((naam) => !ownTagNames.includes(naam) && !activeAutoTags.some((tag) => tag.naam === naam));
+
+  /** The recipe as filled in, or null after showing what is wrong. "Later beoordelen" needs no status yet. */
+  function build({ requireStatus = true } = {}): Recipe | null {
     const fail = (message: string) => {
       setError(message);
       return null;
@@ -223,8 +259,16 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     if (!voorbereiding.ok) return fail(voorbereiding.error);
     const totaal = parseNumberInput(form.totaal, "Totale tijd", { min: 0, max: 2880, integer: true });
     if (!totaal.ok) return fail(totaal.error);
-    const score = parseScoreInput(form.score);
+    if (requireStatus && form.gegeten === null) return fail("Kies of je dit recept al gegeten hebt.");
+    const gegeten = form.gegeten === true;
+    const score = gegeten ? parseScoreInput(form.score) : { ok: true as const, score: null };
     if (!score.ok) return fail(score.error);
+    const aantal = gegeten ? parseNumberInput(form.aantal, "Aantal keer gemaakt", { min: 0, max: 9999, integer: true }) : { ok: true as const, value: null };
+    if (!aantal.ok) return fail(aantal.error);
+    const laatst = gegeten && form.laatst ? form.laatst : null;
+    if (laatst && (!/^\d{4}-\d{2}-\d{2}$/.test(laatst) || laatst > today)) return fail("\"Laatst gemaakt\" kan niet in de toekomst liggen.");
+    const gemaakt = { laatst, aantal: aantal.value ?? (laatst ? 1 : 0) };
+    if (gemaakt.laatst && gemaakt.aantal === 0) gemaakt.aantal = 1;
 
     const previousMacros = recipe?.macros.perPortie ?? null;
     const calculated = recipeMacros(macroResult, porties.value);
@@ -240,10 +284,12 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     }
     const hasMacros = MACRO_FIELDS.some((field) => macros[field.key] !== null);
 
-    if (ownTagNames.some((tag) => tag.length > 40)) return fail("Een tag is hoogstens 40 tekens.");
     // Your own tags (a name the rules also know keeps that category), then the automatic ones.
-    const ownTags: RecipeTag[] = ownTagNames.map((naam) => ({ naam, categorie: categoryOf(naam), herkomst: "handmatig" }));
-    const tags: RecipeTag[] = [...ownTags, ...activeAutoTags].slice(0, 30);
+    // A tag still in the field counts too, so it is not lost when you forget "Toevoegen".
+    const typed = tagInput.split(",").map((tag) => tag.trim().replace(/\s+/g, " ").toLowerCase()).filter(Boolean);
+    if (typed.some((naam) => naam.length > 40)) return fail("Een tag is hoogstens 40 tekens.");
+    const ownTags: RecipeTag[] = [...new Set([...ownTagNames, ...typed])].map((naam) => ({ naam, categorie: categoryOf(naam), herkomst: "handmatig" }));
+    const tags: RecipeTag[] = [...ownTags, ...activeAutoTags.filter((tag) => !typed.includes(tag.naam))].slice(0, 30);
 
     const sourceType = url ? (recipe?.bron.url === url ? recipe.bron.type : sourceTypeFromUrl(url)) : recipe && recipe.bron.type !== "eigen" && !recipe.bron.url ? recipe.bron.type : "eigen";
     return {
@@ -259,8 +305,10 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
       macros: { perPortie: hasMacros ? macros : null, per100g: ownMacros ? null : calculated.per100g, dekking: ownMacros ? null : calculated.dekking },
       tags,
       // An automatic tag you removed does not come back, unless you type it yourself (BR-REC-28).
-      verwijderdeAutoTags: removedAuto.filter((naam) => !ownTagNames.includes(naam)).slice(0, 50),
+      verwijderdeAutoTags: removedAuto.filter((naam) => !ownTagNames.includes(naam) && !typed.includes(naam)).slice(0, 50),
       notities: form.notities.trim() || null,
+      gegeten,
+      gemaakt,
       score: score.score,
       favoriet: form.favoriet,
       aangemaakt: recipe?.aangemaakt ?? null,
@@ -288,7 +336,7 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   }
 
   async function later() {
-    const built = build();
+    const built = build({ requireStatus: false });
     if (!built || !review?.onLater) return;
     setLaterBusy(true);
     try {
@@ -381,36 +429,87 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
         ))}
       </fieldset>
 
-      <label className="book-wide">Eigen tags<input value={form.tags} placeholder="snel, ovenschotel" onChange={set("tags")} aria-describedby="recipe-tags-help" /></label>
-      <p id="recipe-tags-help" className="recipe-help book-wide">Gescheiden door komma's.</p>
-      <div className="book-wide recipe-autotags" role="group" aria-labelledby="recipe-autotags-title">
-        <p id="recipe-autotags-title" className="recipe-autotags-title">Automatische tags</p>
-        {activeAutoTags.length ? (
-          <ul className="recipe-tags">
+      <fieldset className="book-wide recipe-tag-editor" aria-describedby="recipe-tags-help">
+        <legend>Tags</legend>
+        {ownTagNames.length + activeAutoTags.length > 0 ? (
+          <ul className="recipe-tag-list">
+            {ownTagNames.map((naam) => (
+              <li key={naam}>
+                {tagLabel(naam)}
+                <button type="button" aria-label={`Tag ${naam} weghalen`} onClick={() => setForm((current) => ({ ...current, tags: current.tags.filter((tag) => tag !== naam) }))}>×</button>
+              </li>
+            ))}
             {activeAutoTags.map((tag) => (
               <li key={tag.naam} className="is-auto">
-                {tag.naam}
-                <button type="button" aria-label={`Tag ${tag.naam} weghalen`} onClick={() => setRemovedAuto((current) => [...new Set([...current, tag.naam])])}>×</button>
+                {tagLabel(tag.naam)}<span className="recipe-tag-auto">auto</span>
+                <button type="button" aria-label={`Automatische tag ${tag.naam} weghalen`} onClick={() => setRemovedAuto((current) => [...new Set([...current, tag.naam])])}>×</button>
               </li>
             ))}
           </ul>
-        ) : <p className="recipe-muted">Nog geen: ze volgen uit de titel, de ingrediënten en de macro's.</p>}
+        ) : <p className="recipe-muted">Nog geen tags.</p>}
+        <div className="recipe-tag-add">
+          <label className="visually-hidden" htmlFor="recipe-tag-input">Tag toevoegen</label>
+          <input
+            id="recipe-tag-input"
+            value={tagInput}
+            list={unchosenSuggestions.length ? "recipe-tag-suggestions" : undefined}
+            maxLength={120}
+            placeholder="Tag toevoegen, bv. snel"
+            autoComplete="off"
+            enterKeyHint="done"
+            onChange={(event) => { setTagInput(event.target.value); setError(null); }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === ",") {
+                event.preventDefault();
+                addTags(tagInput);
+              }
+            }}
+          />
+          {unchosenSuggestions.length > 0 && (
+            <datalist id="recipe-tag-suggestions">
+              {unchosenSuggestions.map((naam) => <option key={naam} value={naam} />)}
+            </datalist>
+          )}
+          <button type="button" className="button-ghost" onClick={() => addTags(tagInput)} disabled={!tagInput.trim()}>Toevoegen</button>
+        </div>
+        <p id="recipe-tags-help" className="recipe-help">"auto" volgt uit de titel, de ingrediënten en de macro's. Haal je er een weg, dan komt die niet terug.</p>
         {review?.suggestedCuisine && !ownTagNames.includes(review.suggestedCuisine.naam) && !liveAutoTags.some((tag) => tag.categorie === "keuken") && (
           <p className="recipe-help">
-            AI stelt de keuken "{review.suggestedCuisine.naam}" voor (geschat · {review.suggestedCuisine.betrouwbaarheid}).{" "}
-            <button type="button" className="recipe-link-button" onClick={() => setForm((current) => ({ ...current, tags: [current.tags.trim(), review.suggestedCuisine!.naam].filter(Boolean).join(", ") }))}>Als tag toevoegen</button>
+            AI stelt de keuken "{tagLabel(review.suggestedCuisine.naam)}" voor (geschat · {review.suggestedCuisine.betrouwbaarheid}).{" "}
+            <button type="button" className="recipe-link-button" onClick={() => addTags(review.suggestedCuisine!.naam)}>Als tag toevoegen</button>
           </p>
         )}
         {removedShown.length > 0 && (
-          <p className="recipe-help">
-            Weggehaald (komt niet terug):{" "}
-            {removedShown.map((tag) => (
-              <button key={tag.naam} type="button" className="recipe-link-button" onClick={() => setRemovedAuto((current) => current.filter((naam) => naam !== tag.naam))}>{tag.naam} terugzetten</button>
-            ))}
-          </p>
+          <details className="recipe-tag-removed">
+            <summary>Weggehaald ({removedShown.length})</summary>
+            <ul>
+              {removedShown.map((tag) => (
+                <li key={tag.naam}>
+                  {tagLabel(tag.naam)}{" "}
+                  <button type="button" className="recipe-link-button" onClick={() => setRemovedAuto((current) => current.filter((naam) => naam !== tag.naam))}>terugzetten</button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
-      </div>
-      <label>Score (0–10)<input inputMode="decimal" value={form.score} maxLength={4} onChange={set("score")} /></label>
+      </fieldset>
+
+      <fieldset className="book-wide recipe-status-field" aria-describedby={form.gegeten === null ? "recipe-status-help" : undefined}>
+        <legend>Al gegeten?</legend>
+        <div className="recipe-segmented" role="radiogroup" aria-label="Al gegeten?">
+          <button type="button" role="radio" aria-checked={form.gegeten === true} className={form.gegeten === true ? "is-active" : undefined} onClick={() => chooseStatus(true)}>Ja, al gegeten</button>
+          <button type="button" role="radio" aria-checked={form.gegeten === false} className={form.gegeten === false ? "is-active" : undefined} onClick={() => chooseStatus(false)}>Nog te proberen</button>
+        </div>
+        {form.gegeten === null && <p id="recipe-status-help" className="recipe-help">Kies er een: een score geef je pas als je het recept gegeten hebt.</p>}
+        {dropsOnSwitch && <p className="recipe-help">Bij "Nog te proberen" worden de score en het aantal keer gemaakt weggehaald.</p>}
+        {form.gegeten === true && (
+          <div className="recipe-form-row">
+            <label>Score (0–10)<input inputMode="decimal" value={form.score} maxLength={4} onChange={set("score")} /></label>
+            <label>Laatst gemaakt<input type="date" value={form.laatst} max={today} onChange={set("laatst")} /></label>
+            <label>Aantal keer<input inputMode="numeric" value={form.aantal} maxLength={4} placeholder="0" onChange={set("aantal")} /></label>
+          </div>
+        )}
+      </fieldset>
       <label className="recipe-check">
         <input type="checkbox" checked={form.favoriet} onChange={(event) => setForm((current) => ({ ...current, favoriet: event.target.checked }))} />
         Favoriet

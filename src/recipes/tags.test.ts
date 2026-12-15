@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryEntry, Macros, Recipe } from "../types";
 import { parseIngredients } from "./units";
-import { autoTags, categoryOf, classifyIngredient, effectiveTags } from "./tags";
+import { autoTags, categoryOf, classifyIngredient, effectiveTags, tagLabel } from "./tags";
 import { canonical, familyOf, whatCanIMake } from "./pantry";
 
 let n = 0;
@@ -18,6 +18,8 @@ const recipe = (titel: string, ingredients: string, overrides: Partial<Recipe> =
   tags: [],
   verwijderdeAutoTags: [],
   notities: null,
+  gegeten: true,
+  gemaakt: { laatst: null, aantal: 0 },
   score: null,
   favoriet: false,
   aangemaakt: null,
@@ -139,5 +141,12 @@ describe("wat kan ik maken", () => {
     expect(canonical("rode peper")).toBe("chilipeper");
     expect(familyOf("basmatirijst")).toBe("rijst");
     expect(familyOf("volkorenspaghetti")).toBe("pasta");
+  });
+});
+
+describe("tagLabel", () => {
+  it("toont een tag met een hoofdletter, bewaard blijft hij in kleine letters", () => {
+    expect(tagLabel("meal prep")).toBe("Meal prep");
+    expect(tagLabel("ëten")).toBe("Ëten");
   });
 });

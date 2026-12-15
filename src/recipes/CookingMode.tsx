@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { MadeToday } from "./MadeToday";
 import { Icon } from "../components/Icon";
 import type { Recipe } from "../types";
 import { groupIngredients, PortionStepper } from "./RecipeDetail";
@@ -36,10 +37,12 @@ const WAKE_LOCK_TEXT = {
   "niet-ondersteund": "Deze browser kan het scherm niet aan houden: zet automatisch vergrendelen even uit.",
 } as const;
 
-export function CookingMode({ recipe, initialPortions, onClose }: { recipe: Recipe; initialPortions: number | null; onClose: () => void }) {
+export function CookingMode({ recipe, today, initialPortions, onMade, onClose }: { recipe: Recipe; today: string; initialPortions: number | null; onMade: (score: number | null) => void; onClose: () => void }) {
   const base = basePortions(recipe);
   const [portions, setPortions] = useState(initialPortions ?? base ?? 1);
   const [step, setStep] = useState(0);
+  // After "Klaar" on the last step: ask whether you ate it (BR-REC-51).
+  const [finished, setFinished] = useState(false);
   const [tab, setTab] = useState<"ingredienten" | "stappen">("ingredienten");
   const [checked, setChecked] = useState(() => loadChecked(recipe.id));
   const wakeLock = useWakeLock(true);
@@ -125,17 +128,26 @@ export function CookingMode({ recipe, initialPortions, onClose }: { recipe: Reci
       {steps.length ? (
         <>
           <p className="cook-step-count">Stap {step + 1} van {steps.length}</p>
-          <div className="cook-step" onPointerDown={onPointerDown} onPointerUp={onPointerUp} aria-live="polite">
-            <p>{steps[step].tekst.waarde}</p>
-          </div>
+          {finished ? (
+            <div className="cook-done" role="status">
+              <p><strong>Klaar!</strong> Heb je het gegeten? Geef eventueel een score.</p>
+              <MadeToday recipe={recipe} today={today} onMade={onMade} label="Ja, vandaag gemaakt" />
+            </div>
+          ) : (
+            <div className="cook-step" onPointerDown={onPointerDown} onPointerUp={onPointerUp} aria-live="polite">
+              <p>{steps[step].tekst.waarde}</p>
+            </div>
+          )}
           <div className="cook-step-nav">
-            <button type="button" className="button-ghost" disabled={step === 0} onClick={() => setStep(step - 1)}>← Vorige</button>
-            <button type="button" className="button-primary" disabled={step === last} onClick={() => setStep(step + 1)}>Volgende →</button>
+            <button type="button" className="button-ghost" disabled={step === 0 && !finished} onClick={() => (finished ? setFinished(false) : setStep(step - 1))}>← {finished ? "Terug" : "Vorige"}</button>
+            {finished ? null : step === last
+              ? <button type="button" className="button-primary" onClick={() => setFinished(true)}>Klaar ✓</button>
+              : <button type="button" className="button-primary" onClick={() => setStep(step + 1)}>Volgende →</button>}
           </div>
           <ol className="cook-step-dots" aria-label="Ga naar stap">
             {steps.map((_, index) => (
               <li key={index}>
-                <button type="button" aria-label={`Stap ${index + 1}`} aria-current={index === step ? "step" : undefined} className={index === step ? "is-active" : undefined} onClick={() => setStep(index)} />
+                <button type="button" aria-label={`Stap ${index + 1}`} aria-current={index === step ? "step" : undefined} className={index === step ? "is-active" : undefined} onClick={() => { setStep(index); setFinished(false); }} />
               </li>
             ))}
           </ol>

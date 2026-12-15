@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { AppShell, type PageProps } from "../components/AppShell";
 import { Icon } from "../components/Icon";
 import { Panel, ResourceState } from "../components/Panel";
@@ -6,6 +6,7 @@ import { BulkImport } from "../recipes/BulkImport";
 import { LINK_ONLY_NOTICE, isLinkOnly } from "../recipes/bulk";
 import { CookingMode } from "../recipes/CookingMode";
 import { RecipeDetail } from "../recipes/RecipeDetail";
+import { FilterPanel } from "../recipes/FilterPanel";
 import { RecipeEditor, type PhotoChoice } from "../recipes/RecipeEditor";
 import { RecipeImport, RecipeReview } from "../recipes/RecipeImport";
 import { useNutrition } from "../recipes/useNutrition";
@@ -14,16 +15,21 @@ import { useRecipeRoute } from "../recipes/navigation";
 import { RecipePhoto, ScoreBadge } from "../recipes/parts";
 import {
   NO_FILTERS,
+  belgianToday,
   filterRecipes,
   formatMinutes,
   hasFilters,
+  matchesStatus,
   sortRecipes,
   sourceLabel,
+  statusCounts,
+  statusLabel,
   tagOptions,
   type RecipeFilters,
   type RecipeSort,
+  type RecipeStatus,
 } from "../recipes/recipes";
-import { TAG_CATEGORIES, effectiveTags } from "../recipes/tags";
+import { effectiveTags, tagLabel } from "../recipes/tags";
 import { WhatCanIMake } from "../recipes/WhatCanIMake";
 import { useConcepts } from "../recipes/useConcepts";
 import { useRecipes } from "../recipes/useRecipes";
@@ -31,18 +37,21 @@ import type { Recipe, RecipeTag } from "../types";
 
 const PAGE_SIZE = 24;
 
-function RecipeCard({ recipe, tags, unsaved, preview, onOpen }: { recipe: Recipe; tags: RecipeTag[]; unsaved: boolean; preview: string | null | undefined; onOpen: () => void }) {
+function RecipeCard({ recipe, tags, today, unsaved, preview, onOpen }: { recipe: Recipe; tags: RecipeTag[]; today: string; unsaved: boolean; preview: string | null | undefined; onOpen: () => void }) {
   const time = recipe.tijden.totaal ?? recipe.tijden.voorbereiding;
-  // The most telling tags on the card: cuisine and meal first.
-  const shownTags = tags.filter((tag) => tag.categorie === "keuken" || tag.categorie === "maaltijd" || tag.categorie === "dieet").slice(0, 2).map((tag) => tag.naam);
-  const meta = [time ? formatMinutes(time.waarde) : null, ...shownTags, sourceLabel(recipe)].filter(Boolean);
+  // At most two tags on the card: cuisine and protein source tell the most (BR-REC-54).
+  const order = ["keuken", "eiwitbron", "dieet", "maaltijd"];
+  const shownTags = tags.filter((tag) => order.includes(tag.categorie)).sort((a, b) => order.indexOf(a.categorie) - order.indexOf(b.categorie)).slice(0, 2).map((tag) => tagLabel(tag.naam));
+  const meta = [time ? formatMinutes(time.waarde) : null, ...shownTags].filter(Boolean);
+  const status = statusLabel(recipe, today);
   return (
     <li className={`recipe-card${unsaved ? " is-unsaved" : ""}`}>
       <a href={`/recepten/${recipe.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); onOpen(); }}>
         <RecipePhoto recipe={recipe} preview={preview} size="card" />
         <span className="recipe-card-text">
           <strong>{recipe.titel.waarde}</strong>
-          <small>{meta.join(" · ")}</small>
+          {meta.length > 0 && <small>{meta.join(" · ")}</small>}
+          {status && <small className={recipe.gegeten ? "recipe-card-made" : "recipe-status-badge"}>{status}</small>}
           {unsaved && <small className="book-unsaved">niet opgeslagen</small>}
         </span>
         <span className="recipe-card-badges">
@@ -54,12 +63,20 @@ function RecipeCard({ recipe, tags, unsaved, preview, onOpen }: { recipe: Recipe
   );
 }
 
+const STATUS_OPTIONS: { key: RecipeStatus; label: string }[] = [
+  { key: "alle", label: "Alles" },
+  { key: "gegeten", label: "Gegeten" },
+  { key: "proberen", label: "Nog te proberen" },
+];
+
 export function RecipesPage(props: PageProps) {
   const state = useRecipes(props.csrfToken);
   const { resource, recipes, pending, unsavedIds, photos, photoStatus, mutate, setPhoto, retryPhoto, retryAll, discard, stale } = state;
   const { route, navigate } = useRecipeRoute();
   const [filters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
   const [sort, setSort] = useState<RecipeSort>("nieuwste");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [cookPortions, setCookPortions] = useState<number | null>(null);
   const [review, setReview] = useState<ReviewInput | null>(null);
@@ -77,6 +94,10 @@ export function RecipesPage(props: PageProps) {
   const tagsOf = useCallback((recipe: Recipe) => tagsById.get(recipe.id) ?? effectiveTags(recipe, nutrition.library), [tagsById, nutrition.library]);
   const shown = useMemo(() => sortRecipes(filterRecipes(all, filters, tagsOf), sort), [all, filters, sort, tagsOf]);
   const tags = useMemo(() => tagOptions(all, tagsOf), [all, tagsOf]);
+  const tagNames = useMemo(() => tags.map((tag) => tag.naam), [tags]);
+  // The counts follow the search and the other filters, so they say what a tap will show.
+  const counts = useMemo(() => statusCounts(filterRecipes(all, { ...filters, status: "alle" }, tagsOf)), [all, filters, tagsOf]);
+  const today = resource.data?.today ?? belgianToday();
   const failed = pending.filter((change) => change.error !== null);
   const filtered = hasFilters(filters);
   const current = "id" in route ? all.find((recipe) => recipe.id === route.id) ?? null : null;
@@ -85,7 +106,7 @@ export function RecipesPage(props: PageProps) {
   function save(recipe: Recipe, photo: PhotoChoice | undefined, existing: Recipe | null, conceptId: string | null = null) {
     if (existing) {
       const changes: Partial<Recipe> = {};
-      for (const key of ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "score", "favoriet"] as const) {
+      for (const key of ["titel", "bron", "porties", "tijden", "ingredienten", "stappen", "macros", "tags", "verwijderdeAutoTags", "notities", "gegeten", "gemaakt", "score", "favoriet"] as const) {
         if (JSON.stringify(recipe[key]) !== JSON.stringify(existing[key])) (changes as Record<string, unknown>)[key] = recipe[key];
       }
       if (Object.keys(changes).length) mutate({ type: "update", id: existing.id, changes }, `Gewijzigd: ${recipe.titel.waarde}`);
@@ -123,6 +144,7 @@ export function RecipesPage(props: PageProps) {
           recipe={existing}
           currentPhoto={existing ? preview(existing.id) : undefined}
           nutrition={nutrition}
+          tagSuggestions={tagNames}
           onSave={(recipe, photo) => save(recipe, photo, existing)}
           onCancel={() => (existing ? navigate({ view: "detail", id: existing.id }) : navigate({ view: "lijst" }))}
           onDelete={existing ? () => { mutate({ type: "delete", id: existing.id }, `Verwijderd: ${existing.titel.waarde}`); navigate({ view: "lijst" }, { replace: true }); } : undefined}
@@ -138,6 +160,7 @@ export function RecipesPage(props: PageProps) {
             review={review}
             csrfToken={props.csrfToken}
             nutrition={nutrition}
+            tagSuggestions={tagNames}
             onApprove={(recipe, photo) => { setReview(null); save(recipe, photo, null); }}
             onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); navigate({ view: "lijst" }, { replace: true }); }}
             onCancel={() => setReview(null)}
@@ -182,6 +205,7 @@ export function RecipesPage(props: PageProps) {
             review={review}
             csrfToken={props.csrfToken}
             nutrition={nutrition}
+            tagSuggestions={tagNames}
             onApprove={(recipe, photo) => { setReview(null); save(recipe, photo, null, base.id); }}
             onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); navigate({ view: "lijst" }, { replace: true }); }}
             onCancel={() => setReview(null)}
@@ -223,6 +247,7 @@ export function RecipesPage(props: PageProps) {
           review={reviewInput}
           csrfToken={props.csrfToken}
           nutrition={nutrition}
+          tagSuggestions={tagNames}
           onApprove={(recipe, photo) => save(recipe, photo, null, concept.id)}
           onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, reviewInput)); navigate({ view: "lijst" }, { replace: true }); }}
           onReject={() => {
@@ -246,6 +271,7 @@ export function RecipesPage(props: PageProps) {
           key={current.id}
           recipe={current}
           tags={tagsOf(current)}
+          today={today}
           library={nutrition.library}
           unsaved={unsavedIds.has(current.id)}
           photoPreview={preview(current.id)}
@@ -255,8 +281,17 @@ export function RecipesPage(props: PageProps) {
           onCook={(portions) => { setCookPortions(portions); navigate({ view: "koken", id: current.id }); }}
           onToggleFavorite={() => mutate({ type: "update", id: current.id, changes: { favoriet: !current.favoriet } }, `${current.favoriet ? "Geen favoriet meer" : "Favoriet"}: ${current.titel.waarde}`)}
           onRetryPhoto={() => void retryPhoto(current.id)}
+          onMade={(score) => mutate({ type: "made", id: current.id, score, datum: belgianToday() }, `Gemaakt: ${current.titel.waarde}`)}
         />
-        {route.view === "koken" && <CookingMode recipe={current} initialPortions={cookPortions} onClose={() => navigate({ view: "detail", id: current.id }, { replace: true })} />}
+        {route.view === "koken" && (
+          <CookingMode
+            recipe={current}
+            today={today}
+            initialPortions={cookPortions}
+            onMade={(score) => mutate({ type: "made", id: current.id, score, datum: belgianToday() }, `Gemaakt: ${current.titel.waarde}`)}
+            onClose={() => navigate({ view: "detail", id: current.id }, { replace: true })}
+          />
+        )}
       </>
     );
   } else {
@@ -290,42 +325,63 @@ export function RecipesPage(props: PageProps) {
           <label className="book-sort">
             <span className="visually-hidden">Sorteren</span>
             <select value={sort} onChange={(event) => setSort(event.target.value as RecipeSort)} aria-label="Sorteren">
-              <option value="nieuwste">Nieuwste eerst</option>
+              <option value="nieuwste">Laatst toegevoegd</option>
               <option value="score">Hoogste score</option>
+              <option value="lang-niet">Lang niet meer gemaakt</option>
               <option value="titel">Titel A–Z</option>
               <option value="tijd">Snelste eerst</option>
             </select>
           </label>
         </div>
+        <div className="recipe-segmented recipe-status-filter" role="radiogroup" aria-label="Status">
+          {STATUS_OPTIONS.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              role="radio"
+              aria-checked={filters.status === option.key}
+              className={filters.status === option.key ? "is-active" : undefined}
+              onClick={() => { setFilters({ ...filters, status: option.key }); setVisible(PAGE_SIZE); }}
+            >
+              {option.label} <span className="recipe-chip-count">{counts[option.key]}</span>
+            </button>
+          ))}
+        </div>
         <div className="recipe-chips" role="group" aria-label="Filters">
-          <button type="button" className={`recipe-chip${filters.favorieten ? " is-active" : ""}`} aria-pressed={filters.favorieten} onClick={() => setFilters({ ...filters, favorieten: !filters.favorieten })}>
+          <button type="button" className={`recipe-chip${filters.favorieten ? " is-active" : ""}`} aria-pressed={filters.favorieten} onClick={() => { setFilters({ ...filters, favorieten: !filters.favorieten }); setVisible(PAGE_SIZE); }}>
             <Icon name="star" size={14} /> Favorieten
           </button>
-          {filtered && <button type="button" className="recipe-chip is-clear" onClick={() => setFilters(NO_FILTERS)}>Wis filters</button>}
+          {tags.length > 0 && (
+            <button ref={filterButton} type="button" className={`recipe-chip${filters.tags.length ? " is-active" : ""}`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+              Filters{filters.tags.length > 0 && <> · {filters.tags.length}</>}
+            </button>
+          )}
         </div>
-        {TAG_CATEGORIES.map((category) => {
-          const options = tags.filter((tag) => tag.categorie === category.key);
-          if (!options.length) return null;
-          return (
-            <div key={category.key} className="recipe-chip-row" role="group" aria-label={category.label}>
-              <span className="recipe-chip-label" aria-hidden="true">{category.label}</span>
-              {options.map((tag) => {
-                const active = filters.tags.includes(tag.naam);
-                return (
-                  <button key={tag.naam} type="button" className={`recipe-chip${active ? " is-active" : ""}`} aria-pressed={active} onClick={() => { setFilters({ ...filters, tags: active ? filters.tags.filter((entry) => entry !== tag.naam) : [...filters.tags, tag.naam] }); setVisible(PAGE_SIZE); }}>
-                    {tag.naam} <span className="recipe-chip-count">{tag.count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
+        {filters.tags.length > 0 && (
+          <div className="recipe-active-filters" role="group" aria-label="Gekozen tags">
+            {filters.tags.map((naam) => (
+              <button key={naam} type="button" className="recipe-active-filter" aria-label={`Filter ${tagLabel(naam)} weghalen`} onClick={() => setFilters({ ...filters, tags: filters.tags.filter((entry) => entry !== naam) })}>
+                {tagLabel(naam)} <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            <button type="button" className="recipe-link-button" onClick={() => setFilters(NO_FILTERS)}>Wis alles</button>
+          </div>
+        )}
+        <FilterPanel
+          open={filtersOpen}
+          options={tags.filter((tag) => all.some((recipe) => matchesStatus(recipe, filters.status) && tagsOf(recipe).some((entry) => entry.naam === tag.naam)) || filters.tags.includes(tag.naam))}
+          selected={filters.tags}
+          resultCount={shown.length}
+          onToggle={(naam) => { setFilters({ ...filters, tags: filters.tags.includes(naam) ? filters.tags.filter((entry) => entry !== naam) : [...filters.tags, naam] }); setVisible(PAGE_SIZE); }}
+          onClear={() => setFilters({ ...filters, tags: [] })}
+          onClose={() => { setFiltersOpen(false); filterButton.current?.focus(); }}
+        />
         <p className="visually-hidden" role="status" aria-live="polite">{filtered ? `${shown.length} van ${all.length} recepten` : `${all.length} recepten`}</p>
         {shown.length ? (
           <>
             <ul className="recipe-grid">
               {shown.slice(0, visible).map((recipe) => (
-                <RecipeCard key={recipe.id} recipe={recipe} tags={tagsOf(recipe)} unsaved={unsavedIds.has(recipe.id)} preview={preview(recipe.id)} onOpen={() => navigate({ view: "detail", id: recipe.id })} />
+                <RecipeCard key={recipe.id} recipe={recipe} tags={tagsOf(recipe)} today={today} unsaved={unsavedIds.has(recipe.id)} preview={preview(recipe.id)} onOpen={() => navigate({ view: "detail", id: recipe.id })} />
               ))}
             </ul>
             {shown.length > visible && (

@@ -1207,7 +1207,7 @@ async function handleBookWrite(request, response, url) {
   }
 }
 
-const RECIPE_OPERATIONS = { "/api/recepten/add": "add", "/api/recepten/update": "update", "/api/recepten/delete": "delete" };
+const RECIPE_OPERATIONS = { "/api/recepten/add": "add", "/api/recepten/update": "update", "/api/recepten/delete": "delete", "/api/recepten/gemaakt": "made" };
 const RECIPE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Recipe changes. Like books, the body names only what changes; the service re-applies it to
@@ -1218,6 +1218,7 @@ async function handleRecipeWrite(request, response, url) {
   const type = RECIPE_OPERATIONS[url.pathname];
   const operation = type === "add"
     ? { type, recipe: body.recipe, confirmDuplicate: body.confirmDuplicate === true, conceptId: typeof body.conceptId === "string" && RECIPE_ID.test(body.conceptId) ? body.conceptId : null }
+    : type === "made" ? { type, id: body.id, score: body.score ?? null }
     : { type, id: body.id, changes: body.changes };
   if (type !== "add" && (typeof body.id !== "string" || !RECIPE_ID.test(body.id))) {
     return sendJson(response, 400, { error: "Ongeldig recept." });

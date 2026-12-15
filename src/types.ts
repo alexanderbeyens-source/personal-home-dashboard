@@ -709,6 +709,10 @@ export interface Recipe {
   tags: RecipeTag[];
   verwijderdeAutoTags: string[];
   notities: string | null;
+  /** Eaten already, or still to try (BR-REC-48). Only an eaten recipe has a score. */
+  gegeten: boolean;
+  /** When you last made it (JJJJ-MM-DD) and how often; null/0 when never counted. */
+  gemaakt: { laatst: string | null; aantal: number };
   /** 0–10, one decimal. */
   score: number | null;
   favoriet: boolean;

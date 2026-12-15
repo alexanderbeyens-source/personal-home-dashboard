@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Icon } from "../components/Icon";
 import type { LibraryEntry, MacroKey, Recipe, RecipeIngredient, RecipeTag } from "../types";
 import { HerkomstLabel, HerkomstLegend, RecipePhoto, ScoreBadge } from "./parts";
-import { formatMinutes, sourceLabel } from "./recipes";
+import { MadeToday } from "./MadeToday";
+import { formatMinutes, sourceLabel, statusLabel } from "./recipes";
+import { tagLabel } from "./tags";
 import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor } from "./scale";
 import type { PhotoStatus } from "./useRecipes";
 
@@ -36,8 +38,10 @@ export function PortionStepper({ portions, onChange, base }: { portions: number;
   );
 }
 
-export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto }: {
+export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onToggleFavorite, onBack, onRetryPhoto, onMade }: {
   recipe: Recipe;
+  today: string;
+  onMade: (score: number | null) => void;
   /** Own and automatic tags, as the list shows them. */
   tags: RecipeTag[];
   /** The ingredient library, to name the sources of the calculated macros. */
@@ -68,6 +72,7 @@ export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, pho
     return [entry.bron.type === "nevo" ? `NEVO-online${entry.bron.versie ? ` ${entry.bron.versie}` : ""}, RIVM` : entry.bron.type === "off" ? "Open Food Facts" : "eigen waarden"];
   }))];
   const time = recipe.tijden.totaal ?? recipe.tijden.voorbereiding;
+  const status = statusLabel(recipe, today);
 
   return (
     <article className="recipe-detail" aria-labelledby="recipe-title">
@@ -77,7 +82,16 @@ export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, pho
       <div className="recipe-hero">
         <RecipePhoto recipe={recipe} preview={photoPreview} size="hero" />
         <div className="recipe-hero-text">
-          <h2 id="recipe-title">{recipe.titel.waarde} <HerkomstLabel value={recipe.titel} showOriginal={false} /></h2>
+          <div className="recipe-title-row">
+            <h2 id="recipe-title">{recipe.titel.waarde} <HerkomstLabel value={recipe.titel} showOriginal={false} /></h2>
+            <ScoreBadge score={recipe.score} />
+          </div>
+          {(status || recipe.gemaakt.aantal > 0) && (
+            <p className="recipe-status-line">
+              {status && <span className={recipe.gegeten ? undefined : "recipe-status-badge"}>{status}</span>}
+              {recipe.gemaakt.aantal > 0 && <span>{recipe.gemaakt.aantal === 1 ? "1 keer gemaakt" : `${recipe.gemaakt.aantal} keer gemaakt`}</span>}
+            </p>
+          )}
           <p className="recipe-meta">
             {time && <span><Icon name="clock" size={15} /> {formatMinutes(time.waarde)} <HerkomstLabel value={time} showOriginal={false} /></span>}
             {recipe.bron.url
@@ -87,7 +101,7 @@ export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, pho
           </p>
           {tags.length > 0 && (
             <ul className="recipe-tags" aria-label="Tags">
-              {tags.map((tag) => <li key={tag.naam} className={tag.herkomst === "auto" ? "is-auto" : undefined}>{tag.naam}{tag.herkomst === "auto" && <span className="visually-hidden"> (automatisch)</span>}</li>)}
+              {tags.map((tag) => <li key={tag.naam}>{tagLabel(tag.naam)}</li>)}
             </ul>
           )}
           {unsaved && <p className="book-unsaved">niet opgeslagen</p>}
@@ -101,8 +115,8 @@ export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, pho
               <Icon name="star" size={16} /> {recipe.favoriet ? "Favoriet" : "Maak favoriet"}
             </button>
             <button type="button" className="button-ghost" onClick={onEdit}>Bewerken</button>
-            <ScoreBadge score={recipe.score} />
           </div>
+          <MadeToday recipe={recipe} today={today} onMade={onMade} showDone={false} />
         </div>
       </div>
 
@@ -123,7 +137,6 @@ export function RecipeDetail({ recipe, tags, library, unsaved, photoPreview, pho
                       {ingredient.naam.waarde}{" "}<HerkomstLabel value={ingredient.naam} />
                       {ingredient.optioneel && <span className="recipe-muted"> (optioneel)</span>}
                       {" "}<HerkomstLabel value={ingredient.hoeveelheid} />
-                      <HerkomstLabel value={ingredient.naam} />
                     </span>
                   </li>
                 ))}

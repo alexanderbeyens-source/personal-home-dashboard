@@ -14,7 +14,8 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | klaar (zie §8) |
 | 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | klaar (zie §9) |
 | 6. Bulkimport | Data-export Instagram/TikTok → concepten | klaar (zie §10) |
-| Release: NEVO eerst, winkels, vertaling | NEVO ook in `recepten/`, groenten en fruit eerst in NEVO, Open Food Facts eerst Delhaize/AH, Engelse ingrediënten naar het Nederlands | zie §11 |
+| Release: NEVO eerst, winkels, vertaling | NEVO ook in `recepten/`, groenten en fruit eerst in NEVO, Open Food Facts eerst Delhaize/AH, Engelse ingrediënten naar het Nederlands | klaar (PR #42, zie §11) |
+| Release: nog te proberen, rustiger tags | Status gegeten/nog te proberen, score alleen na eten, laatst gemaakt en aantal keer, filterpaneel, één tagveld | zie §12 |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
 
@@ -302,7 +303,7 @@ Scenario: Eigen waarde
     - licht: ≤ 500 kcal per portie;
     - vetarm: ≤ 3 g vet per 100 g (EU-norm).
     - Deze tags komen er alleen bij een dekking van minstens 80 % of bij waarden die je zelf invulde. De drempels staan als vaste waarden in `MACRO_THRESHOLDS`.
-- **BR-REC-28 – Weggehaalde tags.** Een automatische tag die je weghaalt, komt niet terug, ook niet als de regel hem later opnieuw zou geven. Typ je dezelfde naam zelf bij "Eigen tags", dan wordt het jouw tag.
+- **BR-REC-28 – Weggehaalde tags.** Een automatische tag die je weghaalt, komt niet terug, ook niet als de regel hem later opnieuw zou geven. Typ je dezelfde naam zelf bij "Tag toevoegen", dan wordt het jouw tag.
 - **BR-REC-29 – Filters.** Binnen één categorie volstaat één van de gekozen tags (bv. Italiaans of Mexicaans). Tussen categorieën moeten ze allemaal kloppen (bv. Italiaans en vegetarisch).
 - **BR-REC-30 – Synoniemen en families.**
   - Namen worden genormaliseerd: Nederlands, enkelvoud, zonder kleur ("2 rode paprika's" wordt "paprika"), met synoniemen ("kippenborst" = "kipfilet", "knoflook" = "look").
@@ -580,3 +581,80 @@ Scenario: Bestaand recept
 | Engelse caption | `src/recipes/translate.test.ts`, `src/recipes/importText.test.ts` |
 | Merknaam met AI | `server/ai.test.js` (`namenNl`), `src/recipes/importText.test.ts` |
 | Bestaand recept | in de browser getest |
+
+## 12. Release – Nog te proberen en rustiger tags
+
+Op vraag van de eigenaar: recepten bewaren die je nog niet gegeten hebt, er duidelijk op filteren, en de tags rustiger tonen. Keuzes van de eigenaar: bestaande recepten tellen als gegeten; bij elk nieuw recept en elke import kies je zelf; een score geef je pas als je het gegeten hebt; de app houdt bij wanneer en hoe vaak je een recept maakte; de tagfilters staan in een paneel.
+
+### Datamodel
+
+Elk recept krijgt twee velden (geen omzetting van `recepten.json` nodig):
+
+- `gegeten`: `true` (al gegeten) of `false` (nog te proberen). Een ouder recept zonder dit veld telt als gegeten.
+- `gemaakt`: `{ laatst: "JJJJ-MM-DD" | null, aantal: getal }`. Een ouder recept zonder dit veld is nooit geteld (`laatst: null`, `aantal: 0`).
+
+Nieuwe route: `POST /api/recepten/gemaakt` met `{ id, score? }` (sessie, origin en CSRF zoals elke schrijfactie). De server gebruikt de Belgische datum van vandaag.
+
+### Business rules
+
+- **BR-REC-48 – Status.** Een recept is "Gegeten" of "Nog te proberen". Bestaande recepten (zonder status) zijn gegeten.
+- **BR-REC-49 – Zelf kiezen, score pas na eten.** Bij een nieuw recept en bij elke import (ook vanuit "Te beoordelen") kies je "Ja, al gegeten" of "Nog te proberen"; zonder keuze wordt het niet bewaard ("Kies of je dit recept al gegeten hebt."). "Later beoordelen" vraagt de keuze nog niet. De score, de datum en het aantal keer gemaakt staan er alleen bij "gegeten"; zet je een recept terug op "Nog te proberen", dan worden ze weggehaald (het formulier zegt dat). De server weigert een score of een keer gemaakt bij een recept dat nog te proberen is.
+- **BR-REC-50 – Laatst gemaakt.** Per recept: de datum waarop je het laatst maakte en hoe vaak. Je kunt beide in het bewerkscherm aanpassen; een datum in de toekomst wordt geweigerd. Een datum zonder aantal telt als 1 keer.
+- **BR-REC-51 – Vandaag gemaakt.** In het detailscherm ("Vandaag gemaakt") en na de laatste stap van de kookmodus ("Klaar ✓" → "Ja, vandaag gemaakt") bewaar je dat je het recept vandaag maakte, met een optionele score. Dat telt hoogstens één keer per dag, en een recept dat nog te proberen was, wordt gegeten.
+- **BR-REC-52 – Filteren op status.** Bovenaan de lijst: Alles | Gegeten | Nog te proberen, met het aantal recepten per keuze (volgens de zoekterm en de andere filters). Sorteren kan ook op "Lang niet meer gemaakt" (oudste datum eerst, dan gegeten zonder datum, nog te proberen laatst) en op "Laatst toegevoegd".
+- **BR-REC-53 – Filterpaneel.** De tagfilters staan niet meer als rijen op de pagina, maar in een paneel achter de knop "Filters" (op de gsm van onderen, op een groter scherm aan de zijkant). Per categorie de tags met het aantal recepten, en een knop "Toon N recepten". Gekozen tags staan als één rij onder de knoppen, elk met ×, plus "Wis alles". De regel van BR-REC-29 blijft.
+- **BR-REC-54 – Rustige weergave.** Tags staan overal met een hoofdletter, in één stijl. Een kaart toont hoogstens twee tags (keuken en eiwitbron eerst) en de status ("Nog te proberen" of "Laatst gemaakt 3 dec."); de bron staat alleen in het detailscherm. In het detailscherm staat de score naast de titel. Alleen in het bewerkscherm zie je welke tags automatisch zijn ("auto"). Daar staan al je tags in één blok met ×, een veld "Tag toevoegen" met suggesties uit je andere recepten, en weggehaalde automatische tags onder "Weggehaald (n)" met "terugzetten".
+- **BR-REC-55 – Iets nieuws.** In "Wat kan ik maken?" toont de knop "Iets nieuws" alleen recepten die je nog niet gegeten hebt; zulke recepten hebben daar ook het label "Nog te proberen".
+
+### Acceptatiecriteria – release
+
+```
+Scenario: Bestaande recepten
+  Given recepten van voor deze release
+  Then staan ze bij "Gegeten" met hun score
+
+Scenario: Nieuw recept zonder keuze
+  Given ik typ een nieuw recept of keur een import goed
+  When ik bewaar zonder "Al gegeten?" te kiezen
+  Then zegt de app "Kies of je dit recept al gegeten hebt." en wordt er niets bewaard
+
+Scenario: Nog te proberen
+  Given ik kies "Nog te proberen"
+  Then zie ik geen scoreveld
+  And staat het recept in de lijst met het label "Nog te proberen"
+  And vind ik het met de filter "Nog te proberen"
+
+Scenario: Vandaag gemaakt
+  Given een recept dat nog te proberen is
+  When ik in het detailscherm op "Vandaag gemaakt" tik, 8,5 invul en bewaar
+  Then staat het op "Gegeten" met score 8,5, "Laatst gemaakt vandaag" en "1 keer gemaakt"
+  When ik dat dezelfde dag nog eens doe
+  Then blijft het 1 keer
+
+Scenario: Kookmodus
+  Given ik ben bij de laatste stap van de kookmodus
+  When ik op "Klaar ✓" tik
+  Then vraagt de app "Heb je het gegeten?" met een optionele score
+
+Scenario: Filterpaneel
+  Given recepten met verschillende tags
+  Then staan boven de lijst alleen zoeken, sorteren, de status, Favorieten en "Filters"
+  When ik in het paneel "Mexicaans" en "Snel" kies
+  Then toont de knop "Toon 1 recept" en staan beide als chips met × onder de knoppen
+
+Scenario: Iets nieuws
+  Given ik kies ingrediënten in "Wat kan ik maken?" en tik op "Iets nieuws"
+  Then zie ik alleen recepten die ik nog niet gegeten heb
+```
+
+**Dekking door tests (release)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Bestaande recepten | `server/recipes.test.js` (BR-REC-48) |
+| Nieuw recept zonder keuze | `server/recipes.test.js` (BR-REC-49); in de browser getest |
+| Nog te proberen | `server/recipes.test.js` (geen score bij nog te proberen), `src/recipes/recipes.test.ts` (filter, aantallen, label); in de browser getest |
+| Vandaag gemaakt | `server/recipes.test.js` (BR-REC-51, één keer per dag), `src/recipes/recipes.test.ts` (`madeOn`, `applyLocally`); in de browser getest |
+| Kookmodus | in de browser getest |
+| Filterpaneel | `src/recipes/recipes.test.ts` (filters); in de browser getest op iPhone en desktop, en in een licht thema |
+| Iets nieuws | niet apart getest (een filter op `gegeten` vóór de bestaande matching uit `src/recipes/pantry.ts`) |
