@@ -1,5 +1,6 @@
 import { useLiveResource } from "../hooks/useLiveResource";
 import type { AiImportResult, AiStatus } from "../types";
+import type { Variant, VariantsData } from "./healthier";
 import { RECIPES_URL } from "./recipes";
 
 export const AI_URL = `${RECIPES_URL}/ai`;
@@ -28,6 +29,17 @@ async function post<T>(url: string, body: object, csrfToken: string): Promise<T>
 
 /** POST /api/recepten/ai/import: one AI call (counted against the monthly limit). */
 export const aiImport = (body: { tekst: string; afbeeldingen: { type: string; data: string }[] }, csrfToken: string) => post<AiImportResult>(`${AI_URL}/import`, body, csrfToken);
+
+export interface HealthierResult {
+  variant: Variant;
+  gebruik: AiImportResult["gebruik"];
+  /** false: the stored proposal, no AI call made. */
+  nieuw: boolean;
+  lijst?: VariantsData | null;
+}
+
+/** POST /api/recepten/ai/gezonder: the stored proposal, or (opnieuw / none yet) one counted AI call. */
+export const aiHealthier = (receptId: string, opnieuw: boolean, csrfToken: string) => post<HealthierResult>(`${AI_URL}/gezonder`, { receptId, opnieuw }, csrfToken);
 
 /** POST /api/recepten/ai/limiet */
 export const setAiLimit = (limiet: number, csrfToken: string) => post<AiStatus>(`${AI_URL}/limiet`, { limiet }, csrfToken);

@@ -18,7 +18,8 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | Release: nog te proberen, rustiger tags | Status gegeten/nog te proberen, score alleen na eten, laatst gemaakt en aantal keer, filterpaneel, één tagveld | zie §12 |
 | Release: eigen voedingswaarden | Ingrediënt koppelen met zelf ingegeven waarden per 100 g of per portie | klaar (PR #46, zie §13) |
 | v2 fase 1a: weekplanning | Week ma–zo, inplannen, verplaatsen, kopiëren, "Plan in" | klaar (PR #47, zie §14) |
-| v2 fase 1b: boodschappenlijst | Samenvoegen, basisvoorraad, winkelcategorieën, offline, delen | zie §15 |
+| v2 fase 1b: boodschappenlijst | Samenvoegen, basisvoorraad, winkelcategorieën, offline, delen | klaar (PR #48, zie §15) |
+| v2 fase 2: gezondere variant | AI stelt ruilingen voor, de app rekent, verboden ruilingen, inplannen en lijst | zie §16 |
 | v2 fase 2: gezondere variant | Op vraag, AI-voorstel met zelf berekende macro's | gepland |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
@@ -885,3 +886,91 @@ Scenario: Toegang
 | Twee toestellen | `server/shopping.test.js` (laatste tik wint, verwijderen wint, leegmaken met ids) |
 | Delen, leegmaken en ongedaan maken | `src/recipes/shopping.test.ts` (`shareText`); in de browser getest (klembord) |
 | Toegang | `server/security.test.js` |
+
+## 16. v2 fase 2 – Gezondere variant
+
+Op vraag van de eigenaar: van een recept een gezondere versie zien, met minder kcal en meer eiwit, zonder de smaak te verliezen. De AI stelt alleen ruilingen voor; de app rekent alle macro's zelf uit. Er komt geen nieuwe dienst of sleutel bij: het gebruikt de bestaande Gemini-koppeling (gratis tier) en dezelfde harde maandlimiet als de AI-import (§9).
+
+### Datamodel
+
+- `recepten/varianten.json` → `varianten`, één voorstel per recept, apart van `recepten.json` zodat een voorstel nooit botst met het bewerken van een recept: `{ id, receptId, gemaakt, model, basis, ruilingen: [{ id: "r1"…, origineelId | null, nieuw, uitleg, doelen, aan }], kleinerePortie: { factor, uitleg, aan } | null, weggelaten }`. `basis` is een vingerafdruk van de ingrediëntregels; `doelen` komt uit kcal, eiwit, groente, suiker en bewerkt. Er staan geen macro's in.
+- `recepten/instellingen.json` krijgt twee kleine items: `{ id: "verbodenRuilingen", waarde: [{ id, van: [...], naar: [...], tekst }] }` (hoogstens 20) en `{ id: "portieDrempelKcal", waarde: 300–2000 }`. Zolang ze niet bewaard zijn, gelden de standaardregel (pasta nooit door courgette of groentepasta) en 750 kcal.
+- "Opslaan als eigen recept" maakt een gewoon recept: er komt geen nieuw veld in `recepten.json`. Er is geen omzetting van bestaande data.
+
+**Routes** (sessie, origin en CSRF-token zoals elke schrijfactie; `server/healthier.js`, `server/ai.js`):
+- `POST /api/recepten/ai/gezonder { receptId, opnieuw? }` → `{ variant, gebruik, nieuw }`. Een bewaard voorstel komt terug zonder AI-aanroep; zonder voorstel of met `opnieuw` volgt één getelde aanroep.
+- `GET /api/recepten/varianten` en `POST /api/recepten/varianten/ops`: `toggle { variantId, ruilingId | "portie", aan }`, `delete { receptId }`.
+- `POST /api/recepten/instellingen/ops` kent ook `setForbidden { regels }` en `setThreshold { kcal }`.
+
+### Business rules
+
+- **BR-REC-77 – Rustig.** In de lijst, op kaarten en in het detail verschijnt niets nieuws, behalve één tekstlink "Gezonder maken" onder de macro's. Die opent een onderblad.
+- **BR-REC-78 – Eén aanroep, bewaard.** "Maak voorstel" kost 1 AI-aanroep binnen de maandlimiet (gereserveerd vóór de aanroep, zoals BR-REC-33). Het voorstel wordt bewaard: opnieuw openen kost niets. "Opnieuw genereren" vraagt eerst een bevestiging met het aantal resterende aanroepen en vervangt het voorstel. Zonder sleutel, boven de limiet of bij een fout zegt het onderblad waarom; een bewaard voorstel blijft zichtbaar en de rest van de app werkt gewoon.
+- **BR-REC-79 – Wat naar Gemini gaat.** Alleen receptinhoud: titel, keuken-tag, porties, ingrediëntregels met hun id, hoogstens 12 stappen, de macro's per portie als context en de verboden ruilingen. Geen naam, account of link. De AI geeft geen voedingswaarden: het antwoordschema heeft er geen veld voor.
+- **BR-REC-80 – Controle in code.** Een ruiling voor een onbekend ingrediënt, een lege regel of een regel langer dan 120 tekens valt weg; hoogstens 6 ruilingen, de uitleg hoogstens 140 tekens. Een **verboden ruiling** valt weg en wordt geteld ("1 voorstel weggelaten: verboden ruiling"): de oorspronkelijke regel is een "van" (een woord dat zo heet of erop eindigt: volkorenspaghetti is spaghetti, pastasaus niet) en de nieuwe regel noemt een "naar". Een toevoeging is alleen verboden als hetzelfde voorstel ook een "van" vervangt (100 g spaghetti plus 150 g courgetti).
+- **BR-REC-81 – Kleinere portie.** Alleen als de kcal per portie van het recept boven de portiedrempel liggen (standaard 750 kcal, instelbaar); dat beslist de app, niet de AI. Onbekende kcal: nooit. De factor ligt tussen 0,6 en 0,9 en staat standaard uit.
+- **BR-REC-82 – De app rekent.** Origineel en aangepaste versie worden met de ingrediëntenbibliotheek en NEVO-voorstellen berekend (`computeMacros`), per portie als de porties bekend zijn. Het effect van een ruiling = met − zonder die ruiling. Alles heet "geschat". Is een nieuw ingrediënt niet gekoppeld, dan staat er "effect onbekend" en is de vergelijking "onvolledig" (BR-REC-61).
+- **BR-REC-83 – Schakelaars.** Elke ruiling en de kleinere portie hebben een eigen schakelaar; de vergelijking rekent meteen mee. De standen worden bewaard zoals de week (wachtrij op het toestel, één commit). Een schakelaar voor een ouder voorstel telt niet.
+- **BR-REC-84 – Gewijzigd recept.** Verschilt de vingerafdruk van de ingrediënten, dan staat er "Het recept is gewijzigd sinds dit voorstel". Een ruiling voor een ingrediënt dat er niet meer is, wordt niet toegepast.
+- **BR-REC-85 – Regels.** In het onderblad staat een blok "Regels" met de verboden ruilingen ("Vervang nooit X door Y") en de portiedrempel. Ze gelden voor elk volgend voorstel.
+- **BR-REC-86 – Inplannen en lijst.** "Plan deze versie in" plant de gezondere versie (`versie: "gezonder"`); in de week staat dan "gezonder", en bij inplannen of wijzigen kies je de versie zodra er een voorstel is. De boodschappenlijst gebruikt voor zo'n gerecht de ruilingen die op dat moment aan staan (room → magere kwark).
+- **BR-REC-87 – Eigen recept.** "Opslaan als eigen recept" maakt een nieuw recept "<titel> (gezonder)" met de ruilingen die aan staan, bron "eigen", de tag "gezondere variant", in de notities "Gezondere variant van <titel>: /recepten/<id>", nog niet gegeten en zonder score; de macro's worden opnieuw berekend. Het origineel blijft ongewijzigd.
+
+### Acceptatiecriteria
+
+```
+Scenario: Rustig
+  Then verschijnt in de lijst, op kaarten en in het detail niets nieuws behalve "Gezonder maken"
+
+Scenario: Voorstel maken
+  When ik "Maak voorstel" tik
+  Then gaat de AI-teller met 1 omhoog
+  And zie ik de ruilingen met hun effect en een vergelijking per portie, "geschat"
+
+Scenario: Ruiling uitzetten
+  When ik een ruiling uitzet
+  Then past de vergelijking zich meteen aan
+
+Scenario: Verboden ruiling
+  Given de AI stelt "spaghetti → courgetti" voor
+  Then wordt die weggelaten met "1 voorstel weggelaten: verboden ruiling"
+
+Scenario: Portiedrempel
+  Then krijgt een recept van 500 kcal per portie nooit "kleinere portie"
+  And kan een recept van 900 kcal het wel krijgen
+
+Scenario: Opnieuw openen
+  When ik het onderblad opnieuw open
+  Then gebeurt er geen nieuwe AI-aanroep
+  And vraagt "Opnieuw genereren" eerst een bevestiging
+
+Scenario: Limiet bereikt
+  Given de AI-limiet is bereikt
+  Then zie ik waarom er geen nieuw voorstel kan
+  And blijft een bewaard voorstel zichtbaar, en werken de week en de lijst gewoon
+
+Scenario: Inplannen en lijst
+  When ik de gezondere versie inplan en een boodschappenlijst maak
+  Then staat "magere kwark" op de lijst in plaats van "room"
+
+Scenario: Eigen recept
+  When ik "Opslaan als eigen recept" tik
+  Then is er een nieuw recept met de tag "gezondere variant" en een link naar het origineel
+  And blijft het origineel ongewijzigd
+```
+
+**Dekking door tests (fase 2)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Rustig | in de browser getest |
+| Voorstel maken, opnieuw openen | `server/healthier.test.js` (service); in de browser getest met een vast testantwoord |
+| Ruiling uitzetten | `src/recipes/healthier.test.ts`; in de browser getest (één commit) |
+| Verboden ruiling | `server/healthier.test.js` (`isForbidden`, toevoegingen) |
+| Portiedrempel | `server/healthier.test.js` (500, 900 en onbekende kcal, drempel uit de instellingen) |
+| Limiet bereikt | `server/healthier.test.js`; in de browser getest |
+| Inplannen en lijst | `src/recipes/healthier.test.ts`; in de browser getest |
+| Eigen recept | `src/recipes/healthier.test.ts`; in de browser getest |
+| Toegang | `server/security.test.js` |
+
+Een echte Gemini-aanroep is niet getest in deze omgeving (geen sleutel): test na de merge één voorstel op de gsm.

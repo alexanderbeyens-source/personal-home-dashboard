@@ -1979,3 +1979,37 @@ h2 .recipe-origin { font-size: 13px; vertical-align: middle; }
 .recipe-make-shop { justify-self: start; min-height: 40px; }
 .offline-banner { margin: 0; padding: 10px 16px; background: var(--warning-soft); color: var(--text); font-size: 14px; text-align: center; }
 .offline-banner a { color: var(--accent-strong); }
+
+/* Gezonder maken (v2, fase 2): one quiet link under the macros and a sheet. */
+.recipe-healthier-link { margin: 10px 0 0; }
+.recipe-healthier-link .recipe-link-button { padding-left: 0; font-size: 15px; }
+.healthier-intro { display: grid; gap: 8px; justify-items: start; }
+.healthier-intro p { margin: 0; }
+.healthier-heading { margin: 14px 0 6px; font-size: 15px; font-weight: 600; }
+.healthier-table td:last-child { white-space: nowrap; }
+.healthier-swaps { list-style: none; margin: 0; padding: 0; display: grid; }
+.healthier-swaps li { border-top: 1px solid var(--border); }
+.healthier-swaps li:first-child { border-top: 0; }
+.healthier-switch { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 6px; align-items: start; padding: 8px 0; cursor: pointer; }
+.healthier-switch input { width: 24px; height: 24px; margin: 10px; accent-color: var(--accent); cursor: pointer; }
+.healthier-switch span { display: grid; gap: 2px; }
+.healthier-switch strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.healthier-switch small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.healthier-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
+.healthier-rules { margin-top: 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+.healthier-rules summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.healthier-rules ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; }
+.healthier-rules li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--border); font-size: 15px; }
+.healthier-rules li:first-child { border-top: 0; }
+.healthier-rule-form { display: grid; gap: 8px; }
+.healthier-rule-form label, .healthier-threshold { display: grid; gap: 4px; font-size: 14px; color: var(--text-soft); }
+.healthier-rule-form input, .healthier-threshold input { min-height: 44px; font-size: 16px; }
+.healthier-threshold { margin-top: 12px; }
+.healthier-threshold span { display: flex; align-items: center; gap: 8px; }
+.healthier-threshold input { width: 7em; }
+@media (min-width: 640px) {
+  .healthier-rule-form { grid-template-columns: 1fr 1fr auto; align-items: end; }
+}
+.healthier-actions .button-primary, .healthier-actions .button-ghost { flex: 1 1 auto; min-height: 44px; }
+.healthier-actions .recipe-link-button { min-height: 44px; }
+.recipe-link-button:disabled { color: var(--muted); text-decoration: none; cursor: default; }

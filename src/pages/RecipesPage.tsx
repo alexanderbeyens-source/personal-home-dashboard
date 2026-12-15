@@ -20,6 +20,7 @@ import {
   formatMinutes,
   hasFilters,
   matchesStatus,
+  newId,
   sortRecipes,
   sourceLabel,
   statusCounts,
@@ -37,6 +38,10 @@ import { PlanSheet, WeekPlanner } from "../recipes/WeekPlanner";
 import { MakeListSheet, ShoppingList, addToList, useCategoryOf, usePantry } from "../recipes/ShoppingList";
 import { contributionsFor } from "../recipes/shopping";
 import { useSettings, useShopping } from "../recipes/useShopping";
+import { useVariants } from "../recipes/useVariants";
+import { HealthierSheet } from "../recipes/HealthierSheet";
+import { ownRecipeFrom } from "../recipes/healthier";
+import { libraryResolver } from "../recipes/nutrition";
 import { MOMENTS, mondayOf, mondayOfWeekKey, weekKey, type Moment } from "../recipes/planning";
 import { useRecipes } from "../recipes/useRecipes";
 import type { Recipe, RecipeTag } from "../types";
@@ -124,11 +129,14 @@ export function RecipesPage(props: PageProps) {
   const planning = usePlanning(confirmedToken);
   const shopping = useShopping(confirmedToken);
   const settings = useSettings(confirmedToken);
+  const variants = useVariants(confirmedToken);
+  const hasVariant = useCallback((receptId: string) => variants.byRecipe.has(receptId), [variants.byRecipe]);
+  const [healthierFor, setHealthierFor] = useState<string | null>(null);
   const categoryOf = useCategoryOf(nutrition.library, settings);
   const pantry = usePantry(settings);
   const [makeListFor, setMakeListFor] = useState<string | null>(null);
   const [listNotice, setListNotice] = useState<string | null>(null);
-  const [planFor, setPlanFor] = useState<{ id: string; portions: number } | null>(null);
+  const [planFor, setPlanFor] = useState<{ id: string; portions: number; versie?: "origineel" | "gezonder" } | null>(null);
   const [planned, setPlanned] = useState<string | null>(null);
   const [lastMoment, setLastMoment] = useState<Moment>(readMoment);
   const rememberMoment = (moment: Moment) => {
@@ -360,6 +368,7 @@ export function RecipesPage(props: PageProps) {
             today={planning.today ?? today}
             monday={monday}
             lastMoment={lastMoment}
+            hasVariant={hasVariant}
             onMoment={rememberMoment}
             onWeek={(next) => navigate({ view: "week", week: next === mondayOf(planning.today ?? today) ? null : weekKey(next) }, { replace: true })}
             onOpenRecipe={(id) => navigate({ view: "detail", id })}
@@ -375,6 +384,7 @@ export function RecipesPage(props: PageProps) {
             monday={makeListFor}
             planItems={planning.items}
             recipes={all}
+            variants={variants.byRecipe}
             shopping={shopping}
             pantry={pantry}
             categoryOf={categoryOf}
@@ -402,6 +412,7 @@ export function RecipesPage(props: PageProps) {
           onCook={(portions) => { setCookPortions(portions); navigate({ view: "koken", id: current.id }); }}
           onPlan={(portions) => { setPlanned(null); setPlanFor({ id: current.id, portions }); }}
           onShop={(portions) => setPlanned(addToList(shopping, contributionsFor([{ recipe: current, porties: portions, soort: "recept", datum: today, moment: null }]), pantry, categoryOf))}
+          onHealthier={() => { setPlanned(null); setHealthierFor(current.id); }}
           onToggleFavorite={() => mutate({ type: "update", id: current.id, changes: { favoriet: !current.favoriet } }, `${current.favoriet ? "Geen favoriet meer" : "Favoriet"}: ${current.titel.waarde}`)}
           onRetryPhoto={() => void retryPhoto(current.id)}
           onMade={(score) => mutate({ type: "made", id: current.id, score, datum: belgianToday() }, `Gemaakt: ${current.titel.waarde}`)}
@@ -414,13 +425,30 @@ export function RecipesPage(props: PageProps) {
             startDay={planning.today ?? today}
             today={planning.today ?? today}
             lastMoment={lastMoment}
+            versie={planFor.versie}
+            hasVariant={hasVariant}
             onPlan={(item) => {
               rememberMoment(item.moment);
               planning.change([{ type: "add", item: { ...item, receptId: current.id } }]);
               setPlanFor(null);
-              setPlanned(`Ingepland: ${current.titel.waarde}.`);
+              setPlanned(`Ingepland: ${current.titel.waarde}${item.versie === "gezonder" ? " (gezondere versie)" : ""}.`);
             }}
             onClose={() => setPlanFor(null)}
+          />
+        )}
+        {healthierFor === current.id && (
+          <HealthierSheet
+            recipe={current}
+            variants={variants}
+            settings={settings}
+            nutrition={nutrition}
+            csrfToken={props.csrfToken}
+            onPlan={() => { setHealthierFor(null); setPlanFor({ id: current.id, portions: current.porties?.waarde ?? 2, versie: "gezonder" }); }}
+            onSaveOwn={(variant) => {
+              setHealthierFor(null);
+              save(ownRecipeFrom(current, variant, libraryResolver(nutrition.library, nutrition.proposals), newId(), new Date().toISOString()), undefined, null);
+            }}
+            onClose={() => setHealthierFor(null)}
           />
         )}
         {route.view === "koken" && (

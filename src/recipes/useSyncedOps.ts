@@ -189,6 +189,8 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
     error: error ?? (!csrfToken && pending.length ? "Ze wachten op dit toestel tot de server bereikbaar is." : null),
     change,
     retry: () => void flush(),
+    /** A newer server answer that came from elsewhere (the AI route that stores a proposal). */
+    accept: setSaved as (data: D) => void,
   };
 }
 

@@ -6,6 +6,8 @@
 // (commitFile with the sha check): one device ticking off "melk" while another adds "brood" keeps
 // both, and "clear the list" only removes the lines that device saw.
 
+import { validateRules, validateThreshold } from "./healthier.js";
+
 export const CATEGORIES = ["groenten-fruit", "vlees-vis", "zuivel-eieren", "brood", "droge-voeding", "conserven", "diepvries", "kruiden-sauzen", "overige"];
 export const KINDS = ["planning", "recept", "maken", "los"];
 export const MOMENTS = ["ontbijt", "lunch", "diner", "snack"];
@@ -185,6 +187,9 @@ export function validateSetting(input) {
     if (!Array.isArray(input.waarde) || input.waarde.length > MAX_PANTRY) throw badRequest(`Basisvoorraad: hoogstens ${MAX_PANTRY} ingrediënten.`);
     return { id: "basisvoorraad", waarde: [...new Set(input.waarde.map(word))] };
   }
+  // Fase 2 (gezondere variant): the forbidden swaps and the portion threshold (BR-REC-80, BR-REC-81).
+  if (input.id === "verbodenRuilingen") return { id: "verbodenRuilingen", waarde: validateRules(input.waarde) };
+  if (input.id === "portieDrempelKcal") return { id: "portieDrempelKcal", waarde: validateThreshold(input.waarde) };
   if (input.id.startsWith("categorie:")) {
     const key = word(input.id.slice("categorie:".length));
     return { id: `categorie:${key}`, waarde: category(input.waarde) };
@@ -195,6 +200,8 @@ export function validateSetting(input) {
 /**
  * - setPantry { lijst }: replaces the pantry (it is edited as one list).
  * - setCategory { key, categorie | null }: remembers (or forgets) the shop category of an ingredient.
+ * - setForbidden { regels }: replaces the forbidden swaps of "Gezonder maken".
+ * - setThreshold { kcal }: above this many kcal per portion, a smaller portion may be proposed.
  */
 export function applySettingsOperations(entries, operations) {
   if (!Array.isArray(operations) || operations.length === 0) throw badRequest("Geen wijzigingen ontvangen.");
@@ -215,6 +222,10 @@ export function applySettingsOperations(entries, operations) {
     if (!isRecord(operation)) throw badRequest("Ongeldige wijziging.");
     if (operation.type === "setPantry") {
       put(validateSetting({ id: "basisvoorraad", waarde: operation.lijst }));
+    } else if (operation.type === "setForbidden") {
+      put(validateSetting({ id: "verbodenRuilingen", waarde: operation.regels }));
+    } else if (operation.type === "setThreshold") {
+      put(validateSetting({ id: "portieDrempelKcal", waarde: operation.kcal }));
     } else if (operation.type === "setCategory") {
       const key = word(operation.key);
       if (operation.categorie === null) {

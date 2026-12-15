@@ -39,7 +39,7 @@ export function PortionStepper({ portions, onChange, base }: { portions: number;
   );
 }
 
-export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onPlan, onShop, onToggleFavorite, onBack, onRetryPhoto, onMade }: {
+export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onPlan, onShop, onHealthier, onToggleFavorite, onBack, onRetryPhoto, onMade }: {
   recipe: Recipe;
   today: string;
   onMade: (score: number | null) => void;
@@ -56,6 +56,8 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
   onPlan?: (portions: number) => void;
   /** "Op boodschappenlijst" (v2, fase 1b), with the portions shown. */
   onShop?: (portions: number) => void;
+  /** "Gezonder maken" (v2, fase 2): one quiet link under the macros. */
+  onHealthier?: () => void;
   onToggleFavorite: () => void;
   onBack: () => void;
   onRetryPhoto: () => void;
@@ -216,6 +218,7 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
             )}
           </>
         ) : <p className="empty-state">Nog geen macro's. Koppel bij Bewerken de ingrediënten aan een voedingsmiddel, of vul zelf waarden per portie in.</p>}
+        {onHealthier && recipe.ingredienten.length > 0 && <p className="recipe-healthier-link"><button type="button" className="recipe-link-button" onClick={onHealthier}>Gezonder maken</button></p>}
       </section>
 
       {recipe.notities && (
