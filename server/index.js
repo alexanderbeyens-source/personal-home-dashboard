@@ -21,7 +21,7 @@ import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
 import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js";
 import { booksConfigFromEnv, createBookLookup, createBookSearch, createBooksService } from "./books.js";
 import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.js";
-import { createRecipesService, recipesConfigFromEnv } from "./recipes.js";
+import { MAX_BULK_CONCEPTS, createRecipesService, recipesConfigFromEnv } from "./recipes.js";
 import { createRecipeImporter, imageType } from "./recipe-import.js";
 import { safeFetch } from "./safe-fetch.js";
 import { createNutritionService } from "./nutrition.js";
@@ -1232,7 +1232,7 @@ async function handleRecipeWrite(request, response, url) {
   }
 }
 
-const CONCEPT_OPERATIONS = { "/api/recepten/concepten/add": "add", "/api/recepten/concepten/delete": "delete" };
+const CONCEPT_OPERATIONS = { "/api/recepten/concepten/add": "add", "/api/recepten/concepten/bulk": "bulk", "/api/recepten/concepten/delete": "delete" };
 
 // The review queue (concepten.json): { concept } to review later, { id } when handled.
 async function handleConceptWrite(request, response, url) {
@@ -1244,7 +1244,8 @@ async function handleConceptWrite(request, response, url) {
   }
   try {
     requireRecipesConfig();
-    return sendJson(response, 200, await recipesService.applyConcept(type === "add" ? { type, concept: body.concept } : { type, id: body.id }));
+    const operation = type === "add" ? { type, concept: body.concept } : type === "bulk" ? { type, concepten: body.concepten } : { type, id: body.id };
+    return sendJson(response, 200, await recipesService.applyConcept(operation));
   } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
@@ -1310,6 +1311,28 @@ async function handleRecipeImport(request, response, url) {
   } catch (error) {
     return sendImportError(response, url.pathname, error);
   }
+}
+
+// Bulk import (phase 6): { links: [...] } → { resultaten: [{ url, draft | null, fout | null }] }.
+// One link after the other, so a source is never asked many things at once; a failing link
+// only fails itself.
+async function handleRecipeImportBulk(request, response) {
+  const body = await readProtectedWrite(request, response);
+  if (!body) return;
+  const links = body.links;
+  if (!Array.isArray(links) || links.length === 0 || links.length > MAX_BULK_CONCEPTS || links.some((link) => typeof link !== "string" || link.length > 2000)) {
+    return sendJson(response, 400, { error: `Stuur 1 tot ${MAX_BULK_CONCEPTS} links tegelijk.` });
+  }
+  const resultaten = [];
+  for (const link of links) {
+    try {
+      resultaten.push({ url: link, draft: await recipeImporter.importUrl(link), fout: null });
+    } catch (error) {
+      if ((error.status ?? 502) >= 500) logFetchFailure("Recipe bulk import", "/api/recepten/import/bulk", error);
+      resultaten.push({ url: link, draft: null, fout: (error.status ?? 502) < 500 ? error.message : "Deze link kon nu niet opgehaald worden." });
+    }
+  }
+  return sendJson(response, 200, { resultaten });
 }
 
 // Fetches the photo of a source (from an import draft) so the browser can compress it:
@@ -1527,6 +1550,10 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/recepten/ai/limiet") {
     return handleRecipeAiLimit(request, response, url);
+  }
+
+  if (url.pathname === "/api/recepten/import/bulk") {
+    return handleRecipeImportBulk(request, response);
   }
 
   if (url.pathname === "/api/recepten/import/foto") {

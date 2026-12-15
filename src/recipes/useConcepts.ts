@@ -20,6 +20,10 @@ async function postJson<T>(url: string, body: object, csrfToken: string): Promis
 /** POST /api/recepten/import: reads a pasted link into a draft. */
 export const importLink = (url: string, csrfToken: string) => postJson<RecipeImportDraft>(`${RECIPES_URL}/import`, { url }, csrfToken);
 
+/** POST /api/recepten/import/bulk: up to 10 links, read one after the other (phase 6). */
+export const importLinks = (links: string[], csrfToken: string) =>
+  postJson<{ resultaten: { url: string; draft: RecipeImportDraft | null; fout: string | null }[] }>(`${RECIPES_URL}/import/bulk`, { links }, csrfToken);
+
 /** POST /api/recepten/import/foto: the photo of the source as a Blob, ready to compress. */
 export async function fetchSourcePhoto(url: string, csrfToken: string): Promise<Blob> {
   const { data, type } = await postJson<{ data: string; type: string }>(`${RECIPES_URL}/import/foto`, { url }, csrfToken);
@@ -44,6 +48,13 @@ export function useConcepts(csrfToken: string) {
     setSaved(await postJson<RecipeConceptsData>(`${CONCEPTS_URL}/add`, body, csrfToken));
   }, [csrfToken]);
 
+  /** Bulk import: up to 10 concepts in one commit; sources that already wait are skipped. */
+  const saveMany = useCallback(async (concepten: object[]) => {
+    const result = await postJson<RecipeConceptsData>(`${CONCEPTS_URL}/bulk`, { concepten }, csrfToken);
+    setSaved(result);
+    return result;
+  }, [csrfToken]);
+
   const reject = useCallback(async (id: string) => {
     hide(id);
     try {
@@ -58,5 +69,5 @@ export function useConcepts(csrfToken: string) {
     }
   }, [csrfToken, hide]);
 
-  return { resource, concepts, saveForLater, reject, hide, refresh: resource.refresh };
+  return { resource, concepts, saveForLater, saveMany, reject, hide, refresh: resource.refresh };
 }

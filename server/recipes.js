@@ -245,7 +245,7 @@ const normalizeKey = (value) => value.toLowerCase().normalize("NFD").replace(/[Ì
 /** BR-REC-04: same source link, or same title (ignoring case, accents and spaces). */
 export function findDuplicate(recipes, recipe) {
   const title = normalizeKey(recipe.titel.waarde);
-  return recipes.find((entry) => entry.id !== recipe.id && ((recipe.bron.url && entry.bron.url === recipe.bron.url) || normalizeKey(entry.titel.waarde) === title)) ?? null;
+  return recipes.find((entry) => entry.id !== recipe.id && ((recipe.bron.url && sourceKey(entry.bron.url) === sourceKey(recipe.bron.url)) || normalizeKey(entry.titel.waarde) === title)) ?? null;
 }
 
 // ---------- Operations ----------
@@ -317,6 +317,27 @@ export function applyOperation(recipes, operation, nowIso) {
 // ---------- Concepts (imports waiting for review) ----------
 
 export const MAX_CONCEPTS = 500;
+export const MAX_BULK_CONCEPTS = 10;
+
+/**
+ * One key per source, so the same video is recognised whatever form its link has: TikTok by
+ * video number (tiktok.com/@x/video/1, tiktokv.com/share/video/1, m.tiktok.com/v/1.html),
+ * Instagram by post code (/p/, /reel/, /tv/). Other links are compared as they are.
+ */
+export function sourceKey(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^(?:www|m|vm|vt)\./, "");
+    const video = /\/video\/(\d{6,25})|\/v\/(\d{6,25})\.html/.exec(url.pathname);
+    if ((host === "tiktok.com" || host === "tiktokv.com") && video) return `tiktok:${video[1] ?? video[2]}`;
+    const post = /^\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]{5,60})/.exec(url.pathname);
+    if ((host === "instagram.com" || host === "instagr.am") && post) return `instagram:${post[1]}`;
+  } catch {
+    // compared as text below
+  }
+  return value;
+}
 
 function httpUrl(value, label) {
   const url = text(value, label, 2000);
@@ -360,10 +381,31 @@ export function applyConceptOperation(concepten, operation, nowIso) {
         if (JSON.stringify(updated) === JSON.stringify(concepten[index])) return { concepten, message: null };
         return { concepten: concepten.map((entry, position) => (position === index ? updated : entry)), message: `Te beoordelen recept bijgewerkt via Northstar: ${concept.recept.titel.waarde}` };
       }
-      const url = concept.recept.bron.url;
-      if (url && concepten.some((entry) => entry.recept.bron.url === url)) return { concepten, message: null };
+      const key = sourceKey(concept.recept.bron.url);
+      if (key && concepten.some((entry) => sourceKey(entry.recept.bron.url) === key)) return { concepten, message: null };
       if (concepten.length >= MAX_CONCEPTS) throw badRequest(`Er wachten al ${MAX_CONCEPTS} recepten op controle.`);
       return { concepten: [...concepten, { ...concept, aangemaakt: nowIso }], message: `Recept te beoordelen via Northstar: ${concept.recept.titel.waarde}` };
+    }
+    case "bulk": {
+      // Bulk import (phase 6): several concepts in one commit. A source that already waits is
+      // skipped, so running the same export twice adds nothing.
+      if (!Array.isArray(operation.concepten) || operation.concepten.length === 0 || operation.concepten.length > MAX_BULK_CONCEPTS) {
+        throw badRequest(`Stuur 1 tot ${MAX_BULK_CONCEPTS} recepten tegelijk.`);
+      }
+      const incoming = operation.concepten.map(validateConcept);
+      const ids = new Set(concepten.map((entry) => entry.id));
+      const keys = new Set(concepten.map((entry) => sourceKey(entry.recept.bron.url)).filter(Boolean));
+      const added = [];
+      for (const concept of incoming) {
+        const key = sourceKey(concept.recept.bron.url);
+        if (ids.has(concept.id) || (key && keys.has(key))) continue;
+        if (concepten.length + added.length >= MAX_CONCEPTS) throw badRequest(`Er wachten al ${MAX_CONCEPTS} recepten op controle. Beoordeel er eerst een paar.`);
+        ids.add(concept.id);
+        if (key) keys.add(key);
+        added.push({ ...concept, aangemaakt: nowIso });
+      }
+      if (!added.length) return { concepten, message: null };
+      return { concepten: [...concepten, ...added], message: `${added.length} ${added.length === 1 ? "recept" : "recepten"} te beoordelen via Northstar (bulkimport)` };
     }
     case "delete": {
       const id = typeof operation.id === "string" ? operation.id.toLowerCase() : "";

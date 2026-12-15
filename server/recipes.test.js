@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_PHOTO_BYTES,
   applyConceptOperation,
+  sourceKey,
   applyOperation,
   createRecipesService,
   decodePhoto,
@@ -285,6 +286,31 @@ describe("concepts (imports waiting for review)", () => {
     await service.apply({ type: "add", recipe: draft, conceptId: draft.id });
     expect(fake.recipes().map((entry) => entry.titel.waarde)).toEqual(["Uit TikTok"]);
     expect((await service.getConcepts({ refresh: true })).concepten).toEqual([]);
+  });
+
+  it("herkent dezelfde video in elke vorm van de link", () => {
+    expect(sourceKey("https://www.tiktok.com/@kok/video/7312345678901234567?_t=1")).toBe("tiktok:7312345678901234567");
+    expect(sourceKey("https://www.tiktokv.com/share/video/7312345678901234567/")).toBe("tiktok:7312345678901234567");
+    expect(sourceKey("https://m.tiktok.com/v/7312345678901234567.html")).toBe("tiktok:7312345678901234567");
+    expect(sourceKey("https://www.instagram.com/reel/AbC_d-12/?igsh=x")).toBe("instagram:AbC_d-12");
+    expect(sourceKey("https://instagram.com/kok/p/AbC_d-12/")).toBe("instagram:AbC_d-12");
+    expect(sourceKey("https://www.example.org/recept?id=3")).toBe("https://www.example.org/recept?id=3");
+    expect(sourceKey(null)).toBeNull();
+  });
+
+  it("Scenario: Bulkimport: voegt meerdere concepten in één keer toe en slaat bestaande bronnen over", () => {
+    const tiktok = (number, id) => ({ recept: recipe({ id, titel: { waarde: `Video ${number}`, herkomst: "bron" }, bron: { type: "tiktok", url: `https://www.tiktok.com/@/video/${number}` } }) });
+    const first = applyConceptOperation([], { type: "add", concept: tiktok("1000000", "00000000-0000-4000-8000-000000000100") }, NOW_ISO).concepten;
+    const result = applyConceptOperation(first, { type: "bulk", concepten: [
+      { recept: recipe({ id: "00000000-0000-4000-8000-000000000101", titel: { waarde: "Zelfde", herkomst: "bron" }, bron: { type: "tiktok", url: "https://www.tiktokv.com/share/video/1000000/" } }) }, // same video, other link
+      tiktok("2000000", "00000000-0000-4000-8000-000000000102"),
+      tiktok("2000000", "00000000-0000-4000-8000-000000000103"), // twice in the same batch
+    ] }, NOW_ISO);
+    expect(result.concepten.map((entry) => entry.recept.titel.waarde)).toEqual(["Video 1000000", "Video 2000000"]);
+    expect(result.message).toMatch(/^1 recept te beoordelen/);
+    expect(applyConceptOperation(result.concepten, { type: "bulk", concepten: [tiktok("2000000", "00000000-0000-4000-8000-000000000104")] }, NOW_ISO).message).toBeNull();
+    expect(() => applyConceptOperation([], { type: "bulk", concepten: [] }, NOW_ISO)).toThrow(/1 tot 10/);
+    expect(() => applyConceptOperation([], { type: "bulk", concepten: Array.from({ length: 11 }, () => ({ recept: imported() })) }, NOW_ISO)).toThrow(/1 tot 10/);
   });
 
   it("weigert een kapot concepten.json in plaats van het te overschrijven", async () => {

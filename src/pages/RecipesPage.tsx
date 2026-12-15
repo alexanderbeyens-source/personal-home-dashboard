@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import { AppShell, type PageProps } from "../components/AppShell";
 import { Icon } from "../components/Icon";
 import { Panel, ResourceState } from "../components/Panel";
+import { BulkImport } from "../recipes/BulkImport";
+import { LINK_ONLY_NOTICE, isLinkOnly } from "../recipes/bulk";
 import { CookingMode } from "../recipes/CookingMode";
 import { RecipeDetail } from "../recipes/RecipeDetail";
 import { RecipeEditor, type PhotoChoice } from "../recipes/RecipeEditor";
@@ -61,9 +63,13 @@ export function RecipesPage(props: PageProps) {
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [cookPortions, setCookPortions] = useState<number | null>(null);
   const [review, setReview] = useState<ReviewInput | null>(null);
+  const [allConcepts, setAllConcepts] = useState(false);
   const conceptsState = useConcepts(props.csrfToken);
   const nutrition = useNutrition(props.csrfToken);
   const concepts = conceptsState.concepts ?? [];
+  // Concepts with a recipe first: those only need a check; link-only ones need your input.
+  const queue = useMemo(() => [...concepts].sort((a, b) => Number(isLinkOnly(a)) - Number(isLinkOnly(b))), [concepts]);
+  const CONCEPTS_SHOWN = 5;
 
   const all = useMemo(() => recipes ?? [], [recipes]);
   // Your own tags plus the automatic ones, recalculated with the current ingredient library.
@@ -143,12 +149,59 @@ export function RecipesPage(props: PageProps) {
             onReview={setReview}
             onOpenRecipe={(id) => navigate({ view: "detail", id })}
             onCancel={() => navigate({ view: "lijst" })}
+            onBulk={() => navigate({ view: "bulk" })}
+          />
+        )}
+      </Panel>
+    );
+  } else if (route.view === "bulk") {
+    content = (
+      <Panel title="Bulkimport" icon="pot" resource={conceptsState.resource}>
+        <BulkImport
+          csrfToken={props.csrfToken}
+          recipes={all}
+          concepts={conceptsState.concepts}
+          saveMany={conceptsState.saveMany}
+          onDone={() => navigate({ view: "lijst" })}
+          onCancel={() => navigate({ view: "importeren" })}
+        />
+      </Panel>
+    );
+  } else if (route.view === "aanvullen") {
+    const base = concepts.find((entry) => entry.id === route.id) ?? null;
+    content = !base ? (
+      <div className="recipe-missing">
+        <p className="empty-state">{conceptsState.concepts ? "Dit recept wacht niet (meer) op controle." : "Laden…"}</p>
+        <button type="button" className="button-ghost" onClick={() => navigate({ view: "lijst" })}>Naar alle recepten</button>
+      </div>
+    ) : (
+      <Panel title={review ? "Recept controleren" : "Recept aanvullen"} icon="pot" resource={resource} stale={stale}>
+        {review ? (
+          <RecipeReview
+            key={review.recipe.id}
+            review={review}
+            csrfToken={props.csrfToken}
+            nutrition={nutrition}
+            onApprove={(recipe, photo) => { setReview(null); save(recipe, photo, null, base.id); }}
+            onLater={async (recipe) => { await conceptsState.saveForLater(conceptBody(recipe, review)); setReview(null); navigate({ view: "lijst" }, { replace: true }); }}
+            onCancel={() => setReview(null)}
+          />
+        ) : (
+          <RecipeImport
+            csrfToken={props.csrfToken}
+            recipes={all}
+            basis={{ conceptId: base.id, recipe: base.recept, fotoUrl: base.fotoUrl }}
+            onReview={setReview}
+            onOpenRecipe={(id) => navigate({ view: "detail", id })}
+            onCancel={() => navigate({ view: "concept", id: base.id })}
           />
         )}
       </Panel>
     );
   } else if (route.view === "concept") {
-    const reviewInput = concept ? reviewFromConcept(concept) : null;
+    const fromConcept = concept ? reviewFromConcept(concept) : null;
+    // The block above the review already explains a link-only concept.
+    const reviewInput = fromConcept && concept && isLinkOnly(concept) && fromConcept.melding === LINK_ONLY_NOTICE ? { ...fromConcept, melding: null } : fromConcept;
     content = !concept || !reviewInput ? (
       <div className="recipe-missing">
         <p className="empty-state">{conceptsState.concepts ? "Dit recept wacht niet (meer) op controle." : "Laden…"}</p>
@@ -156,6 +209,15 @@ export function RecipesPage(props: PageProps) {
       </div>
     ) : (
       <Panel title="Recept controleren" icon="pot" resource={resource} stale={stale}>
+        {isLinkOnly(concept) && (
+          <div className="notice-list recipe-import-notice recipe-link-only" role="status">
+            <p>Van dit recept is alleen de link bekend. Open de {concept.recept.bron.type === "instagram" ? "post" : "video"}, kopieer de caption of maak een screenshot, en voeg die toe.</p>
+            <div className="book-actions">
+              <button type="button" className="button-primary" onClick={() => { setReview(null); navigate({ view: "aanvullen", id: concept.id }); }}>Tekst of screenshot toevoegen</button>
+              {concept.recept.bron.url && <a className="button-ghost" href={concept.recept.bron.url} target="_blank" rel="noreferrer">Open {concept.recept.bron.type === "instagram" ? "de post" : concept.recept.bron.type === "tiktok" ? "de video" : "de link"}</a>}
+            </div>
+          </div>
+        )}
         <RecipeReview
           key={concept.id}
           review={reviewInput}
@@ -203,15 +265,20 @@ export function RecipesPage(props: PageProps) {
       {concepts.length > 0 && (
         <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource}>
           <ul className="recipe-concepts">
-            {concepts.map((entry) => (
+            {(allConcepts ? queue : queue.slice(0, CONCEPTS_SHOWN)).map((entry) => (
               <li key={entry.id}>
                 <a href={`/recepten/concept/${entry.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); navigate({ view: "concept", id: entry.id }); }}>
                   <strong>{entry.recept.titel.waarde || "Zonder titel"}</strong>
-                  <small>{[sourceLabel(entry.recept), `${entry.recept.ingredienten.length} ingrediënten`].filter(Boolean).join(" · ")}</small>
+                  <small>{[sourceLabel(entry.recept), isLinkOnly(entry) ? "alleen de link" : `${entry.recept.ingredienten.length} ingrediënten`].filter(Boolean).join(" · ")}</small>
                 </a>
               </li>
             ))}
           </ul>
+          {queue.length > CONCEPTS_SHOWN && (
+            <button className="button-secondary is-block" type="button" onClick={() => setAllConcepts((value) => !value)}>
+              {allConcepts ? "Toon minder" : `Toon alle ${queue.length}`}
+            </button>
+          )}
         </Panel>
       )}
       <Panel title="Mijn recepten" icon="pot" resource={resource} stale={stale}>

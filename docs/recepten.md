@@ -13,7 +13,7 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | 3. Macro's | NEVO + Open Food Facts, ingrediëntenbibliotheek, macro's met dekking | klaar (zie §7) |
 | 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | klaar (zie §8) |
 | 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | klaar (zie §9) |
-| 6. Bulkimport | Data-export Instagram/TikTok → concepten | gepland |
+| 6. Bulkimport | Data-export Instagram/TikTok → concepten | klaar (zie §10) |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
 
@@ -21,7 +21,7 @@ Elke volgende fase start pas na akkoord van de eigenaar.
 
 - Privé data-repo `northstar-data`, map `recepten/` (instelbaar met `GITHUB_DATA_RECIPES_DIR`). Zelfde token en repo als Boeken (`GITHUB_DATA_TOKEN`, `GITHUB_DATA_REPO`).
 - `recepten/recepten.json`: `{ "version": 1, "recipes": [...] }`. Bestaat het bestand nog niet, dan toont de app een lege lijst; het bestand wordt pas bij het eerste recept aangemaakt.
-- `recepten/concepten.json`: `{ "version": 1, "concepten": [...] }`, de wachtrij "Te beoordelen" (fase 2). Een concept bevat het recept zoals de import het las (met herkomst per veld), de originele brontekst en de link van de bronfoto.
+- `recepten/concepten.json`: `{ "version": 1, "concepten": [...] }`, de wachtrij "Te beoordelen" (fase 2; de bulkimport van fase 6 vult ze ook, tot 500 concepten). Een concept bevat het recept zoals de import het las (met herkomst per veld), de originele brontekst en de link van de bronfoto.
 - `recepten/ingredienten.json`: `{ "version": 1, "ingredienten": [...] }`, de ingrediëntenbibliotheek (fase 3, zie §7).
 - `recepten/ai-gebruik.json`: `{ "version": 1, "gebruik": [...] }`, de AI-teller per maand en de ingestelde maandlimiet (fase 5, zie §9).
 - `recepten/import/`: bestanden die je zelf uploadt, zoals de NEVO-tabel (fase 3). De app leest die map alleen.
@@ -422,3 +422,94 @@ Scenario: Keukensuggestie
 | Limiet bereikt | `server/ai.test.js` (geen aanroep bij limiet 2); in de browser getest |
 | Geen sleutel of een fout | `server/ai.test.js` (503 zonder sleutel, mislukte aanroep telt niet, quota op), `server/security.test.js` |
 | Keukensuggestie | in de browser getest |
+
+## 10. Fase 6 – Bulkimport
+
+**Afwijking van het plan.** Het plan voorzag een stappenplan (`recepten/import/TAAK.md`) en een eenmalige Claude Code-sessie. Het is een scherm in de app geworden (`/recepten/bulk`): je kiest het exportbestand op je iPhone, en de app gebruikt dezelfde import als voor één link. Zo is er geen aparte sessie nodig, en kun je het later opnieuw doen met een nieuwere export.
+
+### Je gegevens aanvragen (door de eigenaar)
+
+- **Instagram:** Profiel → menu → Accountcentrum → Je gegevens en activiteit → Je gegevens downloaden → "Een deel van je gegevens" → alleen "Opgeslagen" → formaat JSON, periode "Altijd". Pak het ZIP-bestand uit en kies `your_instagram_activity/saved/saved_posts.json`.
+- **TikTok:** Profiel → menu → Instellingen en privacy → Account → Je gegevens downloaden → formaat JSON. Pak het ZIP-bestand uit en kies `user_data_tiktok.json`. Een TXT-export ("Favorite Videos.txt") werkt ook.
+- De menunamen kunnen licht verschillen. De uitleg staat ook in de app, onder "Hoe vraag ik mijn gegevens aan?".
+
+### Hoe het werkt
+
+1. Op het importscherm tik je op "Importeer je opgeslagen video's". Je kiest een of meer exportbestanden of plakt links.
+2. De browser leest het bestand zelf (`src/recipes/bulk.ts`). Alleen de gevonden links gaan naar de server; de rest van het bestand blijft op je toestel.
+3. Je ziet hoeveel links nieuw zijn, per bron, en hoeveel er al in je recepten of de wachtrij staan.
+4. "Importeren" verwerkt de links in reeksen van 10 (`POST /api/recepten/import/bulk`), met dezelfde regels als één geplakte link (§6). Elke reeks wordt één commit in `concepten.json` (`POST /api/recepten/concepten/bulk`).
+5. Daarna staan de recepten in "Te beoordelen". Recepten mét ingrediënten staan bovenaan; onderaan staan die met alleen de link.
+6. Van een concept met alleen de link tik je op "Tekst of screenshot toevoegen". Het importscherm opent met de link al ingevuld. Je plakt de caption of kiest screenshots (met AI) en controleert het resultaat. Na "Goedkeuren" verdwijnt het concept uit de wachtrij.
+
+**TikTok-links in een export** hebben de vorm `tiktokv.com/share/video/<nummer>`. TikTok's oEmbed kent die vorm niet; de server zet ze om naar `tiktok.com/@/video/<nummer>` en, als oEmbed de maker meegeeft, naar `tiktok.com/@<maker>/video/<nummer>`. Getest op 15 december 2026: oEmbed gaf voor het voorbeeld uit TikTok's eigen documentatie geen caption terug. Krijgen je video's ook geen caption, dan komen ze in de wachtrij met alleen de link.
+
+### Business rules
+
+- **BR-REC-36 – Wat de bulkimport leest.**
+  - TikTok-JSON: alleen de lijsten met favoriete video's (`FavoriteVideoList`). De kijkgeschiedenis en de likes in hetzelfde bestand worden genegeerd.
+  - Instagram-JSON: elke link naar een post of reel (`/p/`, `/reel/`, `/tv/`), met de maker (`title`) en de datum (`timestamp`) uit hetzelfde item.
+  - Tekst en TXT-bestanden: elke link. Profiel-, geluid- en hashtaglinks van TikTok en Instagram tellen niet mee.
+  - Hoogstens 500 nieuwe links per keer. De rest volgt bij een volgende keer met hetzelfde bestand.
+  - Een ZIP-bestand leest de app niet: ze vraagt het eerst uit te pakken.
+- **BR-REC-37 – Uitkomst per link.**
+  - Een pagina met receptgegevens, of een caption met minstens één ingrediënt: een concept met het recept (herkomst `bron`).
+  - Geen caption (Instagram, TikTok zonder caption) of geen receptgegevens: een concept met alleen de link.
+  - Een caption zonder ingrediënten (het recept wordt wellicht alleen verteld): overgeslagen en vermeld als "geen recept in tekst", met de link. Wie dat aanvinkt, krijgt ook die links in de wachtrij.
+  - Een link die faalt: vermeld met de reden, en opnieuw te proberen. Een fout bij één link breekt de rest niet.
+  - Zonder titel uit de bron krijgt een concept een voorlopige naam, zoals "Instagram-post van @maker (bewaard op 3 maart 2024)", met het label "geschat · laag".
+- **BR-REC-38 – Geen dubbels.** Dezelfde video of post wordt herkend in elke vorm van de link: TikTok op het videonummer, Instagram op de postcode (`sourceKey`, in de app en op de server). Wat al in je recepten of de wachtrij staat, wordt overgeslagen. Dezelfde export opnieuw importeren voegt dus niets toe.
+- **BR-REC-39 – Tempo, pauze en hervatten.**
+  - Reeksen van 10 links, elk minstens 4,5 s, zodat de server per minuut ruim onder zijn schrijflimiet blijft. TikTok krijgt één vraag tegelijk.
+  - Het scherm blijft aan (Wake Lock) zolang de import loopt.
+  - "Stoppen" stopt na de lopende reeks. Mislukt een reeks twee keer na elkaar, dan pauzeert de import.
+  - Wat al verwerkt is, staat in de wachtrij. "Verder" gaat door met de rest en met de mislukte links.
+- **BR-REC-40 – Aanvullen.** Een concept met alleen de link vul je aan via het gewone importscherm. Het recept houdt het id, de bron en de maker van het concept. "Goedkeuren" haalt het concept uit de wachtrij; "Later beoordelen" werkt hetzelfde concept bij. Niets komt in `recepten.json` voor je het goedkeurt.
+
+### Acceptatiecriteria – fase 6
+
+```
+Scenario: TikTok-export
+  Given een user_data_tiktok.json met 3 favoriete video's en een kijkgeschiedenis
+  When ik het bestand kies en op "Links zoeken" tik
+  Then toont de app 3 nieuwe TikTok-video's
+  And telt de kijkgeschiedenis niet mee
+
+Scenario: Concepten na de import
+  Given ik importeer de links
+  Then toont "Te beoordelen" één concept per gevonden recept, met de bronlink
+  And staat er niets in recepten.json voor ik het goedkeur
+
+Scenario: Video zonder tekstrecept
+  Given een TikTok-video waarvan de caption geen ingrediënten bevat
+  Then wordt die vermeld als "Overgeslagen: geen recept in tekst", met de link
+
+Scenario: Instagram-post
+  Given een opgeslagen Instagram-post
+  Then komt die in de wachtrij met alleen de link en de naam "Instagram-post van @maker (bewaard op …)"
+  When ik op "Tekst of screenshot toevoegen" tik, de caption plak en goedkeur
+  Then staat het recept in mijn recepten met de Instagram-link als bron
+  And verdwijnt het concept uit de wachtrij
+
+Scenario: Opnieuw importeren
+  Given ik importeer dezelfde export een tweede keer
+  Then zijn er 0 nieuwe links en wordt er niets toegevoegd
+
+Scenario: Een link faalt
+  Given TikTok antwoordt niet voor één video
+  Then wordt die vermeld bij "Mislukt" met de reden
+  And worden de andere links gewoon verwerkt
+  And kan ik met "Mislukte opnieuw proberen" alleen die link opnieuw doen
+```
+
+**Dekking door tests (fase 6)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| TikTok-export | `src/recipes/bulk.test.ts` (alleen favorieten); in de browser getest |
+| Concepten na de import | `server/recipes.test.js` (bulk: één commit, niets in recepten.json); in de browser getest |
+| Video zonder tekstrecept | `src/recipes/bulk.test.ts`; in de browser getest |
+| Instagram-post | `src/recipes/bulk.test.ts` (voorlopige naam, maker, datum); in de browser getest (aanvullen en goedkeuren) |
+| Opnieuw importeren | `src/recipes/bulk.test.ts` (`planBulk`), `server/recipes.test.js` (`sourceKey`, bulk slaat bestaande over) |
+| Een link faalt | `src/recipes/bulk.test.ts`; in de browser getest; `server/security.test.js` (een geweigerde link faalt alleen zichzelf) |
+| TikTok-links uit een export | `server/recipe-import.test.js` (`tiktokv.com/share` → oEmbed) |
