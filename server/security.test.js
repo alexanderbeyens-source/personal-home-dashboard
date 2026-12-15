@@ -477,6 +477,74 @@ describe("protected API routes", () => {
     expect((await post("/api/recepten/concepten/bulk", { concepten: [], csrfToken }, { cookie: csrfCookie })).status).toBe(401);
   });
 
+  it("gives a Google user only Recepten and checks every session against the settings", async () => {
+    const partner = "partner@gmail.com";
+    const server = await startServer({
+      GITHUB_DATA_TOKEN: "",
+      GITHUB_DATA_REPO: "",
+      GEMINI_API_KEY: "",
+      AUTH_GOOGLE_ID: "test-google-id",
+      AUTH_GOOGLE_SECRET: "test-google-secret",
+      ALLOWED_GOOGLE_EMAILS: `Ander@gmail.com, ${partner}`,
+    });
+    child = server.child;
+    const { baseUrl } = server;
+    const now = Math.floor(Date.now() / 1000);
+    const cookieFor = async (token) => `${sessionCookieName}=${await encode({ token, secret: authSecret, salt: sessionCookieName })}`;
+    const partnerSession = await cookieFor({ googleEmail: partner, geldigTot: now + 3600 });
+    const csrfToken = "e".repeat(64);
+    const csrfCookie = `authjs.csrf-token=${encodeURIComponent(`${csrfToken}|${createHash("sha256").update(`${csrfToken}${authSecret}`).digest("hex")}`)}`;
+    const get = (route, cookie = partnerSession) => fetch(`${baseUrl}${route}`, { headers: { cookie }, redirect: "manual" });
+    const post = (route, body, cookie = partnerSession) => fetch(`${baseUrl}${route}`, {
+      method: "POST",
+      headers: { origin: baseUrl, "content-type": "application/json", cookie: `${cookie}; ${csrfCookie}` },
+      body: JSON.stringify({ ...body, csrfToken }),
+    });
+
+    // The browser learns the role, never the address.
+    const session = await (await get("/api/auth/session")).json();
+    expect(session.user).toEqual({ id: "recepten", rol: "recepten" });
+    expect(JSON.stringify(session)).not.toContain(partner);
+
+    for (const route of ["/api/books", "/api/tasks", "/api/news", "/api/calendar", "/api/home-assistant", "/api/economy", "/api/vehicle", "/api/smartcar/connect"]) {
+      expect((await get(route)).status, route).toBe(403);
+    }
+    expect((await post("/api/tasks/add", { text: "x" })).status).toBe(403);
+    expect((await post("/api/books/add", { title: "x" })).status).toBe(403);
+    expect((await post("/api/recepten/ai/limiet", { limiet: 10 })).status).toBe(403);
+    // Recepten itself is allowed (503 here only because the data repo is not configured).
+    for (const route of ["/api/recepten", "/api/recepten/week", "/api/recepten/boodschappen", "/api/recepten/ai"]) {
+      expect([401, 403]).not.toContain((await get(route)).status);
+    }
+    expect([401, 403]).not.toContain((await post("/api/recepten/week/ops", { operations: [] })).status);
+    expect([401, 403]).not.toContain((await post("/api/recepten/ai/import", { tekst: "200 g pasta" })).status);
+
+    // An address that is not (or no longer) on the list, or an expired session, is signed out.
+    expect((await get("/api/recepten", await cookieFor({ googleEmail: "weg@gmail.com", geldigTot: now + 3600 }))).status).toBe(401);
+    expect((await get("/api/recepten", await cookieFor({ googleEmail: partner, geldigTot: now - 10 }))).status).toBe(401);
+    expect((await get("/api/recepten", await cookieFor({ githubUserId: allowedGithubId, geldigTot: now - 10 }))).status).toBe(401);
+    // The owner keeps everything, also with a session from before this change.
+    const owner = await cookieFor({ githubUserId: allowedGithubId });
+    expect((await (await get("/api/auth/session", owner)).json()).user).toEqual({ id: "eigenaar", rol: "eigenaar" });
+    expect([401, 403]).not.toContain((await get("/api/books", owner)).status);
+    expect([401, 403]).not.toContain((await post("/api/recepten/ai/limiet", { limiet: 10 }, owner)).status);
+
+    // Google sign-in is offered, and the CSP allows the redirect to Google.
+    const providers = await (await get("/api/auth/providers", "")).json();
+    expect(Object.keys(providers).sort()).toEqual(["github", "google"]);
+    expect((await get("/", "")).headers.get("content-security-policy")).toContain("form-action 'self' https://github.com https://accounts.google.com");
+    expect(server.child.logs).not.toContain(partner);
+  });
+
+  it("offers only GitHub when the Google settings are missing or invalid", async () => {
+    const server = await startServer({ AUTH_GOOGLE_ID: "test-google-id", AUTH_GOOGLE_SECRET: "", ALLOWED_GOOGLE_EMAILS: "partner@gmail.com" });
+    child = server.child;
+    const providers = await (await fetch(`${server.baseUrl}/api/auth/providers`)).json();
+    expect(Object.keys(providers)).toEqual(["github"]);
+    const partnerSession = `${sessionCookieName}=${await encode({ token: { googleEmail: "partner@gmail.com", geldigTot: Math.floor(Date.now() / 1000) + 3600 }, secret: authSecret, salt: sessionCookieName })}`;
+    expect((await fetch(`${server.baseUrl}/api/recepten`, { headers: { cookie: partnerSession } })).status).toBe(401);
+  });
+
   it("allows Open Library covers in the content security policy", async () => {
     const server = await startServer();
     child = server.child;

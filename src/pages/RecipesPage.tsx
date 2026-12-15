@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { AppShell, type PageProps } from "../components/AppShell";
+import { AppShell, isRecipesOnly, type PageProps } from "../components/AppShell";
 import { Icon } from "../components/Icon";
 import { Panel, ResourceState } from "../components/Panel";
 import { BulkImport } from "../recipes/BulkImport";
@@ -246,6 +246,7 @@ export function RecipesPage(props: PageProps) {
         ) : (
           <RecipeImport
             csrfToken={props.csrfToken}
+            canSetLimit={!isRecipesOnly(props.user)}
             recipes={all}
             onReview={setReview}
             onOpenRecipe={(id) => navigate({ view: "detail", id })}
@@ -291,6 +292,7 @@ export function RecipesPage(props: PageProps) {
         ) : (
           <RecipeImport
             csrfToken={props.csrfToken}
+            canSetLimit={!isRecipesOnly(props.user)}
             recipes={all}
             basis={{ conceptId: base.id, recipe: base.recept, fotoUrl: base.fotoUrl }}
             onReview={setReview}

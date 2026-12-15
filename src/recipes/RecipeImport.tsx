@@ -14,8 +14,10 @@ import { fetchSourcePhoto, importLink } from "./useConcepts";
  * data goes straight to the review; for Instagram, TikTok without caption and pages without
  * recipe data the app explains what to paste (the link is kept as the source).
  */
-export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe, onCancel, onBulk, basis }: {
+export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe, onCancel, onBulk, basis, canSetLimit = true }: {
   csrfToken: string;
+  /** The second user (role recepten) uses AI within the limit but cannot change it (§17). */
+  canSetLimit?: boolean;
   recipes: Recipe[];
   onReview: (review: ReviewInput) => void;
   onOpenRecipe: (id: string) => void;
@@ -200,7 +202,7 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
         <button className="button-ghost" type="button" onClick={onCancel}>Annuleren</button>
       </div>
 
-      {ai.data && <AiSettings status={ai.data} csrfToken={csrfToken} onChanged={() => void ai.refresh()} />}
+      {ai.data && <AiSettings status={ai.data} csrfToken={csrfToken} canSetLimit={canSetLimit} onChanged={() => void ai.refresh()} />}
 
       {error && <p className="book-error" role="alert">{error}</p>}
 
@@ -214,7 +216,7 @@ export function RecipeImport({ csrfToken, recipes, onReview: emit, onOpenRecipe,
 }
 
 /** The monthly limit and this month's use; free Gemini input may be used by Google (BR-REC-33). */
-function AiSettings({ status, csrfToken, onChanged }: { status: NonNullable<ReturnType<typeof useAiStatus>["data"]>; csrfToken: string; onChanged: () => void }) {
+function AiSettings({ status, csrfToken, canSetLimit, onChanged }: { status: NonNullable<ReturnType<typeof useAiStatus>["data"]>; csrfToken: string; canSetLimit: boolean; onChanged: () => void }) {
   const [value, setValue] = useState(String(status.limiet));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -241,11 +243,13 @@ function AiSettings({ status, csrfToken, onChanged }: { status: NonNullable<Retu
   return (
     <details className="recipe-ai-settings">
       <summary>AI deze maand: {status.gebruikt} van {status.limiet}{status.beschikbaar ? "" : " · niet ingesteld"}</summary>
-      <form className="recipe-ai-limit" onSubmit={(event) => void save(event)}>
-        <label htmlFor={id}>Maandlimiet (0 = AI uit)</label>
-        <input id={id} inputMode="numeric" value={value} maxLength={4} onChange={(event) => setValue(event.target.value)} />
-        <button className="button-ghost" type="submit" disabled={busy}>{busy ? "Bewaren…" : "Bewaren"}</button>
-      </form>
+      {canSetLimit && (
+        <form className="recipe-ai-limit" onSubmit={(event) => void save(event)}>
+          <label htmlFor={id}>Maandlimiet (0 = AI uit)</label>
+          <input id={id} inputMode="numeric" value={value} maxLength={4} onChange={(event) => setValue(event.target.value)} />
+          <button className="button-ghost" type="submit" disabled={busy}>{busy ? "Bewaren…" : "Bewaren"}</button>
+        </form>
+      )}
       {message && <p className="recipe-help" role="status">{message}</p>}
       <p className="recipe-help">
         Model: {status.model}. De gratis versie van Gemini kost niets, maar Google mag wat je stuurt gebruiken om zijn diensten te verbeteren: stuur geen persoonlijke gegevens. Is de limiet bereikt, dan werkt alles verder zonder AI.

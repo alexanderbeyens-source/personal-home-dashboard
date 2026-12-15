@@ -13,7 +13,7 @@ export const DEVICE_KEYS = [SHOPPING_CACHE_KEY, SHOPPING_PENDING_KEY, PLAN_CACHE
 
 export function rememberOfflineUser(user: AuthUser) {
   try {
-    window.localStorage.setItem(OFFLINE_USER_KEY, JSON.stringify({ id: user.id, name: user.name ?? null }));
+    window.localStorage.setItem(OFFLINE_USER_KEY, JSON.stringify({ id: user.id, name: user.name ?? null, rol: user.rol ?? "eigenaar" }));
   } catch {
     // Not remembered: the list then simply waits for the server.
   }

@@ -138,7 +138,8 @@ export function applyShoppingOperations(items, operations, nowIso) {
       const current = next[index];
       const tijdstip = time(operation.tijdstip);
       if (!newer(tijdstip, current.tijdstip) || current.afgevinkt === operation.afgevinkt) continue;
-      next[index] = { ...current, afgevinkt: operation.afgevinkt, gewijzigd: nowIso, tijdstip: tijdstip ?? current.tijdstip };
+      const door = typeof operation.door === "string" && operation.door.length <= 80 ? operation.door : current.door;
+      next[index] = { ...current, afgevinkt: operation.afgevinkt, gewijzigd: nowIso, tijdstip: tijdstip ?? current.tijdstip, door };
       changes += 1;
     } else if (operation.type === "update") {
       const target = id(operation.id);

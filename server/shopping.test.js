@@ -49,6 +49,13 @@ describe("applyShoppingOperations", () => {
     expect(result.map((item) => item.afgevinkt)).toEqual([true, false]);
   });
 
+  it("remembers who checked a line, as set by the server (§17)", () => {
+    const items = [validateShoppingItem(line(1, { door: "eigenaar" }))];
+    expect(items[0].door).toBe("eigenaar");
+    expect(apply(items, [{ type: "check", id: id(1), afgevinkt: true, door: "partner" }]).items[0].door).toBe("partner");
+    expect(apply(items, [{ type: "check", id: id(1), afgevinkt: true }]).items[0].door).toBe("eigenaar");
+  });
+
   it("keeps the latest tap per line, by device time", () => {
     const items = [validateShoppingItem(line(1))];
     const checked = apply(items, [{ type: "check", id: id(1), afgevinkt: true, tijdstip: "2026-12-15T10:00:05.000Z" }]).items;

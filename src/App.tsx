@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Brand, currentPath, type AuthUser, type PageProps } from "./components/AppShell";
+import { Brand, currentPath, isRecipesOnly, isRecipesPath, type AuthUser, type PageProps } from "./components/AppShell";
 import { Icon } from "./components/Icon";
 import { AgendaPage } from "./pages/AgendaPage";
 import { BooksPage } from "./pages/BooksPage";
@@ -73,6 +73,9 @@ function App() {
         if (!csrf.csrfToken) throw new Error("Kon geen beveiligde aanmeldsessie starten.");
         if (!active) return;
         if (session?.user?.id) {
+          // The second user only has Recepten: any other address opens Recepten (the server refuses
+          // the other routes anyway).
+          if (isRecipesOnly(session.user) && !isRecipesPath(currentPath())) window.history.replaceState(null, "", "/recepten");
           rememberOfflineUser(session.user);
           setAccess({ status: "authenticated", csrfToken: csrf.csrfToken, user: session.user });
         } else {
@@ -154,9 +157,9 @@ function App() {
   if (access.status === "unauthenticated") {
     return (
       <AuthCard title="Privédashboard">
-        <p className="auth-description">Meld je aan met het GitHub-account dat toegang heeft tot dit dashboard.</p>
-        <a className="button-primary" href="/api/auth/signin">Doorgaan met GitHub <Icon name="arrow" size={16} /></a>
-        <p className="auth-note">Alleen het ingestelde account heeft toegang tot de dashboardgegevens.</p>
+        <p className="auth-description">Meld je aan met GitHub of Google.</p>
+        <a className="button-primary" href="/api/auth/signin">Aanmelden <Icon name="arrow" size={16} /></a>
+        <p className="auth-note">Alleen de ingestelde accounts hebben toegang.</p>
       </AuthCard>
     );
   }

@@ -142,9 +142,10 @@ een betaalde generatieve AI-API.
 
 ## 3.1 Primair gebruik
 
-Northstar is momenteel een persoonlijk product voor één gebruiker. Er is
-geen requirement voor meerdere gebruikers, rollen of gedeelde
-dashboards.
+Northstar is een persoonlijk product van één eigenaar. Sinds Recepten v2
+fase 3 kan één tweede gebruiker (Google-account op een allowlist) alleen
+de tab Recepten gebruiken; zie `docs/recepten.md` §17. Er zijn geen
+gedeelde dashboards en geen andere rollen.
 
 De gebruiker gebruikt onder meer iPhone, iPad en desktopbrowser. De
 ontwikkeling gebeurt via GitHub Codespaces; er is geen vaste
@@ -762,8 +763,16 @@ encrypted JWE-sessies. - Gerapporteerde sessieduur: acht uur. -
 API-routes zijn beschermd. - `/healthz` en noodzakelijke OAuth-routes
 zijn uitzonderingen.
 
+Sinds Recepten v2 fase 3 (`docs/recepten.md` §17): optioneel Google
+OAuth voor één tweede gebruiker (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`,
+`ALLOWED_GOOGLE_EMAILS`), rol `recepten`: alleen `/api/recepten…` en
+`/api/voeding/…`, al het andere 403 (`server/access.js`). Sessies hebben
+een glijdende vervaltijd: eigenaar acht uur, tweede gebruiker dertig
+dagen; elk verzoek wordt opnieuw tegen de allowlist gecontroleerd.
+
 Een eerdere CSP-aanpassing liet `https://github.com` toe via
-`form-action`, zodat de OAuth-redirect kon functioneren.
+`form-action`, zodat de OAuth-redirect kon functioneren; fase 3 voegt
+`https://accounts.google.com` toe.
 
 **Beveiligingsregel:** wijzig OAuth, allowlist, sessiecryptografie,
 cookies of security headers niet zonder expliciete toestemming en
