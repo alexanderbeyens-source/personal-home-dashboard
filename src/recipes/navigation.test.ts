@@ -8,7 +8,7 @@ describe("recipe routes", () => {
     const routes: RecipeRoute[] = [
       { view: "lijst" }, { view: "nieuw" }, { view: "importeren" }, { view: "maken" }, { view: "bulk" },
       { view: "concept", id }, { view: "aanvullen", id }, { view: "detail", id }, { view: "bewerken", id }, { view: "koken", id },
-      { view: "week", week: null }, { view: "week", week: "2026-W52" },
+      { view: "week", week: null }, { view: "week", week: "2026-W52" }, { view: "boodschappen" },
     ];
     for (const route of routes) expect(parseRoute(routePath(route))).toEqual(route);
     expect(routePath({ view: "aanvullen", id })).toBe(`/recepten/concept/${id}/aanvullen`);

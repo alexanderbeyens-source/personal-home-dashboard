@@ -11,7 +11,7 @@ import { RecipeEditor, type PhotoChoice } from "../recipes/RecipeEditor";
 import { RecipeImport, RecipeReview } from "../recipes/RecipeImport";
 import { useNutrition } from "../recipes/useNutrition";
 import { conceptBody, reviewFromConcept, type ReviewInput } from "../recipes/importText";
-import { useRecipeRoute } from "../recipes/navigation";
+import { useRecipeRoute, type RecipeRoute } from "../recipes/navigation";
 import { RecipePhoto, ScoreBadge } from "../recipes/parts";
 import {
   NO_FILTERS,
@@ -34,6 +34,9 @@ import { WhatCanIMake } from "../recipes/WhatCanIMake";
 import { useConcepts } from "../recipes/useConcepts";
 import { usePlanning } from "../recipes/usePlanning";
 import { PlanSheet, WeekPlanner } from "../recipes/WeekPlanner";
+import { MakeListSheet, ShoppingList, addToList, useCategoryOf, usePantry } from "../recipes/ShoppingList";
+import { contributionsFor } from "../recipes/shopping";
+import { useSettings, useShopping } from "../recipes/useShopping";
 import { MOMENTS, mondayOf, mondayOfWeekKey, weekKey, type Moment } from "../recipes/planning";
 import { useRecipes } from "../recipes/useRecipes";
 import type { Recipe, RecipeTag } from "../types";
@@ -50,13 +53,21 @@ function readMoment(): Moment {
   }
 }
 
-/** Recepten | Week: one calm switch above the list and the week (v2, BR-REC-63). */
-function SectionNav({ active, onRecipes, onWeek }: { active: "lijst" | "week"; onRecipes: () => void; onWeek: () => void }) {
+type Section = "lijst" | "week" | "boodschappen";
+const SECTIONS: { key: Section; label: string; route: RecipeRoute }[] = [
+  { key: "lijst", label: "Recepten", route: { view: "lijst" } },
+  { key: "week", label: "Week", route: { view: "week", week: null } },
+  { key: "boodschappen", label: "Boodschappen", route: { view: "boodschappen" } },
+];
+
+/** Recepten | Week | Boodschappen: one calm switch above the list, the week and the shopping list (v2). */
+function SectionNav({ active, navigate }: { active: Section; navigate: (route: RecipeRoute) => void }) {
   return (
-    <nav className="recipe-section-nav" aria-label="Recepten en weekplanning">
+    <nav className="recipe-section-nav" aria-label="Recepten, week en boodschappen">
       <div className="recipe-segmented">
-        <button type="button" aria-current={active === "lijst" ? "page" : undefined} className={active === "lijst" ? "is-active" : undefined} onClick={onRecipes}>Recepten</button>
-        <button type="button" aria-current={active === "week" ? "page" : undefined} className={active === "week" ? "is-active" : undefined} onClick={onWeek}>Week</button>
+        {SECTIONS.map((section) => (
+          <button key={section.key} type="button" aria-current={active === section.key ? "page" : undefined} className={active === section.key ? "is-active" : undefined} onClick={() => navigate(section.route)}>{section.label}</button>
+        ))}
       </div>
     </nav>
   );
@@ -108,7 +119,15 @@ export function RecipesPage(props: PageProps) {
   const [allConcepts, setAllConcepts] = useState(false);
   const conceptsState = useConcepts(props.csrfToken);
   const nutrition = useNutrition(props.csrfToken);
-  const planning = usePlanning(props.csrfToken);
+  // An empty token: started from the device before the session was confirmed (App.tsx); changes wait.
+  const confirmedToken = props.csrfToken || null;
+  const planning = usePlanning(confirmedToken);
+  const shopping = useShopping(confirmedToken);
+  const settings = useSettings(confirmedToken);
+  const categoryOf = useCategoryOf(nutrition.library, settings);
+  const pantry = usePantry(settings);
+  const [makeListFor, setMakeListFor] = useState<string | null>(null);
+  const [listNotice, setListNotice] = useState<string | null>(null);
   const [planFor, setPlanFor] = useState<{ id: string; portions: number } | null>(null);
   const [planned, setPlanned] = useState<string | null>(null);
   const [lastMoment, setLastMoment] = useState<Moment>(readMoment);
@@ -164,7 +183,21 @@ export function RecipesPage(props: PageProps) {
 
   let content;
   const concept = route.view === "concept" ? concepts.find((entry) => entry.id === route.id) ?? null : null;
-  if (!recipes) {
+  if (route.view === "boodschappen") {
+    // Shown from the device at once: it never waits for the recipes or the server (BR-REC-73).
+    content = (
+      <>
+        <SectionNav active="boodschappen" navigate={navigate} />
+        {shopping.items ? (
+          <ShoppingList shopping={shopping} settings={settings} categoryOf={categoryOf} />
+        ) : (
+          <Panel title="Boodschappen" icon="check" resource={shopping.resource}>
+            <ResourceState loading={shopping.resource.loading} empty="De boodschappenlijst kon niet geladen worden." />
+          </Panel>
+        )}
+      </>
+    );
+  } else if (!recipes) {
     content = (
       <Panel title="Recepten" icon="pot" resource={resource} stale={stale}>
         {resource.notConfigured
@@ -298,14 +331,28 @@ export function RecipesPage(props: PageProps) {
   } else if (route.view === "maken") {
     content = (
       <Panel title="Wat kan ik maken?" icon="pot" resource={resource} stale={stale}>
-        <WhatCanIMake recipes={all} libraryKeys={nutrition.library.keys()} onOpen={(id) => navigate({ view: "detail", id })} onBack={() => navigate({ view: "lijst" })} />
+        <WhatCanIMake
+          recipes={all}
+          libraryKeys={nutrition.library.keys()}
+          pantry={pantry}
+          onPantry={(lijst) => settings.change([{ type: "setPantry", lijst }])}
+          onAddMissing={(recipe, ids) => addToList(shopping, contributionsFor([{ recipe, porties: recipe.porties?.waarde ?? 1, soort: "maken", datum: today, moment: null, ingredientIds: new Set(ids) }]), pantry, categoryOf)}
+          onOpen={(id) => navigate({ view: "detail", id })}
+          onBack={() => navigate({ view: "lijst" })}
+        />
       </Panel>
     );
   } else if (route.view === "week") {
     const monday = (route.week && mondayOfWeekKey(route.week)) || mondayOf(planning.today ?? today);
     content = (
       <>
-        <SectionNav active="week" onRecipes={() => navigate({ view: "lijst" })} onWeek={() => navigate({ view: "week", week: null })} />
+        <SectionNav active="week" navigate={navigate} />
+        {listNotice && (
+          <p className="recipe-help plan-planned" role="status">
+            {listNotice}{" "}
+            <button type="button" className="recipe-link-button" onClick={() => { setListNotice(null); navigate({ view: "boodschappen" }); }}>Naar de lijst</button>
+          </p>
+        )}
         {planning.items ? (
           <WeekPlanner
             planning={planning}
@@ -316,11 +363,24 @@ export function RecipesPage(props: PageProps) {
             onMoment={rememberMoment}
             onWeek={(next) => navigate({ view: "week", week: next === mondayOf(planning.today ?? today) ? null : weekKey(next) }, { replace: true })}
             onOpenRecipe={(id) => navigate({ view: "detail", id })}
+            onMakeList={() => { setListNotice(null); setMakeListFor(monday); }}
           />
         ) : (
           <Panel title="Week" icon="calendar" resource={planning.resource}>
             <ResourceState loading={planning.resource.loading} empty="De weekplanning kon niet geladen worden." />
           </Panel>
+        )}
+        {makeListFor && planning.items && (
+          <MakeListSheet
+            monday={makeListFor}
+            planItems={planning.items}
+            recipes={all}
+            shopping={shopping}
+            pantry={pantry}
+            categoryOf={categoryOf}
+            onDone={(message) => { setMakeListFor(null); setListNotice(message); }}
+            onClose={() => setMakeListFor(null)}
+          />
         )}
       </>
     );
@@ -341,6 +401,7 @@ export function RecipesPage(props: PageProps) {
           onEdit={() => navigate({ view: "bewerken", id: current.id })}
           onCook={(portions) => { setCookPortions(portions); navigate({ view: "koken", id: current.id }); }}
           onPlan={(portions) => { setPlanned(null); setPlanFor({ id: current.id, portions }); }}
+          onShop={(portions) => setPlanned(addToList(shopping, contributionsFor([{ recipe: current, porties: portions, soort: "recept", datum: today, moment: null }]), pantry, categoryOf))}
           onToggleFavorite={() => mutate({ type: "update", id: current.id, changes: { favoriet: !current.favoriet } }, `${current.favoriet ? "Geen favoriet meer" : "Favoriet"}: ${current.titel.waarde}`)}
           onRetryPhoto={() => void retryPhoto(current.id)}
           onMade={(score) => mutate({ type: "made", id: current.id, score, datum: belgianToday() }, `Gemaakt: ${current.titel.waarde}`)}
@@ -376,7 +437,7 @@ export function RecipesPage(props: PageProps) {
   } else {
     content = (
       <div className="recipe-stack">
-      <SectionNav active="lijst" onRecipes={() => navigate({ view: "lijst" })} onWeek={() => navigate({ view: "week", week: null })} />
+      <SectionNav active="lijst" navigate={navigate} />
       {concepts.length > 0 && (
         <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource}>
           <ul className="recipe-concepts">

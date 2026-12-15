@@ -17,8 +17,8 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | Release: NEVO eerst, winkels, vertaling | NEVO ook in `recepten/`, groenten en fruit eerst in NEVO, Open Food Facts eerst Delhaize/AH, Engelse ingrediënten naar het Nederlands | klaar (PR #42, zie §11) |
 | Release: nog te proberen, rustiger tags | Status gegeten/nog te proberen, score alleen na eten, laatst gemaakt en aantal keer, filterpaneel, één tagveld | zie §12 |
 | Release: eigen voedingswaarden | Ingrediënt koppelen met zelf ingegeven waarden per 100 g of per portie | klaar (PR #46, zie §13) |
-| v2 fase 1a: weekplanning | Week ma–zo, inplannen, verplaatsen, kopiëren, "Plan in" | zie §14 |
-| v2 fase 1b: boodschappenlijst | Samenvoegen, basisvoorraad, winkelcategorieën, offline, delen | gepland |
+| v2 fase 1a: weekplanning | Week ma–zo, inplannen, verplaatsen, kopiëren, "Plan in" | klaar (PR #47, zie §14) |
+| v2 fase 1b: boodschappenlijst | Samenvoegen, basisvoorraad, winkelcategorieën, offline, delen | zie §15 |
 | v2 fase 2: gezondere variant | Op vraag, AI-voorstel met zelf berekende macro's | gepland |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
@@ -32,6 +32,7 @@ Elke volgende fase start pas na akkoord van de eigenaar.
 - `recepten/ai-gebruik.json`: `{ "version": 1, "gebruik": [...] }`, de AI-teller per maand en de ingestelde maandlimiet (fase 5, zie §9).
 - `recepten/import/` of `recepten/` zelf: bestanden die je zelf uploadt, zoals de NEVO-tabel (fase 3; beide mappen sinds §11). De app leest ze alleen.
 - `recepten/weekplanning.json`: `{ "version": 1, "items": [...] }`, de weekplanning (v2, zie §14).
+- `recepten/boodschappen.json`: `{ "version": 1, "items": [...] }`, de boodschappenlijst, en `recepten/instellingen.json`: `{ "version": 1, "instellingen": [...] }`, de gedeelde basisvoorraad en je winkelcategorieën (v2, zie §15).
 - `recepten/fotos/<recept-id>-<willekeurig>.jpg|webp`: één gecomprimeerde foto per recept. Een nieuwe foto krijgt een nieuwe bestandsnaam; de oude wordt daarna verwijderd.
 - Elke wijziging is een commit op `main` van de data-repo (zoals Boeken). De app-repo blijft publiek en bevat geen receptdata.
 - Grote bestanden (> 1 MB) leest de backend via de git-blob-API, omdat de Contents API dan geen inhoud meer meestuurt.
@@ -795,4 +796,92 @@ Scenario: Toegang
 | Zonder netwerk | in de browser getest (verzoek afgebroken, daarna "Opnieuw proberen") |
 | Week kopiëren | `server/planning.test.js`, `src/recipes/planning.test.ts`; in de browser getest (twee keer kopiëren) |
 | Twee toestellen | `server/planning.test.js` (bewerkingen op de nieuwste versie) |
+| Toegang | `server/security.test.js` |
+
+## 15. v2 fase 1b – Boodschappenlijst
+
+Op vraag van de eigenaar: van de weekplanning een boodschappenlijst maken die ook in de winkel werkt, zonder netwerk en terwijl de gratis Render-server nog opstart. Keuzes van de eigenaar: "Maak boodschappenlijst" vult de lijst aan (niets dubbel); optionele ingrediënten komen met een label op de lijst; de app mag de lijst die op het toestel staat tonen voor de aanmelding bevestigd is.
+
+### Datamodel
+
+- `recepten/boodschappen.json` → `items`, één lijn per ingrediënt: `{ id, key, naam, categorie, categorieHerkomst: "geschat" | "handmatig", afgevinkt, gewijzigd, tijdstip, door, bijdragen: [...] }`. `key` is de genormaliseerde naam (`canonical()`, ajuin = ui); een zelf getypte lijn heeft `key: null` en wordt nooit samengevoegd. Een lijn bewaart haar **bijdragen**: `{ sleutel, soort: "planning" | "recept" | "maken" | "los", receptId, titel, datum, moment, hoeveelheid, eenheid, tekst, optioneel, omgerekend }`. De `sleutel` (soort + recept + dag + moment + ingrediënt) zorgt dat hetzelfde recept op dezelfde dag nooit twee keer meetelt.
+- `recepten/instellingen.json` → `instellingen`, kleine items: `{ id: "basisvoorraad", waarde: [...] }` en `{ id: "categorie:feta", waarde: "zuivel-eieren" }`.
+- Winkelcategorieën (vaste volgorde): groenten & fruit, vlees & vis, zuivel & eieren, brood, droge voeding, conserven, diepvries, kruiden & sauzen, overige.
+- Er is geen omzetting van bestaande data. De basisvoorraad van "Wat kan ik maken?" stond alleen in de browser; de eerste keer dat de server nog geen basisvoorraad heeft, neemt de app die van dit toestel over (anders de standaardlijst).
+
+**Routes** (sessie, origin en CSRF-token zoals elke schrijfactie; `server/shopping.js`):
+- `GET /api/recepten/boodschappen` en `POST /api/recepten/boodschappen/ops` met `{ operations: [...] }` (hoogstens 50, één commit): `add { item }`, `check { id, afgevinkt, tijdstip }`, `update { id, naam?, categorie?, tijdstip }`, `delete { id }`, `deleteMany { ids }`. Hoogstens 300 lijnen en 40 bijdragen per lijn.
+- `GET /api/recepten/instellingen` en `POST /api/recepten/instellingen/ops`: `setPantry { lijst }` (hoogstens 200), `setCategory { key, categorie | null }`.
+
+### Business rules
+
+- **BR-REC-69 – Maak boodschappenlijst.** In Week opent "Maak boodschappenlijst" een onderblad met de dagen van die week; de dagen met gerechten staan aangevinkt. Elk ingrediënt telt mee volgens de geplande porties (hoeveelheid × geplande porties ÷ porties van het recept). Een geschaalde hoeveelheid krijgt het label "omgerekend". Bij een bereik ("2–3") telt de bovengrens. In het receptdetail zet "Op boodschappenlijst" de ingrediënten voor de gekozen porties op de lijst, en in "Wat kan ik maken?" zet "Ontbrekende op lijst" alleen de ontbrekende, niet-optionele ingrediënten erop.
+- **BR-REC-70 – Aanvullen zonder dubbels.** De lijst wordt aangevuld, nooit vervangen. Een bijdrage die er al is (zelfde recept, dag, moment en ingrediënt), komt er niet nog eens bij, ook niet als die lijn al afgevinkt is. Een nieuw ingrediënt komt bij de niet-afgevinkte lijn met dezelfde naam; staat die lijn al in je kar, dan komt er een nieuwe lijn naast. Het onderblad zegt vooraf hoeveel ingrediënten en nieuwe lijnen erbij komen.
+- **BR-REC-71 – Optellen.** Per lijn: gewichten samen in g (kg vanaf 1000 g); volumes samen in ml (l vanaf 1000 ml), met el = 15 ml, tl = 5 ml en kl = 2,5 ml (dan "omgerekend"; alleen eetlepels blijven eetlepels); stuks, blikken, bossen… alleen per eenheid. Verschillende soorten blijven naast elkaar ("2 stuks + 100 g") en worden nooit in elkaar omgerekend. Een ingrediënt zonder hoeveelheid toont "zonder hoeveelheid". Families (kipfilet en kippendij) worden niet samengevoegd. Elke lijn toont waarvoor ze nodig is ("Soep (ma) · Curry (wo)") en "optioneel" als alle bijdragen optioneel zijn.
+- **BR-REC-72 – Winkelcategorie.** Eerst je eigen keuze voor dat ingrediënt, dan de NEVO-groep van de koppeling, dan een vaste woordenlijst, anders "overige". Een automatische categorie heet "geschat". Kies je bij een lijn een andere categorie, dan wordt die onthouden en geldt ze voortaan voor dat ingrediënt.
+- **BR-REC-73 – In de winkel.** Afvinken met één tik; een afgevinkte lijn zakt naar "In je kar". Wijzigingen staan meteen op het scherm, wachten op het toestel en gaan na 2 s samen in één commit (zoals BR-REC-66). De app is een web-app voor je beginscherm met een eigen service worker (`public/sw.js`): de app opent zonder netwerk, en wacht hoogstens 3 s op een slapende server. Gegevens (`/api/`) gaan nooit via die cache. Was je op dit toestel eerder aangemeld, dan toont `/recepten/boodschappen` de lijst van het toestel meteen, ook zonder bevestigde aanmelding ("Geen verbinding met de server" of "Je bent afgemeld"); wijzigingen wachten tot de server je sessie bevestigt. Afmelden wist de lijst, de week, de instellingen en de wachtrij van het toestel.
+- **BR-REC-74 – Twee toestellen.** Elke bewerking is klein en mag twee keer toekomen. Per lijn wint de laatste tik volgens het tijdstip op het toestel; verwijderen wint van afvinken. "Lijst leegmaken" en "Afgevinkte verwijderen" verwijderen alleen de lijnen die je op dat moment zag: wat een ander toestel intussen toevoegde, blijft staan.
+- **BR-REC-75 – Los item, leegmaken en delen.** "Iets toevoegen" zet een lijn zoals getypt ("2 rollen wc-papier") op de lijst, met een geschatte categorie. "Afgevinkte verwijderen" en "Lijst leegmaken" (met bevestiging) kun je 5 s ongedaan maken. "Delen" opent het deelmenu van de gsm met platte tekst per categorie, zonder wat in je kar zit; zonder deelmenu wordt de tekst gekopieerd.
+- **BR-REC-76 – Basisvoorraad.** De basisvoorraad staat op de server en geldt voor de boodschappenlijst en voor "Wat kan ik maken?". Wat erin staat, komt niet vanzelf op de lijst: het onderblad toont "Niet op de lijst (basisvoorraad)", en een tik voegt het toch toe.
+
+### Acceptatiecriteria
+
+```
+Scenario: Lijst uit de week
+  Given Soep (ma) met 200 g ui en Curry (wo) met 150 g ajuin
+  When ik "Maak boodschappenlijst" tik
+  Then staat er één lijn "ui 350 g" met "Soep (ma) · Curry (wo)"
+
+Scenario: Verschillende eenheden
+  Then worden "2 uien" en "100 g ui" één lijn "2 stuks + 100 g"
+  And worden "2 el olijfolie" en "100 ml olijfolie" "130 ml", met "omgerekend"
+
+Scenario: Porties
+  Given Lasagne voor 4 porties met 500 g gehakt, ingepland voor 2
+  Then staat er "gehakt 250 g", met "omgerekend"
+
+Scenario: Basisvoorraad
+  Given zout staat in de basisvoorraad
+  Then komt zout niet op de lijst
+  And kan ik het in het onderblad toch toevoegen
+
+Scenario: Nog eens maken
+  When ik "Maak boodschappenlijst" voor dezelfde dagen nog eens open
+  Then staat er "Alles staat al op de lijst" en blijven losse items staan
+
+Scenario: Categorie onthouden
+  When ik feta naar een andere categorie verplaats
+  Then staat feta de volgende keer meteen in die categorie
+
+Scenario: In de winkel zonder netwerk
+  Given ik opende de lijst eerder op dit toestel
+  When ik de app zonder netwerk open en 2 lijnen afvink
+  Then zie ik de lijst meteen en staat er "2 wijzigingen nog niet bewaard"
+  And zijn ze bewaard, in één commit, zodra de server weer antwoordt
+
+Scenario: Twee toestellen
+  When toestel A melk afvinkt terwijl toestel B brood toevoegt
+  Then blijven beide bewaard
+  And verwijdert "Lijst leegmaken" op A niet wat B intussen toevoegde
+
+Scenario: Delen
+  When ik "Delen" tik
+  Then opent het deelmenu met de lijst per categorie, of wordt ze gekopieerd
+
+Scenario: Toegang
+  Then weigeren de nieuwe schrijfroutes een verzoek zonder sessie, met een andere origin of zonder CSRF-token
+```
+
+**Dekking door tests (fase 1b)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| Lijst uit de week | `src/recipes/shopping.test.ts`; in de browser getest |
+| Verschillende eenheden, porties | `src/recipes/shopping.test.ts` (`quantityOf`, `contributionsFor`) |
+| Basisvoorraad | `src/recipes/shopping.test.ts`; in de browser getest (ook de eenmalige overname) |
+| Nog eens maken | `src/recipes/shopping.test.ts`, `server/shopping.test.js`; in de browser getest |
+| Categorie onthouden | `src/recipes/shopping.test.ts`, `server/shopping.test.js` (instellingen); in de browser getest |
+| In de winkel zonder netwerk | in de browser getest op de gebouwde app (service worker, offline herladen, daarna één commit, afgemeld) |
+| Twee toestellen | `server/shopping.test.js` (laatste tik wint, verwijderen wint, leegmaken met ids) |
+| Delen, leegmaken en ongedaan maken | `src/recipes/shopping.test.ts` (`shareText`); in de browser getest (klembord) |
 | Toegang | `server/security.test.js` |

@@ -32,7 +32,6 @@ export type PlanOperation =
   | { type: "delete"; id: string };
 
 export const PLAN_URL = "/api/recepten/week";
-export const MAX_BATCH = 50;
 
 // ---------- Dates ----------
 
@@ -142,38 +141,3 @@ export function nextPlanPortions(current: number, direction: 1 | -1) {
 
 export const PLAN_CACHE_KEY = "northstar.planning";
 export const PLAN_PENDING_KEY = "northstar.planning-pending";
-
-export interface PendingPlanOperation {
-  key: string;
-  operation: PlanOperation;
-}
-
-function read<T>(key: string, fallback: T): T {
-  try {
-    return (JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function write(key: string, value: unknown) {
-  try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage full or blocked: the planning still works in this session.
-  }
-}
-
-/** The last planning from the server, shown at once while Render wakes up. */
-export function loadPlanCache(): PlanData | null {
-  const value = read<PlanData | null>(PLAN_CACHE_KEY, null);
-  return value && Array.isArray(value.items) ? value : null;
-}
-export const savePlanCache = (data: PlanData) => write(PLAN_CACHE_KEY, data);
-
-export function loadPlanPending(): PendingPlanOperation[] {
-  const value = read<unknown>(PLAN_PENDING_KEY, []);
-  return Array.isArray(value) ? value.filter((entry): entry is PendingPlanOperation => typeof entry?.key === "string" && typeof entry?.operation?.type === "string") : [];
-}
-export const savePlanPending = (pending: PendingPlanOperation[]) => write(PLAN_PENDING_KEY, pending.length ? pending : null);

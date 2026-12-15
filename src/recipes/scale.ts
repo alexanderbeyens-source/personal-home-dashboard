@@ -32,7 +32,7 @@ export function formatAmount(value: number, unit: string | null) {
   return decimal.format(Math.round(value * 10) / 10);
 }
 
-const PLURALS: Record<string, string> = {
+export const PLURALS: Record<string, string> = {
   teentje: "teentjes", blik: "blikken", snufje: "snufjes", scheutje: "scheutjes", takje: "takjes", plak: "plakken",
   zakje: "zakjes", stengel: "stengels", kopje: "kopjes", pak: "pakken", bos: "bossen", stuk: "stuks",
 };
