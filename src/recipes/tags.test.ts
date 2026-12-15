@@ -116,6 +116,11 @@ describe("automatische tags", () => {
 });
 
 describe("wat kan ik maken", () => {
+  it("ajuin en ui zijn hetzelfde ingrediënt", () => {
+    expect(canonical("ajuinen")).toBe(canonical("ui"));
+    expect(canonical("rode ajuin")).toBe(canonical("rode ui"));
+  });
+
   const curry = recipe("Kipcurry", "400 g kippenborst\n2 paprika's\n1 ui\n200 g rijst\nzout\npeper");
   const salad = recipe("Salade", "1 paprika\n1 komkommer\n100 g feta");
   const dij = recipe("Kippendij met rijst", "400 g kippendij\n200 g basmatirijst\n1 courgette");

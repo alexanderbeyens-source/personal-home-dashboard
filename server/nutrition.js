@@ -126,7 +126,11 @@ export function parseNevoCsv(text) {
 // "gem" is how NEVO abbreviates "gemiddeld" (average): "Paprika rauw gem".
 const RAW = new Set(["rauw", "onbereid", "vers", "verse", "gemiddeld", "gem", "raw", "fresh"]);
 /** Belgian words NEVO (Dutch) names differently. */
-const BELGIAN = { look: "knoflook", selder: "selderij", witloof: "witlof", boontjes: "sperziebonen", pompelmoes: "grapefruit", "princessenbonen": "sperziebonen" };
+const BELGIAN = {
+  look: "knoflook", selder: "selderij", witloof: "witlof", boontjes: "sperziebonen", pompelmoes: "grapefruit", princessenbonen: "sperziebonen",
+  // Keep in step with BELGIAN_NL in src/recipes/translate.ts.
+  ajuin: "ui", ajuinen: "ui", ajuintje: "ui", ajuintjes: "ui", patat: "aardappel", patatten: "aardappel", hesp: "ham", confituur: "jam", kippenwit: "kipfilet",
+};
 /** NEVO groups of fresh produce: for these NEVO is the first choice (owner's decision). */
 export const PRODUCE_GROUPS = new Set(["Groente", "Fruit", "Aardappelen en knolgewassen", "Peulvruchten", "Kruiden en specerijen", "Noten en zaden"]);
 const PREPARED = new Set(["blik", "glas", "blikglas", "gekookt", "gebakken", "gefrituurd", "gegrild", "gestoofd", "bereid", "ingeblikt", "gedroogd", "gepaneerd", "gerookt", "diepvries", "cooked", "fried"]);

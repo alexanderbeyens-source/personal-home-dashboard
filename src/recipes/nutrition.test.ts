@@ -25,6 +25,21 @@ describe("ingredient keys", () => {
     expect(keyCandidates("eieren")).toContain("ei");
     expect(keyCandidates("olive oil")).toContain("olijfolie");
   });
+
+  it("Vlaamse woorden krijgen de Nederlandse sleutel, de eigen naam blijft een kandidaat", () => {
+    expect(preferredKey("ajuinen")).toBe("ui");
+    expect(preferredKey("rode ajuin")).toBe("rode ui");
+    expect(preferredKey("patatten")).toBe("aardappel");
+    expect(preferredKey("hesp")).toBe("ham");
+    // An existing link under "ajuinen" keeps working.
+    expect(keyCandidates("ajuinen")).toEqual(expect.arrayContaining(["ajuinen", "ui"]));
+    expect(preferredKey("patatjes")).not.toBe("aardappel");
+  });
+
+  it("een ajuin weegt als een ui", () => {
+    const [ingredient] = parseIngredients("2 ajuinen", () => "x", "bron");
+    expect(weightOf(ingredient, preferredKey(ingredient.naam.waarde), null)?.grams).toBe(300);
+  });
 });
 
 describe("weights", () => {

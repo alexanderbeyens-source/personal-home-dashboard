@@ -77,6 +77,9 @@ describe("NEVO first for fresh produce", () => {
     food("Peterselie vers", "Kruiden en specerijen"),
     food("Erwten kikker- blik/glas", "Peulvruchten", ["Kikkererwten blik/glas"]),
     food("Kikkererwten geroosterd leblebi Turks", "Hartige snacks en zoutjes"),
+    food("Ui rauw", "Groente", ["Uien rauw"]),
+    food("Ui rode rauw", "Groente"),
+    food("Frites bereid gem", "Aardappelen en knolgewassen", ["Patat bereid"]),
   ];
   const top = (query) => searchFoods(foods, query, 1)[0]?.food.naam;
   const sure = (query) => {
@@ -96,6 +99,14 @@ describe("NEVO first for fresh produce", () => {
     expect(sure("verse peterselie")).toBe("Peterselie vers");
     expect(sure("look")).toBe("Knoflook rauw");
     expect(matchScore("zoete aardappel", foods[6])).toBe(99);
+  });
+
+  it("kent Vlaamse woorden: ajuin is ui, patatten zijn aardappelen", () => {
+    expect(sure("ajuinen")).toBe("Ui rauw");
+    expect(sure("ajuin")).toBe("Ui rauw");
+    expect(top("rode ajuin")).toBe("Ui rode rauw");
+    expect(top("patatten")).toBe("Aardappelen rauw");
+    expect(top("ui")).toBe("Ui rauw");
   });
 });
 

@@ -8,7 +8,7 @@
 // silently showing too little.
 
 import type { Betrouwbaarheid, Food, Herkomst, LibraryEntry, MacroKey, Macros, Recipe, RecipeIngredient, Veld } from "../types";
-import { translateName } from "./translate";
+import { belgianName, translateName } from "./translate";
 
 export const MACRO_KEYS: MacroKey[] = ["kcal", "eiwit", "koolhydraten", "vet"];
 
@@ -59,7 +59,11 @@ export function keyCandidates(name: string): string[] {
   const candidates = [key, ...singularForms(last).map((form) => [...words.slice(0, -1), form].join(" "))];
   const english = translateName(name) ?? translateName(key);
   if (english) candidates.push(ingredientKey(english));
-  return [...new Set(candidates)];
+  // Flemish words ("ajuinen") under their Dutch name ("ui"), after the name itself, so an
+  // existing link under the Flemish name keeps working.
+  const flemish = belgianName(key);
+  if (flemish) candidates.push(ingredientKey(flemish));
+  return [...new Set(candidates.filter(Boolean))];
 }
 
 /** The Dutch library key for a name: the translation of an English name, else its own key. */
@@ -69,7 +73,9 @@ export function preferredKey(name: string): string | null {
   const key = ingredientKey(name);
   const translated = translateName(name) ?? translateName(key);
   const english = translated ? ingredientKey(translated) : null;
-  return english || (candidates.find((candidate) => PIECE_WEIGHTS[candidate] !== undefined || DENSITIES[candidate] !== undefined) ?? candidates[0]);
+  const flemish = belgianName(key);
+  if (english || flemish) return english || ingredientKey(flemish!);
+  return (candidates.find((candidate) => PIECE_WEIGHTS[candidate] !== undefined || DENSITIES[candidate] !== undefined) ?? candidates[0]);
 }
 
 // ---------- Weights ----------

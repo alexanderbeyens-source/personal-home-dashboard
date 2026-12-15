@@ -85,6 +85,8 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
           Zoek een voedingsmiddel voor "{ingredient.naam.waarde}"
           <input
             type="search" value={query} maxLength={80} autoComplete="off" enterKeyHint="search"
+            // The iPhone keyboard turns "ui" into "uit": a search term is not a sentence.
+            autoCorrect="off" autoCapitalize="none" spellCheck={false}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void search(); } }}
           />
