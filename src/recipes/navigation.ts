@@ -15,7 +15,9 @@ export type RecipeRoute =
   | { view: "bewerken"; id: string }
   | { view: "koken"; id: string }
   /** The week planning; week is "2026-W52", or null for the current week. */
-  | { view: "week"; week: string | null };
+  | { view: "week"; week: string | null }
+  /** The shopping list (v2, fase 1b). */
+  | { view: "boodschappen" };
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
@@ -26,6 +28,7 @@ export function parseRoute(pathname: string): RecipeRoute {
   if (path === "/recepten/wat-kan-ik-maken") return { view: "maken" };
   if (path === "/recepten/bulk") return { view: "bulk" };
   if (path === "/recepten/week") return { view: "week", week: null };
+  if (path === "/recepten/boodschappen") return { view: "boodschappen" };
   const week = /^\/recepten\/week\/(\d{4}-W\d{2})$/.exec(path);
   if (week) return { view: "week", week: week[1] };
   const concept = new RegExp(`^/recepten/concept/(${ID})(/aanvullen)?$`, "i").exec(path);
@@ -44,6 +47,7 @@ export function routePath(route: RecipeRoute) {
   if (route.view === "importeren") return "/recepten/importeren";
   if (route.view === "maken") return "/recepten/wat-kan-ik-maken";
   if (route.view === "bulk") return "/recepten/bulk";
+  if (route.view === "boodschappen") return "/recepten/boodschappen";
   if (route.view === "week") return route.week ? `/recepten/week/${route.week}` : "/recepten/week";
   if (route.view === "concept") return `/recepten/concept/${route.id}`;
   if (route.view === "aanvullen") return `/recepten/concept/${route.id}/aanvullen`;

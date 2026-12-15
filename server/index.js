@@ -951,6 +951,16 @@ async function routeApiUncached(url) {
     return recipesService.getPlan({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/recepten/boodschappen") {
+    requireRecipesConfig();
+    return recipesService.getShopping({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
+  if (url.pathname === "/api/recepten/instellingen") {
+    requireRecipesConfig();
+    return recipesService.getSettings({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
   if (url.pathname === "/api/recepten/ingredienten") {
     requireRecipesConfig();
     return recipesService.getLibrary({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1055,6 +1065,7 @@ async function serveStatic(pathname, response) {
       ".svg": "image/svg+xml",
       ".png": "image/png",
       ".ico": "image/x-icon",
+      ".webmanifest": "application/manifest+json",
     };
     response.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
     response.end(content);
@@ -1265,6 +1276,21 @@ async function handlePlanWrite(request, response, url) {
   try {
     requireRecipesConfig();
     return sendJson(response, 200, await recipesService.applyPlan(body.operations));
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+// The shopping list (boodschappen.json) and shared settings (instellingen.json): { operations: [...] }.
+const LIST_WRITES = { "/api/recepten/boodschappen/ops": "applyShopping", "/api/recepten/instellingen/ops": "applySettings" };
+
+async function handleListWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
+  if (!body) return;
+  if (!Array.isArray(body.operations)) return sendJson(response, 400, { error: "Geen wijzigingen ontvangen." });
+  try {
+    requireRecipesConfig();
+    return sendJson(response, 200, await recipesService[LIST_WRITES[url.pathname]](body.operations));
   } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
@@ -1561,6 +1587,10 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/recepten/week/ops") {
     return handlePlanWrite(request, response, url);
+  }
+
+  if (Object.hasOwn(LIST_WRITES, url.pathname)) {
+    return handleListWrite(request, response, url);
   }
 
   if (url.pathname === "/api/recepten/import") {

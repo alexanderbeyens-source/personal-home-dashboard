@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { serializeUsage, validateUsageEntry } from "./ai.js";
 import { localDate, parseScore } from "./books.js";
 import { applyPlanOperations, serializePlan, validatePlanItem } from "./planning.js";
+import { applySettingsOperations, applyShoppingOperations, serializeSettings, serializeShopping, validateSetting, validateShoppingItem } from "./shopping.js";
 
 // Recipes (tab Recepten) stored in the private data repository (northstar-data), next to
 // books.json: recepten/recepten.json for the recipes and recepten/fotos/ for compressed photos
@@ -596,6 +597,8 @@ const LIBRARY_FILE = { name: "ingredienten.json", key: "ingredienten", validate:
 const USAGE_FILE = { name: "ai-gebruik.json", key: "gebruik", validate: validateUsageEntry, serialize: serializeUsage };
 // The week planning (v2, fase 1a): see server/planning.js.
 const PLAN_FILE = { name: "weekplanning.json", key: "items", validate: validatePlanItem, serialize: serializePlan };
+const SHOPPING_FILE = { name: "boodschappen.json", key: "items", validate: validateShoppingItem, serialize: serializeShopping };
+const SETTINGS_FILE = { name: "instellingen.json", key: "instellingen", validate: validateSetting, serialize: serializeSettings };
 
 // ---------- Photos ----------
 
@@ -729,6 +732,26 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     })).value;
   }
 
+  const getShopping = (options) => getFile(SHOPPING_FILE, options);
+  const getSettings = (options) => getFile(SETTINGS_FILE, options);
+
+  /** A batch of shopping-list operations, one commit (BR-REC-69..75). */
+  async function applyShopping(operations) {
+    const nowIso = new Date(now()).toISOString();
+    return (await commitFile(SHOPPING_FILE, (list) => {
+      const result = applyShoppingOperations(list, operations, nowIso);
+      return { list: result.items, message: result.message };
+    })).value;
+  }
+
+  /** Pantry and remembered shop categories (BR-REC-72, BR-REC-76). */
+  async function applySettings(operations) {
+    return (await commitFile(SETTINGS_FILE, (list) => {
+      const result = applySettingsOperations(list, operations);
+      return { list: result.entries, message: result.message };
+    })).value;
+  }
+
   async function applyConcept(operation) {
     const nowIso = new Date(now()).toISOString();
     return (await commitFile(CONCEPTS_FILE, (list) => {
@@ -817,5 +840,5 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     change: async (change) => (await commitFile(USAGE_FILE, change)).value.gebruik,
   };
 
-  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, getPlan, applyPlan, listImportDir, readBlob, usage };
+  return { get, apply: commit, setPhoto, photo, getConcepts, applyConcept, getLibrary, applyLibrary, getPlan, applyPlan, getShopping, applyShopping, getSettings, applySettings, listImportDir, readBlob, usage };
 }

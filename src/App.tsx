@@ -14,6 +14,7 @@ import { EconomyPage } from "./pages/EconomyPage";
 import { NewsPage } from "./pages/NewsPage";
 import { SportPage } from "./pages/SportPage";
 import { WeatherPage } from "./pages/WeatherPage";
+import { DEVICE_KEYS, OFFLINE_USER_KEY, offlineStart, rememberOfflineUser } from "./offline";
 
 type AccessState =
   | { status: "loading" }
@@ -72,6 +73,7 @@ function App() {
         if (!csrf.csrfToken) throw new Error("Kon geen beveiligde aanmeldsessie starten.");
         if (!active) return;
         if (session?.user?.id) {
+          rememberOfflineUser(session.user);
           setAccess({ status: "authenticated", csrfToken: csrf.csrfToken, user: session.user });
         } else {
           setAccess({ status: "unauthenticated", csrfToken: csrf.csrfToken });
@@ -110,10 +112,31 @@ function App() {
         body: new URLSearchParams({ csrfToken, callbackUrl: window.location.origin }),
       });
       if (!response.ok) throw new Error("Afmelden mislukt. Probeer het opnieuw.");
+      // Signing out also removes the list, the week and unsaved changes from this device.
+      for (const key of [...DEVICE_KEYS, OFFLINE_USER_KEY]) {
+        try {
+          window.localStorage.removeItem(key);
+        } catch {
+          // Storage blocked: nothing was kept either.
+        }
+      }
       window.location.assign("/");
     } catch (error) {
       setSignOutError(error instanceof Error ? error.message : "Afmelden mislukt.");
     }
+  }
+
+  // The shopping list opens from this device while the server wakes up, without network, or after
+  // the session expired: it was already on this phone, and changes wait for a confirmed session
+  // (BR-REC-73). The server protects everything else as before.
+  const offline = access.status === "authenticated" ? null : offlineStart(currentPath());
+  if (offline) {
+    const banner = access.status === "unauthenticated"
+      ? <p className="offline-banner" role="status">Je bent afgemeld. Je wijzigingen blijven op dit toestel tot je <a href="/api/auth/signin">opnieuw aanmeldt</a>.</p>
+      : access.status === "error"
+        ? <p className="offline-banner" role="status">Geen verbinding met de server: je ziet de lijst die op dit toestel staat.</p>
+        : null;
+    return <>{banner}<Page user={offline} csrfToken="" signOutError={signOutError} onSignOut={signOut} /></>;
   }
 
   if (access.status === "loading") {
@@ -138,7 +161,7 @@ function App() {
     );
   }
 
-  return <Page user={access.user} csrfToken={access.csrfToken} signOutError={signOutError} onSignOut={signOut} />;
+  return <>{null}<Page user={access.user} csrfToken={access.csrfToken} signOutError={signOutError} onSignOut={signOut} /></>;
 }
 
 export default App;

@@ -25,6 +25,7 @@ import {
   type PlanItem,
 } from "./planning";
 import type { PlanningState } from "./usePlanning";
+import type { SyncedState } from "./useSyncedOps";
 
 const portionsLabel = (value: number) => `${formatNumber(value)} ${value === 1 ? "portie" : "porties"}`;
 const defaultPortions = (recipe: Recipe | undefined) => {
@@ -187,7 +188,7 @@ function EditSheet({ item, recipe, today, onSave, onDelete, onClose }: {
   );
 }
 
-export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMoment, onWeek, onOpenRecipe }: {
+export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMoment, onWeek, onOpenRecipe, onMakeList }: {
   planning: PlanningState;
   recipes: Recipe[];
   today: string;
@@ -196,6 +197,8 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMo
   onMoment: (moment: Moment) => void;
   onWeek: (monday: string) => void;
   onOpenRecipe: (id: string) => void;
+  /** "Maak boodschappenlijst" for this week (v2, fase 1b). */
+  onMakeList?: () => void;
 }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<PlanItem | null>(null);
@@ -254,6 +257,7 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMo
         })}
       </ol>
       <div className="plan-week-foot">
+        {onMakeList && <button type="button" className="button-primary" disabled={planned === 0} onClick={onMakeList}>Maak boodschappenlijst</button>}
         <button type="button" className="button-ghost" disabled={planned === 0} onClick={copyToNextWeek}>Kopieer naar volgende week</button>
       </div>
       {adding && (
@@ -285,7 +289,7 @@ export function WeekPlanner({ planning, recipes, today, monday, lastMoment, onMo
 }
 
 /** Saved, waiting or shown from the device (BR-REC-66). */
-export function PlanStatus({ planning }: { planning: PlanningState }) {
+export function PlanStatus({ planning }: { planning: Pick<SyncedState<unknown, unknown>, "error" | "pendingCount" | "retry" | "fromDevice" | "updatedAt"> }) {
   if (planning.error && planning.pendingCount > 0) {
     return (
       <p className="plan-status is-waiting" role="status">

@@ -1,0 +1,205 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLiveResource } from "../hooks/useLiveResource";
+import { newId } from "./recipes";
+
+// Shared offline queue for the week planning, the shopping list and the settings (BR-REC-66,
+// BR-REC-73): the server answer is kept on the device and shown at once (also while Render wakes
+// up), changes are shown immediately and kept in localStorage until the server has them. They go
+// out together after a short pause, and again on reconnect, every 30 s and when you return.
+
+const RETRY_MS = 30 * 1000;
+export const MAX_BATCH = 50;
+
+export interface Pending<O> {
+  key: string;
+  operation: O;
+}
+
+export interface SyncedData {
+  today: string;
+  stale: boolean;
+  updatedAt: string;
+}
+
+export function readStored<T>(key: string, fallback: T): T {
+  try {
+    return (JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeStored(key: string, value: unknown) {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full or blocked: everything still works in this session.
+  }
+}
+
+export function loadPending<O>(key: string): Pending<O>[] {
+  const value = readStored<unknown>(key, []);
+  return Array.isArray(value)
+    ? value.filter((entry): entry is Pending<O> => typeof entry?.key === "string" && typeof entry?.operation?.type === "string")
+    : [];
+}
+
+export interface SyncedConfig<D extends SyncedData, L, O> {
+  url: string;
+  cacheKey: string;
+  pendingKey: string;
+  /** The list in the server answer. */
+  list: (data: D) => L[] | undefined;
+  /** Shows unsaved operations the way the server applies them. */
+  apply: (list: L[], operations: O[]) => L[];
+  /** Pause before sending, so several taps become one commit. */
+  delay: number;
+  /** null while the session is not confirmed yet: changes wait on the device. */
+  csrfToken: string | null;
+}
+
+export function useSyncedOps<D extends SyncedData, L, O extends { type: string }>(config: SyncedConfig<D, L, O>) {
+  const { url, cacheKey, pendingKey, list, apply, delay, csrfToken } = config;
+  const resource = useLiveResource<D>(url, 5 * 60 * 1000, `${url}?refresh=1`);
+  // Started from the device before the session was confirmed: load again once it is.
+  const confirmed = Boolean(csrfToken);
+  const startedWithout = useRef(!confirmed);
+  const { refresh } = resource;
+  useEffect(() => {
+    if (confirmed && startedWithout.current) {
+      startedWithout.current = false;
+      void refresh();
+    }
+  }, [confirmed, refresh]);
+  const [saved, setSaved] = useState<D | null>(null);
+  const [cached] = useState<D | null>(() => {
+    const value = readStored<D | null>(cacheKey, null);
+    return value && Array.isArray(list(value)) ? value : null;
+  });
+  const [pending, setPending] = useState<Pending<O>[]>(() => loadPending<O>(pendingKey));
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pendingRef = useRef(pending);
+  const sendingRef = useRef(false);
+  const timer = useRef<number | null>(null);
+
+  useEffect(() => {
+    pendingRef.current = pending;
+    writeStored(pendingKey, pending.length ? pending : null);
+  }, [pending, pendingKey]);
+  useEffect(() => {
+    setSaved(null);
+  }, [resource.data]);
+
+  const fresh = saved ?? resource.data;
+  const base = fresh ?? cached;
+  useEffect(() => {
+    if (fresh) writeStored(cacheKey, fresh);
+  }, [fresh, cacheKey]);
+
+  const items = useMemo(() => {
+    const current = base ? list(base) : undefined;
+    return current ? apply(current, pending.map((entry) => entry.operation)) : null;
+  }, [base, pending, list, apply]);
+
+  const flush = useCallback(async () => {
+    if (!csrfToken || sendingRef.current || !pendingRef.current.length) return;
+    const batch = pendingRef.current.slice(0, MAX_BATCH);
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      const response = await fetch(`${url}/ops`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ operations: batch.map((entry) => entry.operation), csrfToken }),
+      });
+      const payload = (await response.json().catch(() => null)) as (D & { error?: string }) | null;
+      if (response.status === 401) window.dispatchEvent(new Event("northstar:session-expired"));
+      const keys = new Set(batch.map((entry) => entry.key));
+      if (response.ok && payload && Array.isArray(list(payload))) {
+        setSaved(payload);
+        setPending((current) => current.filter((entry) => !keys.has(entry.key)));
+        setError(null);
+      } else if (response.status === 400) {
+        // The server refused the change itself: retrying would never help.
+        setPending((current) => current.filter((entry) => !keys.has(entry.key)));
+        setError(`Een wijziging werd niet bewaard: ${payload?.error ?? "ongeldig"}`);
+      } else if (response.status === 401) {
+        setError("Nog niet bewaard: meld je opnieuw aan. Je wijzigingen blijven op dit toestel.");
+      } else {
+        setError(payload?.error ?? "Nog niet bewaard: de server is niet bereikbaar.");
+      }
+    } catch {
+      setError("Nog niet bewaard: geen verbinding. Het wordt opnieuw geprobeerd.");
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+    // More than one batch waiting, or a change made while sending.
+    if (pendingRef.current.length) schedule(RETRY_MS);
+  }, [csrfToken, url, list]);
+
+  const schedule = useCallback((wait: number) => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      void flush();
+    }, wait);
+  }, [flush]);
+
+  useEffect(() => {
+    const retry = () => {
+      if (pendingRef.current.length) void flush();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") retry();
+    };
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", onVisible);
+    const interval = window.setInterval(retry, RETRY_MS);
+    if (pendingRef.current.length) retry();
+    return () => {
+      window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(interval);
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    };
+  }, [flush]);
+
+  /** Applies operations at once and sends them after a short pause, together. */
+  const change = useCallback((operations: O[]) => {
+    if (!operations.length) return;
+    const entries = operations.map((operation) => ({ key: newId(), operation }));
+    pendingRef.current = [...pendingRef.current, ...entries];
+    setPending(pendingRef.current);
+    schedule(delay);
+  }, [schedule, delay]);
+
+  return {
+    resource,
+    items,
+    today: base?.today ?? null,
+    /** Shown from the device while the server has not answered yet. */
+    fromDevice: !fresh && cached !== null,
+    updatedAt: base?.updatedAt ?? null,
+    pendingCount: pending.length,
+    sending,
+    // Without a confirmed session nothing can be sent yet: say so instead of "Bewaren…".
+    error: error ?? (!csrfToken && pending.length ? "Ze wachten op dit toestel tot de server bereikbaar is." : null),
+    change,
+    retry: () => void flush(),
+  };
+}
+
+export type SyncedState<L, O> = {
+  items: L[] | null;
+  today: string | null;
+  fromDevice: boolean;
+  updatedAt: string | null;
+  pendingCount: number;
+  sending: boolean;
+  error: string | null;
+  change: (operations: O[]) => void;
+  retry: () => void;
+};

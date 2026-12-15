@@ -6,11 +6,12 @@ const STORAGE_KEY = "northstar.recepten.maken";
 
 interface Settings {
   selected: string[];
-  pantry: string[];
   minimum: number;
+  /** Only the old pantry of this browser, kept until it is moved to the server once (useSettings). */
+  pantry?: unknown[];
 }
 
-const DEFAULTS: Settings = { selected: [], pantry: DEFAULT_PANTRY, minimum: 3 };
+const DEFAULTS: Settings = { selected: [], minimum: 3 };
 
 /** Your choice is kept on this device, so it is there again next time (BR-REC-31). */
 function loadSettings(): Settings {
@@ -19,7 +20,8 @@ function loadSettings(): Settings {
     if (!stored) return DEFAULTS;
     const list = (value: unknown, fallback: string[]) => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string").slice(0, 100) : fallback);
     const minimum = typeof stored.minimum === "number" && stored.minimum >= 1 && stored.minimum <= 10 ? Math.round(stored.minimum) : DEFAULTS.minimum;
-    return { selected: list(stored.selected, []), pantry: list(stored.pantry, DEFAULT_PANTRY), minimum };
+    // The pantry that used to be stored here too is kept for the one-time move to the server (useSettings).
+    return { ...(Array.isArray(stored.pantry) ? { pantry: stored.pantry } : {}), selected: list(stored.selected, []), minimum };
   } catch {
     return DEFAULTS;
   }
@@ -77,9 +79,20 @@ function IngredientPicker({ label, values, suggestions, onChange, placeholder }:
   );
 }
 
-export function WhatCanIMake({ recipes, libraryKeys, onOpen, onBack }: { recipes: Recipe[]; libraryKeys: Iterable<string>; onOpen: (id: string) => void; onBack: () => void }) {
+export function WhatCanIMake({ recipes, libraryKeys, pantry, onPantry, onAddMissing, onOpen, onBack }: {
+  recipes: Recipe[];
+  libraryKeys: Iterable<string>;
+  /** The shared pantry (instellingen.json, BR-REC-76). */
+  pantry: string[];
+  onPantry: (pantry: string[]) => void;
+  /** "Ontbrekende op lijst": the missing ingredients of a recipe on the shopping list. */
+  onAddMissing?: (recipe: Recipe, ingredientIds: string[]) => string;
+  onOpen: (id: string) => void;
+  onBack: () => void;
+}) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const { selected, pantry, minimum } = settings;
+  const { selected, minimum } = settings;
+  const [added, setAdded] = useState<Record<string, string>>({});
   const update = (changes: Partial<Settings>) => setSettings((current) => ({ ...current, ...changes }));
 
   useEffect(() => {
@@ -112,9 +125,9 @@ export function WhatCanIMake({ recipes, libraryKeys, onOpen, onBack }: { recipes
       </div>
       <details className="recipe-pantry">
         <summary>Basisvoorraad ({pantry.length}): telt niet mee</summary>
-        <p className="recipe-help">Wat je altijd in huis hebt. Het telt niet als "heb je" en niet als "ontbreekt".</p>
-        <IngredientPicker label="Basisvoorraad" values={pantry} suggestions={suggestions} onChange={(values) => update({ pantry: values })} placeholder="bv. mosterd" />
-        <button type="button" className="button-ghost" onClick={() => update({ pantry: DEFAULT_PANTRY })}>Standaard terugzetten</button>
+        <p className="recipe-help">Wat je altijd in huis hebt. Het telt niet als "heb je" en niet als "ontbreekt", en komt niet vanzelf op de boodschappenlijst.</p>
+        <IngredientPicker label="Basisvoorraad" values={pantry} suggestions={suggestions} onChange={onPantry} placeholder="bv. mosterd" />
+        <button type="button" className="button-ghost" onClick={() => onPantry(DEFAULT_PANTRY)}>Standaard terugzetten</button>
       </details>
 
       <p className="visually-hidden" role="status" aria-live="polite">{selected.length ? `${results.length} recepten` : ""}</p>
@@ -144,6 +157,9 @@ export function WhatCanIMake({ recipes, libraryKeys, onOpen, onBack }: { recipes
                   {shown("heb", true).concat(shown("bijna", true)).map((name) => <li key={`opt-${name}`} className="is-heb"><span aria-hidden="true">✓</span> {name} <small>(optioneel)</small></li>)}
                   {shown("mist", true).map((name) => <li key={`optmist-${name}`} className="is-optional"><span aria-hidden="true">–</span> {name} <small>(optioneel, ontbreekt)</small></li>)}
                 </ul>
+                {onAddMissing && match.missing > 0 && (added[match.recipe.id]
+                  ? <p className="recipe-help" role="status">{added[match.recipe.id]}</p>
+                  : <button type="button" className="button-ghost recipe-make-shop" onClick={() => setAdded((current) => ({ ...current, [match.recipe.id]: onAddMissing(match.recipe, match.ingredients.filter((entry) => entry.state === "mist" && !entry.ingredient.optioneel).map((entry) => entry.ingredient.id)) }))}>Ontbrekende op lijst</button>)}
               </li>
             );
           })}
