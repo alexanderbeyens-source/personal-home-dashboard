@@ -7,6 +7,7 @@ import { formatMinutes, sourceLabel, statusLabel } from "./recipes";
 import { tagLabel } from "./tags";
 import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor } from "./scale";
 import type { PhotoStatus } from "./useRecipes";
+import { incompleteNotes, missingMacros } from "./nutrition";
 
 const MACROS: { key: MacroKey; label: string; unit: string }[] = [
   { key: "kcal", label: "Energie", unit: "kcal" },
@@ -71,6 +72,10 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
     if (!entry) return [];
     return [entry.bron.type === "nevo" ? `NEVO-online${entry.bron.versie ? ` ${entry.bron.versie}` : ""}, RIVM` : entry.bron.type === "off" ? "Open Food Facts" : "eigen waarden"];
   }))];
+  // BR-REC-61: a calculated total that misses an ingredient's value says which one; an own value per portion is complete.
+  const missing = library && calculated ? missingMacros(recipe.ingredienten, library) : null;
+  if (missing) for (const macro of MACROS) if (perPortion?.[macro.key]?.herkomst === "handmatig") missing[macro.key] = [];
+  const incomplete = missing ? incompleteNotes(missing, MACROS.filter((macro) => perPortion && !perPortion[macro.key]).map((macro) => macro.key)) : [];
   const time = recipe.tijden.totaal ?? recipe.tijden.voorbereiding;
   const status = statusLabel(recipe, today);
 
@@ -194,6 +199,7 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
             </table>
             </div>
             {sharedOrigin && (sharedOrigin.herkomst === "geschat" || sharedOrigin.herkomst === "omgerekend") && <p className="recipe-macro-note">Herkomst: <HerkomstLabel value={sharedOrigin} /></p>}
+            {incomplete.length > 0 && <p className="recipe-macro-note">{incomplete.join(" ")}</p>}
             {calculated && (
               <p className="recipe-macro-note">
                 {recipe.macros.dekking !== null && <>Berekend op {Math.round(recipe.macros.dekking * 100)} % van het gewicht van de ingrediënten{recipe.macros.dekking < 1 ? "; de rest is niet gekoppeld en telt niet mee" : ""}. </>}

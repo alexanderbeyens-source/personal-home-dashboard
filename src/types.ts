@@ -811,6 +811,13 @@ export interface LibraryEntry {
   /** g per ml, for volumes. */
   dichtheid: number | null;
   gewijzigd: string | null;
+  /** Own values as typed (bron "handmatig"): per 100 g or per portion of the product (BR-REC-58). */
+  invoer?: {
+    basis: "100g" | "portie";
+    portieGram: number | null;
+    portieNaam: string | null;
+    waarden: Record<MacroKey, number | null>;
+  };
 }
 
 export interface IngredientLibraryData {

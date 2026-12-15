@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryEntry } from "../types";
-import { computeMacros, entryFromFood, ingredientKey, keyCandidates, libraryResolver, preferredKey, recipeMacros, weightOf, withLinks } from "./nutrition";
+import { computeMacros, entryFromFood, entryFromManual, incompleteNotes, ingredientKey, manualSummary, missingMacros, keyCandidates, libraryResolver, preferredKey, recipeMacros, weightOf, withLinks } from "./nutrition";
 import { parseIngredients } from "./units";
 
 // Test values per 100 g (not NEVO data).
@@ -126,5 +126,49 @@ describe("computeMacros", () => {
   it("maakt een bibliotheekregel van een gekozen voedingsmiddel", () => {
     const food = { bron: "off" as const, code: "123456", naam: "Pesto", merk: "Merk", groep: null, synoniemen: [], per100g: { kcal: 450, eiwit: 5, koolhydraten: 6, vet: 45 } };
     expect(entryFromFood("pesto", food, "2099")).toMatchObject({ key: "pesto", bron: { type: "off", naam: "Pesto (Merk)", versie: null } });
+  });
+});
+
+describe("eigen waarden (BR-REC-56..62)", () => {
+  const wrap = entryFromManual("wrap", { basis: "portie", portieGram: 60, portieNaam: "1 wrap", waarden: { kcal: 180, eiwit: 5, koolhydraten: null, vet: null } }, 60);
+
+  it("rekent een portie om naar per 100 g en beschrijft wat je typte", () => {
+    expect(wrap.per100g).toEqual({ kcal: 300, eiwit: 8.333, koolhydraten: null, vet: null });
+    expect(wrap.bron.type).toBe("handmatig");
+    expect(manualSummary(wrap)).toBe("180 kcal per 1 wrap (60 g)");
+    const pesto = entryFromManual("pesto", { basis: "100g", portieGram: null, portieNaam: null, waarden: { kcal: 450, eiwit: null, koolhydraten: null, vet: null } }, null);
+    expect(manualSummary(pesto)).toBe("450 kcal/100 g");
+  });
+
+  it("Scenario: 2 wraps tellen 120 g en 360 kcal; koolhydraten en vet zijn onvolledig", () => {
+    const library = new Map([["wrap", wrap]]);
+    const list = ingredients("2 wraps");
+    const result = computeMacros(list, libraryResolver(library));
+    expect(result.gram).toBe(120);
+    expect(result.totaal?.kcal).toBe(360);
+    expect(result.ontbrekend).toEqual({ kcal: [], eiwit: [], koolhydraten: ["wrap"], vet: ["wrap"] });
+    expect(result.betrouwbaarheid).toBe("laag");
+    // No ingredient has carbs or fat: unknown, not 0.
+    expect(result.zonderWaarde).toEqual(["koolhydraten", "vet"]);
+    const macros = recipeMacros(result, 2);
+    expect(macros.perPortie?.koolhydraten).toBeNull();
+    expect(macros.perPortie?.kcal?.waarde).toBe(180);
+    const stored = withLinks(list, result);
+    expect(missingMacros(stored, library).vet).toEqual(["wrap"]);
+    expect(missingMacros(stored, library).kcal).toEqual([]);
+    expect(incompleteNotes(result.ontbrekend)).toEqual(["Koolhydraten onvolledig · zonder wrap.", "Vet onvolledig · zonder wrap."]);
+  });
+
+  it("Scenario: 50 g pesto telt 225 kcal", () => {
+    const pesto = entryFromManual("pesto", { basis: "100g", portieGram: null, portieNaam: null, waarden: { kcal: 450, eiwit: 5, koolhydraten: 6, vet: 45 } }, null);
+    const result = computeMacros(ingredients("50 g pesto"), libraryResolver(new Map([["pesto", pesto]])));
+    expect(result.totaal?.kcal).toBe(225);
+    expect(result.ontbrekend.eiwit).toEqual([]);
+  });
+
+  it("Scenario: eigen waarden vervangen de NEVO-koppeling onder dezelfde sleutel", () => {
+    const own = entryFromManual("ui", { basis: "100g", portieGram: null, portieNaam: null, waarden: { kcal: 40, eiwit: 1, koolhydraten: 8, vet: 0 } }, null);
+    const library = new Map(LIBRARY).set("ui", own);
+    expect(computeMacros(ingredients("100 g ui"), libraryResolver(library)).totaal?.kcal).toBe(40);
   });
 });

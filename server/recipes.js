@@ -477,7 +477,10 @@ export function validateLibraryEntry(input) {
   if (!LIBRARY_KEY.test(key)) throw badRequest("Ongeldige ingrediëntsleutel.");
   const bron = isRecord(input.bron) ? input.bron : {};
   if (!LIBRARY_SOURCES.includes(bron.type)) throw badRequest("Ongeldige bron van de voedingswaarden.");
-  const per100g = isRecord(input.per100g) ? input.per100g : {};
+  // Own values (BR-REC-56..58): what was typed is kept, and per 100 g is computed here.
+  // An older own entry without "invoer" keeps its stored per-100 g values.
+  const invoer = bron.type === "handmatig" && !empty(input.invoer) ? validateManualInput(input.invoer) : null;
+  const per100g = invoer ? manualPer100g(invoer) : isRecord(input.per100g) ? input.per100g : {};
   const macros = Object.fromEntries(MACRO_KEYS.map((macro) => [macro, amount(per100g[macro], `Voedingswaarde ${macro}`, macro === "kcal" ? 950 : 100)]));
   if (Object.values(macros).every((value) => value === null)) throw badRequest("Een gekoppeld ingrediënt heeft voedingswaarden nodig.");
   return {
@@ -490,7 +493,43 @@ export function validateLibraryEntry(input) {
     stukgewicht: amount(input.stukgewicht, "Gewicht per stuk", 10000),
     dichtheid: empty(input.dichtheid) ? null : number(input.dichtheid, "Dichtheid", { min: 0.1, max: 3 }),
     gewijzigd: isoOrNull(input.gewijzigd),
+    ...(invoer ? { invoer } : {}),
   };
+}
+
+const MACRO_NAMES = { kcal: "kcal", eiwit: "Eiwit", koolhydraten: "Koolhydraten", vet: "Vet" };
+
+/** Own values as typed: per 100 g or per portion of the product (with its weight). kcal is required. */
+function validateManualInput(input) {
+  if (!isRecord(input)) throw badRequest("Geef de eigen voedingswaarden in.");
+  if (input.basis !== "100g" && input.basis !== "portie") throw badRequest("Kies per 100 g of per portie.");
+  const portion = input.basis === "portie";
+  const portieGram = portion ? number(input.portieGram, "Gewicht van een portie", { min: 0.1, max: 5000 }) : null;
+  const waarden = isRecord(input.waarden) ? input.waarden : {};
+  const values = Object.fromEntries(MACRO_KEYS.map((macro) => {
+    if (empty(waarden[macro])) return [macro, null];
+    return [macro, number(waarden[macro], MACRO_NAMES[macro], { min: 0, max: macro === "kcal" ? 50000 : 5000 })];
+  }));
+  if (values.kcal === null) throw badRequest("kcal is verplicht.");
+  const result = { basis: input.basis, portieGram, portieNaam: portion ? text(input.portieNaam, "Naam van de portie", 60) : null, waarden: values };
+  const per100 = manualPer100g(result);
+  if (per100.kcal > 950) throw badRequest("Meer dan 950 kcal per 100 g kan niet: kijk het getal of het gewicht na.");
+  for (const macro of ["eiwit", "koolhydraten", "vet"]) {
+    if (per100[macro] !== null && per100[macro] > 100) throw badRequest(`${MACRO_NAMES[macro]}: meer dan 100 g per 100 g kan niet.`);
+  }
+  if (["eiwit", "koolhydraten", "vet"].reduce((sum, macro) => sum + (per100[macro] ?? 0), 0) > 100.5) {
+    throw badRequest("Eiwit, koolhydraten en vet samen zijn meer dan 100 g per 100 g: kijk de getallen na.");
+  }
+  return result;
+}
+
+/** Per 100 g from the typed values; the client uses the same rule (entryFromManual). */
+export function manualPer100g(invoer) {
+  const factor = invoer.basis === "portie" ? 100 / invoer.portieGram : 1;
+  return Object.fromEntries(MACRO_KEYS.map((macro) => {
+    const value = invoer.waarden[macro];
+    return [macro, value === null ? null : Math.round(value * factor * 1000) / 1000];
+  }));
 }
 
 /** set (one or more entries, replacing the same key) and delete. */

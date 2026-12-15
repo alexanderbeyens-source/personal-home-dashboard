@@ -1878,3 +1878,12 @@ h2 .recipe-origin { font-size: 13px; vertical-align: middle; }
   .recipe-import-step:first-child > .button-primary { min-height: 44px; }
 }
 .recipe-stack { display: grid; gap: var(--gap); }
+
+/* Own nutrition values in the linker (docs/recepten.md §13). */
+.recipe-linker-own { justify-self: start; }
+.recipe-linker-manual { display: grid; gap: 10px; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+.recipe-linker-manual legend { padding: 0 4px; font-size: 14px; font-weight: 600; color: var(--text); }
+.recipe-linker-manual .recipe-segmented { max-width: 320px; }
+.recipe-linker-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.recipe-linker-fields label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.recipe-linker-actions { display: flex; flex-wrap: wrap; gap: 8px; }

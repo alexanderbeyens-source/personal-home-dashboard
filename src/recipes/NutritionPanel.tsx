@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import type { Food, FoodSearchResult, LibraryEntry, RecipeIngredient } from "../types";
+import type { Food, FoodSearchResult, LibraryEntry, MacroKey, RecipeIngredient } from "../types";
 import { formatNumber } from "./scale";
-import { MACRO_KEYS, entryFromFood, preferredKey, sourceName, type IngredientStatus, type MacroResult } from "./nutrition";
+import { MACRO_KEYS, entryFromFood, entryFromManual, incompleteNotes, manualSummary, preferredKey, sourceName, type IngredientStatus, type MacroResult, type ManualInput } from "./nutrition";
 import { herkomstLabel } from "./recipes";
 import { searchFoods, type NutritionState } from "./useNutrition";
 
@@ -12,7 +12,97 @@ function foodLine(food: Food) {
   return values.join(" · ");
 }
 
-/** Search NEVO and Open Food Facts for one ingredient and link the chosen food. */
+const MANUAL_FIELDS: { key: MacroKey; label: string }[] = [
+  { key: "kcal", label: "kcal" },
+  { key: "eiwit", label: "Eiwit (g)" },
+  { key: "koolhydraten", label: "Koolhydraten (g)" },
+  { key: "vet", label: "Vet (g)" },
+];
+
+const shown = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value).replace(".", ","));
+/** "" → null (empty is not 0, BR-REC-57); anything that is not a number → NaN. */
+const parsed = (value: string) => (value.trim() ? Number(value.trim().replace(",", ".")) : null);
+
+/** Own values per 100 g or per portion of the product (BR-REC-56..60). */
+function ManualForm({ current, pieceUnit, piece, onPiece, busy, onSave, onCancel }: {
+  current: LibraryEntry | null;
+  pieceUnit: boolean;
+  /** The "Gewicht per stuk" field of the linker, shown here unless 1 piece is 1 portion. */
+  piece: string;
+  onPiece: (value: string) => void;
+  busy: boolean;
+  onSave: (invoer: ManualInput, pieceIsPortion: boolean) => string | null;
+  onCancel: () => void;
+}) {
+  const typed = current?.bron.type === "handmatig" ? current.invoer : undefined;
+  const [basis, setBasis] = useState<ManualInput["basis"]>(typed?.basis ?? "100g");
+  const [gram, setGram] = useState(shown(typed?.portieGram));
+  const [name, setName] = useState(typed?.portieNaam ?? "");
+  const [values, setValues] = useState<Record<MacroKey, string>>(() => Object.fromEntries(MANUAL_FIELDS.map(({ key }) => [key, shown(typed?.waarden[key])])) as Record<MacroKey, string>);
+  // "1 stuk = 1 portie": on by default when no own piece weight is known yet (BR-REC-60).
+  const [pieceIsPortion, setPieceIsPortion] = useState(!current?.stukgewicht || (typed?.basis === "portie" && typed.portieGram === current.stukgewicht));
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+
+  function submit() {
+    const waarden = Object.fromEntries(MANUAL_FIELDS.map(({ key }) => [key, parsed(values[key])])) as Record<MacroKey, number | null>;
+    if (waarden.kcal === null) return setError("kcal is verplicht. Eiwit, koolhydraten en vet mag je leeg laten.");
+    const wrong = MANUAL_FIELDS.find(({ key }) => waarden[key] !== null && (!Number.isFinite(waarden[key]) || waarden[key]! < 0));
+    if (wrong) return setError(`${wrong.label}: geef een getal, bv. 12,5.`);
+    const portieGram = basis === "portie" ? parsed(gram) : null;
+    if (basis === "portie" && (portieGram === null || !Number.isFinite(portieGram) || portieGram <= 0 || portieGram > 5000)) {
+      return setError("Geef het gewicht van één portie in gram; het staat op de verpakking.");
+    }
+    setError(onSave({ basis, portieGram, portieNaam: basis === "portie" ? name.trim().slice(0, 60) || null : null, waarden }, basis === "portie" && pieceUnit && pieceIsPortion));
+  }
+
+  return (
+    <fieldset className="recipe-linker-manual">
+      <legend>Eigen voedingswaarden</legend>
+      <div className="recipe-segmented" role="radiogroup" aria-label="Waarden gelden">
+        <button type="button" role="radio" aria-checked={basis === "100g"} className={basis === "100g" ? "is-active" : undefined} onClick={() => setBasis("100g")}>Per 100 g</button>
+        <button type="button" role="radio" aria-checked={basis === "portie"} className={basis === "portie" ? "is-active" : undefined} onClick={() => setBasis("portie")}>Per portie</button>
+      </div>
+      {basis === "portie" && (
+        <div className="recipe-linker-fields">
+          <label htmlFor={`${id}-gram`}>Gewicht van 1 portie (g)
+            <input id={`${id}-gram`} inputMode="decimal" value={gram} maxLength={7} placeholder="bv. 60" onChange={(event) => { setGram(event.target.value); setError(null); }} />
+          </label>
+          <label htmlFor={`${id}-name`}>Naam van de portie (optioneel)
+            <input id={`${id}-name`} value={name} maxLength={60} placeholder="bv. 1 wrap" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setName(event.target.value)} />
+          </label>
+        </div>
+      )}
+      <div className="recipe-linker-fields">
+        {MANUAL_FIELDS.map(({ key, label }) => (
+          <label key={key} htmlFor={`${id}-${key}`}>{label}{key === "kcal" ? " *" : ""}
+            <input
+              id={`${id}-${key}`} inputMode="decimal" value={values[key]} maxLength={7} required={key === "kcal"}
+              onChange={(event) => { setValues({ ...values, [key]: event.target.value }); setError(null); }}
+            />
+          </label>
+        ))}
+      </div>
+      {basis === "portie" && pieceUnit && (
+        <label className="recipe-check"><input type="checkbox" checked={pieceIsPortion} onChange={(event) => setPieceIsPortion(event.target.checked)} /> 1 stuk = 1 portie</label>
+      )}
+      {pieceUnit && !(basis === "portie" && pieceIsPortion) && (
+        <label className="recipe-linker-piece" htmlFor={`${id}-piece`}>
+          Gewicht per stuk (g)
+          <input id={`${id}-piece`} inputMode="decimal" value={piece} maxLength={6} placeholder="bv. 150" onChange={(event) => { onPiece(event.target.value); setError(null); }} />
+        </label>
+      )}
+      <p className="recipe-help">* Verplicht. Laat leeg wat je niet weet: leeg is niet 0. Dit geldt voor elk recept met dit ingrediënt en vervangt een koppeling met NEVO of Open Food Facts.</p>
+      {error && <p className="book-error" role="alert">{error}</p>}
+      <div className="recipe-linker-actions">
+        <button className="button-primary" type="button" onClick={submit} disabled={busy}>{busy ? "Bewaren…" : "Bewaar eigen waarden"}</button>
+        <button className="button-ghost" type="button" onClick={onCancel} disabled={busy}>Terug naar zoeken</button>
+      </div>
+    </fieldset>
+  );
+}
+
+/** Search NEVO and Open Food Facts for one ingredient and link the chosen food, or enter own values. */
 function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeIngredient; status: IngredientStatus; nutrition: NutritionState; onDone: () => void }) {
   // A new link is stored under the Dutch name; an existing one keeps its key.
   const key = status.state === "gekoppeld" || status.state === "gewicht-onbekend" ? status.key : preferredKey(ingredient.naam.waarde) ?? ("key" in status ? status.key : "");
@@ -24,6 +114,7 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
   const current = "entry" in status ? status.entry : null;
   const [piece, setPiece] = useState(current?.stukgewicht ? String(current.stukgewicht).replace(".", ",") : "");
   const pieceId = useId();
+  const [manual, setManual] = useState(current?.bron.type === "handmatig");
 
   async function search(alsOff = false) {
     if (query.trim().length < 2) return setError("Geef minstens twee letters.");
@@ -39,6 +130,7 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
   }
 
   useEffect(() => {
+    if (manual) return;
     void search();
     // Search once for the ingredient name when the linker opens.
   }, []);
@@ -66,6 +158,13 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
     }
   }
 
+  function saveManual(invoer: ManualInput, pieceIsPortion: boolean): string | null {
+    const weight = pieceIsPortion ? invoer.portieGram : pieceUnit ? pieceWeight() : current?.stukgewicht ?? null;
+    if (weight === false) return null;
+    void save(entryFromManual(key || query.trim().toLowerCase(), invoer, weight));
+    return null;
+  }
+
   function choose(food: Food) {
     const weight = pieceWeight();
     if (weight === false) return;
@@ -91,20 +190,25 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void search(); } }}
           />
         </label>
-        <button className="button-ghost" type="button" onClick={() => void search()} disabled={busy}>{busy ? "Zoeken…" : "Zoeken"}</button>
+        <button className="button-ghost" type="button" onClick={() => { setManual(false); void search(); }} disabled={busy}>{busy && !manual ? "Zoeken…" : "Zoeken"}</button>
       </div>
-      {pieceUnit && (
+      {manual ? (
+        <ManualForm current={current} pieceUnit={pieceUnit} piece={piece} onPiece={(value) => { setPiece(value); setError(null); }} busy={busy} onSave={saveManual} onCancel={() => { setManual(false); if (!result) void search(); }} />
+      ) : (
+        <button className="button-ghost recipe-linker-own" type="button" onClick={() => setManual(true)}>Niet gevonden? Zelf waarden ingeven</button>
+      )}
+      {pieceUnit && !manual && (
         <label className="recipe-linker-piece" htmlFor={pieceId}>
           Gewicht per stuk (g)
           <input id={pieceId} inputMode="decimal" value={piece} maxLength={6} placeholder="bv. 150" onChange={(event) => setPiece(event.target.value)} />
         </label>
       )}
-      {current && pieceUnit && (
+      {current && pieceUnit && !manual && (
         <button className="button-ghost" type="button" disabled={busy} onClick={() => { const weight = pieceWeight(); if (weight !== false) void save({ ...current, stukgewicht: weight }); }}>
           Alleen het gewicht per stuk bewaren
         </button>
       )}
-      {groups.map((group) => (
+      {!manual && groups.map((group) => (
         <div key={group.title} className="recipe-linker-group">
           <h4>{group.title}</h4>
           {group.foods && group.foods.length ? (
@@ -136,12 +240,14 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
 function statusText(status: IngredientStatus | undefined) {
   if (!status || status.state === "zonder-hoeveelheid") return { tone: "is-muted", text: "zonder hoeveelheid, telt niet mee" };
   if (status.state === "niet-gekoppeld") return { tone: "is-open", text: "niet gekoppeld" };
-  if (status.state === "gewicht-onbekend") return { tone: "is-open", text: `${status.entry.bron.naam ?? status.entry.naam} · gewicht onbekend` };
+  if (status.state === "gewicht-onbekend") return { tone: "is-open", text: `${status.entry.bron.type === "handmatig" ? `Eigen waarden · ${manualSummary(status.entry) ?? status.entry.naam}` : status.entry.bron.naam ?? status.entry.naam} · gewicht onbekend` };
   const weight = status.weight;
+  // Own values: what was typed instead of a food name (BR-REC-62).
+  const name = status.entry.bron.type === "handmatig" ? `Eigen waarden · ${manualSummary(status.entry) ?? status.entry.naam}` : `${status.entry.bron.naam ?? status.entry.naam} · ${sourceName(status.entry)}`;
   const label = herkomstLabel({ herkomst: weight.herkomst, betrouwbaarheid: weight.betrouwbaarheid });
   return {
     tone: status.automatisch ? "is-auto" : "is-linked",
-    text: `${status.entry.bron.naam ?? status.entry.naam} · ${sourceName(status.entry)} · ${weight.grams === 0 ? "telt niet mee" : `${formatNumber(weight.grams)} g${weight.herkomst === "geschat" || weight.herkomst === "omgerekend" ? ` (${label})` : ""}`}${status.automatisch ? " · automatisch gekoppeld" : ""}`,
+    text: `${name} · ${weight.grams === 0 ? "telt niet mee" : `${formatNumber(weight.grams)} g${weight.herkomst === "geschat" || weight.herkomst === "omgerekend" ? ` (${label})` : ""}`}${status.automatisch ? " · automatisch gekoppeld" : ""}`,
   };
 }
 
@@ -156,6 +262,8 @@ export function NutritionPanel({ ingredients, result, portions, nutrition }: { i
   // Ingredients whose weight is unknown are left out of the coverage too: say so.
   const unweighed = [...result.status.values()].filter((status) => status.state === "gewicht-onbekend" || (status.state === "niet-gekoppeld" && !status.weight)).length;
   const divide = portions && portions > 0 ? portions : null;
+  // BR-REC-61: a total that misses an ingredient's value says so, and which one.
+  const incomplete = incompleteNotes(result.ontbrekend, result.zonderWaarde);
   return (
     <section className="book-wide recipe-nutrition" aria-labelledby="recipe-nutrition-title">
       <h3 id="recipe-nutrition-title">Voedingswaarden</h3>
@@ -189,8 +297,9 @@ export function NutritionPanel({ ingredients, result, portions, nutrition }: { i
           <>
             <p>
               <strong>{divide ? "Per portie" : "Totaal"}:</strong>{" "}
-              {MACRO_KEYS.map((macro) => `${formatNumber(Math.round((totals[macro] / (divide ?? 1)) * (macro === "kcal" ? 1 : 10)) / (macro === "kcal" ? 1 : 10))} ${macro === "kcal" ? "kcal" : `g ${MACRO_LABELS[macro]}`}`).join(" · ")}
+              {MACRO_KEYS.map((macro) => result.zonderWaarde.includes(macro) ? `${macro === "kcal" ? "kcal" : MACRO_LABELS[macro]} onbekend` : `${formatNumber(Math.round((totals[macro] / (divide ?? 1)) * (macro === "kcal" ? 1 : 10)) / (macro === "kcal" ? 1 : 10))} ${macro === "kcal" ? "kcal" : `g ${MACRO_LABELS[macro]}`}${result.ontbrekend[macro].length ? " (onvolledig)" : ""}`).join(" · ")}
             </p>
+            {incomplete.length > 0 && <p className="recipe-muted">{incomplete.join(" ")}</p>}
             <p className="recipe-muted">
               {result.dekking !== null && `Gebaseerd op ${Math.round(result.dekking * 100)} % van het gewicht. `}
               {unweighed > 0 && `${unweighed} ${unweighed === 1 ? "ingrediënt heeft" : "ingrediënten hebben"} nog geen gewicht en ${unweighed === 1 ? "telt" : "tellen"} niet mee. `}
