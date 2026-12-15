@@ -19,8 +19,8 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | Release: eigen voedingswaarden | Ingrediënt koppelen met zelf ingegeven waarden per 100 g of per portie | klaar (PR #46, zie §13) |
 | v2 fase 1a: weekplanning | Week ma–zo, inplannen, verplaatsen, kopiëren, "Plan in" | klaar (PR #47, zie §14) |
 | v2 fase 1b: boodschappenlijst | Samenvoegen, basisvoorraad, winkelcategorieën, offline, delen | klaar (PR #48, zie §15) |
-| v2 fase 2: gezondere variant | AI stelt ruilingen voor, de app rekent, verboden ruilingen, inplannen en lijst | zie §16 |
-| v2 fase 2: gezondere variant | Op vraag, AI-voorstel met zelf berekende macro's | gepland |
+| v2 fase 2: gezondere variant | AI stelt ruilingen voor, de app rekent, verboden ruilingen, inplannen en lijst | klaar (PR #49, zie §16) |
+| v2 fase 3: tweede gebruiker | Aanmelden met Google, alleen de tab Recepten, 30 dagen aangemeld | zie §17 |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
 
@@ -974,3 +974,62 @@ Scenario: Eigen recept
 | Toegang | `server/security.test.js` |
 
 Een echte Gemini-aanroep is niet getest in deze omgeving (geen sleutel): test na de merge één voorstel op de gsm.
+
+## 17. v2 fase 3 – Tweede gebruiker (Google)
+
+Een tweede persoon gebruikt de tab Recepten (recepten, week, boodschappen, AI) met haar Google-account. De eigenaar houdt zijn GitHub-login en volledige toegang. Geen database, geen nieuwe dienst: alleen een gratis Google OAuth-client.
+
+### Business rules
+
+- **BR-REC-88 – Aanmelden.** GitHub laat alleen `ALLOWED_GITHUB_ID` toe (rol `eigenaar`). Google laat alleen een **bevestigd** adres toe dat in `ALLOWED_GOOGLE_EMAILS` staat (komma's ertussen, hoofdletters tellen niet; rol `recepten`). Elk ander account wordt geweigerd.
+- **BR-REC-89 – Optioneel.** Google staat alleen aan als `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` en een geldige `ALLOWED_GOOGLE_EMAILS` ingevuld zijn. Zonder die drie werkt alles zoals vroeger, alleen met GitHub.
+- **BR-REC-90 – Wat de rol `recepten` mag.** Alleen `/api/recepten…` (lezen en schrijven) en `/api/voeding/…` (lezen). `POST /api/recepten/ai/limiet` en elke andere route (nieuws, agenda, taken, boeken, Home Assistant, economie, auto, gezondheid, …) geven **403 "Geen toegang"** op de server, ook als de URL zelf getypt wordt. Wat niet in de lijst staat, is geweigerd (`server/access.js`).
+- **BR-REC-91 – Sessie.** De sessie heeft een glijdende vervaltijd (`geldigTot`): de eigenaar 8 uur na het laatste gebruik, de tweede gebruiker 30 dagen. Bij **elk** verzoek wordt opnieuw nagekeken of het account nog toegelaten is: haal je het adres weg uit `ALLOWED_GOOGLE_EMAILS`, dan geeft het volgende verzoek 401. Een sessie van vóór deze fase blijft geldig tot haar eigen vervaltijd.
+- **BR-REC-92 – Privacy.** Het Google-adres staat alleen in het versleutelde sessiecookie. De browser krijgt alleen `{ id, rol }`, en de server logt nooit een adres of profiel.
+- **BR-REC-93 – Scherm.** Met de rol `recepten` opent elke andere pagina Recepten. Het menu toont alleen Recepten; de tabbalk op de gsm toont Recepten, Week en Boodschappen. De AI-teller is zichtbaar, het aanpassen van de limiet niet. AI-import en "Gezonder maken" tellen mee in dezelfde maandlimiet.
+- **BR-REC-94 – Wie.** Bij toevoegen aan de week en de lijst en bij afvinken vult de server `door` in met `eigenaar` of `partner` (uit de sessie, nooit uit de browser). De app toont dat (nog) niet.
+
+### Google OAuth-client aanmaken (eenmalig, €0)
+
+1. Ga naar console.cloud.google.com en maak een nieuw project (bv. "Northstar"). Er is geen factuuraccount nodig.
+2. **APIs & Services → OAuth consent screen** (Google Auth Platform → Branding/Audience): type **External**, appnaam "Northstar", je eigen adres als contact. Laat de app in **Testing** staan en voeg onder **Test users** haar Gmail-adres (en het jouwe) toe.
+3. **Data access / Scopes:** alleen `openid`, `email` en `profile` (de standaard).
+4. **Clients → Create client:** type **Web application**. Bij **Authorized redirect URIs**: `<AUTH_URL>/api/auth/callback/google` (je Render-adres, zonder `/` op het einde vóór `/api`).
+5. Kopieer de Client ID en het Client secret. Deel ze met niemand en zet ze niet in de chat.
+6. Op Render (Environment): `AUTH_GOOGLE_ID` = Client ID, `AUTH_GOOGLE_SECRET` = Client secret, `ALLOWED_GOOGLE_EMAILS` = haar Gmail-adres. Opslaan start de service opnieuw.
+7. Zij opent de site, tikt "Aanmelden" → "Sign in with Google". In testmodus toont Google een waarschuwing "Google heeft deze app niet geverifieerd": dat is normaal voor een app in testmodus; "Doorgaan".
+
+Toegang intrekken: haal het adres weg uit `ALLOWED_GOOGLE_EMAILS` (of verwijder het als testgebruiker).
+
+### Acceptatiecriteria
+
+```
+Scenario: Aanmelden met Google
+  Given haar adres staat in ALLOWED_GOOGLE_EMAILS
+  When zij zich met Google aanmeldt
+  Then komt zij op Recepten
+  And toont het menu alleen Recepten
+
+Scenario: Andere routes geweigerd
+  Given zij is aangemeld
+  When zij /api/books, /api/news of /api/smartcar/connect opvraagt
+  Then antwoordt de server 403
+  And geeft POST /api/recepten/ai/limiet ook 403
+
+Scenario: Onbekend account
+  When een Google-account dat niet in de lijst staat of een onbevestigd adres heeft, zich aanmeldt
+  Then wordt het geweigerd
+
+Scenario: Toegang intrekken
+  Given zij is aangemeld
+  When de eigenaar haar adres uit ALLOWED_GOOGLE_EMAILS haalt
+  Then geeft haar volgende verzoek 401
+
+Scenario: Eigenaar ongewijzigd
+  Then heeft de GitHub-login volledige toegang en verloopt hij 8 uur na het laatste gebruik
+  And blijft een bestaande sessie na de deploy geldig
+
+Scenario: Zonder Google-instellingen
+  Given AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET of ALLOWED_GOOGLE_EMAILS ontbreekt
+  Then biedt de aanmeldpagina alleen GitHub aan en werkt alles zoals vroeger
+```

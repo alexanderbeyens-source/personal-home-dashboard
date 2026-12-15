@@ -6,7 +6,14 @@ import { ThemePicker } from "./ThemePicker";
 export interface AuthUser {
   id: string;
   name?: string | null;
+  /** "recepten": the second user, who only gets the tab Recepten (§17). Missing means the owner. */
+  rol?: "eigenaar" | "recepten";
 }
+
+export const isRecipesOnly = (user: AuthUser | null | undefined) => user?.rol === "recepten";
+
+/** Where the second user may be; any other page sends her to Recepten. */
+export const isRecipesPath = (path: string) => path === "/recepten" || path.startsWith("/recepten/");
 
 export interface PageProps {
   user: AuthUser;
@@ -56,6 +63,22 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 // Thumb-reach shortcuts on phones; everything else sits behind "Menu".
 const TAB_ITEMS: NavItem[] = NAV_GROUPS[0].items;
 
+// The second user only sees Recepten, with its three parts as tabs on the phone.
+const RECIPES_NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  { title: "Recepten", items: [{ href: "/recepten", label: "Recepten", icon: "pot" }] },
+];
+const RECIPES_TAB_ITEMS: NavItem[] = [
+  { href: "/recepten", label: "Recepten", icon: "pot" },
+  { href: "/recepten/week", label: "Week", icon: "calendar" },
+  { href: "/recepten/boodschappen", label: "Boodschappen", icon: "check" },
+];
+const RECIPES_SUBPAGES = ["/recepten/week", "/recepten/boodschappen"];
+
+function isRecipesTabActive(href: string, path: string) {
+  if (href !== "/recepten") return path === href || path.startsWith(`${href}/`);
+  return isRecipesPath(path) && !RECIPES_SUBPAGES.some((sub) => path === sub || path.startsWith(`${sub}/`));
+}
+
 const NAV_ALIASES: Record<string, string> = { "/briefing": "/nieuwsbrief", "/nieuws": "/news" };
 
 export function currentPath() {
@@ -67,9 +90,9 @@ function isActive(href: string, path: string) {
   return href === "/" ? normalized === "/" : normalized === href || normalized.startsWith(`${href}/`);
 }
 
-export function Brand() {
+export function Brand({ href = "/" }: { href?: string }) {
   return (
-    <a className="brand" href="/" aria-label="Northstar overzicht">
+    <a className="brand" href={href} aria-label={href === "/" ? "Northstar overzicht" : "Northstar recepten"}>
       <span className="brand-mark" aria-hidden="true" />
       <span className="brand-name">northstar</span>
     </a>
@@ -106,6 +129,7 @@ function useDrawer() {
 }
 
 export function AppShell({
+  user,
   csrfToken,
   signOutError,
   onSignOut,
@@ -116,6 +140,11 @@ export function AppShell({
 }: PageProps & { title: string; intro?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const path = currentPath();
   const { open, setOpen, toggleRef, drawerRef } = useDrawer();
+  const recipesOnly = isRecipesOnly(user);
+  const navGroups = recipesOnly ? RECIPES_NAV_GROUPS : NAV_GROUPS;
+  const tabItems = recipesOnly ? RECIPES_TAB_ITEMS : TAB_ITEMS;
+  const home = recipesOnly ? "/recepten" : "/";
+  const tabActive = (href: string) => (recipesOnly ? isRecipesTabActive(href, path) : isActive(href, path));
 
   return (
     <div className={`app${open ? " is-drawer-open" : ""}`}>
@@ -133,19 +162,19 @@ export function AppShell({
         >
           <Icon name="menu" size={20} />
         </button>
-        <Brand />
+        <Brand href={home} />
         <div className="topbar-end"><SnuggleSquad /></div>
       </header>
 
       <aside id="app-sidebar" ref={drawerRef} className="sidebar" aria-label="Navigatie en instellingen">
         <div className="sidebar-head">
-          <Brand />
+          <Brand href={home} />
           <button type="button" className="icon-button sidebar-close" aria-label="Menu sluiten" onClick={() => setOpen(false)}>
             <Icon name="close" size={18} />
           </button>
         </div>
         <nav className="main-nav" aria-label="Hoofdnavigatie">
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-group-title">{group.title}</p>
               <ul>
@@ -191,8 +220,8 @@ export function AppShell({
       </div>
 
       <nav className="tabbar" aria-label="Snelkoppelingen">
-        {TAB_ITEMS.map((item) => {
-          const active = isActive(item.href, path);
+        {tabItems.map((item) => {
+          const active = tabActive(item.href);
           return (
             <a key={item.href} href={item.href} className={`tabbar-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
               <Icon name={item.icon} size={20} />

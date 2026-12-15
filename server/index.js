@@ -6,6 +6,8 @@ import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import { Auth } from "@auth/core";
 import GitHub from "@auth/core/providers/github";
+import Google from "@auth/core/providers/google";
+import { RECIPES_SESSION_SECONDS, allowSignIn, doorOf, googleConfigFromEnv, mayUse, minimalToken, sessionUser, userFromToken } from "./access.js";
 import { loadNbaData, loadNbaPlayers, mapSportsEvents } from "./data.js";
 import { createEconomicLoaders, createEconomicsService, isXetraTradingTime } from "./economics.js";
 import { createNewsService, isAllowedFeedContentType } from "./news.js";
@@ -36,7 +38,18 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 const port = Number(process.env.PORT || 3001);
-const sessionMaxAge = 8 * 60 * 60;
+// The cookie may live 30 days (the second user's session); the owner's 8 hours are enforced
+// through geldigTot in the token (server/access.js).
+const sessionMaxAge = RECIPES_SESSION_SECONDS;
+const googleConfig = googleConfigFromEnv(process.env);
+if (googleConfig.invalid) {
+  console.error("Google sign-in is off: check AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET and ALLOWED_GOOGLE_EMAILS.");
+}
+const accessSettings = (nowSeconds = Math.floor(Date.now() / 1000)) => ({
+  ownerGithubId: process.env.ALLOWED_GITHUB_ID,
+  googleEmails: googleConfig.enabled ? googleConfig.emails : [],
+  nowSeconds,
+});
 const authRequiredEnv = [
   "AUTH_SECRET",
   "AUTH_GITHUB_ID",
@@ -81,6 +94,9 @@ if (authMissingEnv.length === 0) {
           clientId: process.env.AUTH_GITHUB_ID,
           clientSecret: process.env.AUTH_GITHUB_SECRET,
         }),
+        ...(googleConfig.enabled
+          ? [Google({ clientId: googleConfig.clientId, clientSecret: googleConfig.clientSecret })]
+          : []),
       ],
       session: {
         strategy: "jwt",
@@ -98,22 +114,18 @@ if (authMissingEnv.length === 0) {
         },
       },
       callbacks: {
-        async signIn({ profile }) {
-          return String(profile?.id ?? "") === process.env.ALLOWED_GITHUB_ID;
+        async signIn({ account, profile }) {
+          const { ownerGithubId, googleEmails } = accessSettings();
+          return allowSignIn({ provider: account?.provider, profile, ownerGithubId, googleEmails });
         },
-        async jwt({ token, profile }) {
-          const minimalToken = { ...token };
-          delete minimalToken.sub;
-          delete minimalToken.name;
-          delete minimalToken.email;
-          delete minimalToken.picture;
-          if (profile?.id !== undefined) minimalToken.githubUserId = String(profile.id);
-          return minimalToken;
+        async jwt({ token, account, profile }) {
+          const settings = accessSettings();
+          // An expired or no longer allowed session ends here, before geldigTot is renewed.
+          if (!account && !userFromToken(token, settings)) return null;
+          return minimalToken({ token, account, profile, nowSeconds: settings.nowSeconds });
         },
         async session({ session, token }) {
-          if (session.user) {
-            session.user = { id: String(token.githubUserId ?? "") };
-          }
+          session.user = sessionUser(userFromToken(token, accessSettings()));
           return session;
         },
       },
@@ -147,7 +159,7 @@ function applySecurityHeaders(response) {
       "base-uri 'self'",
       "object-src 'none'",
       "frame-ancestors 'none'",
-      "form-action 'self' https://github.com",
+      "form-action 'self' https://github.com https://accounts.google.com",
       "script-src 'self'",
       "style-src 'self' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
@@ -247,8 +259,9 @@ async function getAuthenticatedUser(request) {
   const sessionResponse = await Auth(sessionRequest, authConfig);
   if (!sessionResponse.ok) return null;
   const session = await sessionResponse.json();
-  if (String(session?.user?.id ?? "") !== process.env.ALLOWED_GITHUB_ID) return null;
-  return session.user;
+  const user = session?.user;
+  if (!user || !["eigenaar", "recepten"].includes(user.rol) || user.id !== user.rol) return null;
+  return { id: user.id, rol: user.rol };
 }
 
 async function fetchJson(url, options = {}) {
@@ -1154,6 +1167,11 @@ function sendApiError(response, pathname, error) {
 // order: POST, a configured server, rate limit, same Origin as AUTH_URL, JSON content
 // type, a small body, a valid allow-listed session and Auth.js's double-submit CSRF token.
 // Returns the parsed body, or null after it has already sent the rejection.
+// The signed-in user of a write request, so a route can fill `door` (who did it) without
+// trusting the browser.
+const requestUsers = new WeakMap();
+const pathnameOf = (request) => new URL(request.url ?? "/", "http://localhost").pathname;
+
 async function readProtectedWrite(request, response, maxBytes = MAX_WRITE_BODY_BYTES) {
   if (request.method !== "POST") {
     response.setHeader("allow", "POST");
@@ -1193,6 +1211,11 @@ async function readProtectedWrite(request, response, maxBytes = MAX_WRITE_BODY_B
     sendJson(response, 401, { error: "Aanmelden vereist." });
     return null;
   }
+  if (!mayUse(user.rol, request.method, pathnameOf(request))) {
+    sendJson(response, 403, { error: "Geen toegang." });
+    return null;
+  }
+  requestUsers.set(request, user);
 
   let body;
   try {
@@ -1299,7 +1322,7 @@ async function handlePlanWrite(request, response, url) {
   if (!Array.isArray(body.operations)) return sendJson(response, 400, { error: "Geen wijzigingen ontvangen." });
   try {
     requireRecipesConfig();
-    return sendJson(response, 200, await recipesService.applyPlan(body.operations));
+    return sendJson(response, 200, await recipesService.applyPlan(withDoor(body.operations, request)));
   } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
@@ -1308,13 +1331,25 @@ async function handlePlanWrite(request, response, url) {
 // The shopping list (boodschappen.json) and shared settings (instellingen.json): { operations: [...] }.
 const LIST_WRITES = { "/api/recepten/boodschappen/ops": "applyShopping", "/api/recepten/instellingen/ops": "applySettings", "/api/recepten/varianten/ops": "applyVariants" };
 
+// Who added or checked something is set by the server from the session, never by the browser.
+function withDoor(operations, request) {
+  const door = doorOf(requestUsers.get(request));
+  return operations.map((operation) => {
+    if (!operation || typeof operation !== "object") return operation;
+    if (operation.type === "add" && operation.item && typeof operation.item === "object") return { ...operation, item: { ...operation.item, door } };
+    if (operation.type === "check") return { ...operation, door };
+    return operation;
+  });
+}
+
 async function handleListWrite(request, response, url) {
   const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
   if (!body) return;
   if (!Array.isArray(body.operations)) return sendJson(response, 400, { error: "Geen wijzigingen ontvangen." });
   try {
     requireRecipesConfig();
-    return sendJson(response, 200, await recipesService[LIST_WRITES[url.pathname]](body.operations));
+    const operations = url.pathname === "/api/recepten/boodschappen/ops" ? withDoor(body.operations, request) : body.operations;
+    return sendJson(response, 200, await recipesService[LIST_WRITES[url.pathname]](operations));
   } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
@@ -1462,6 +1497,7 @@ async function handleRecipePhoto(request, response, url) {
     return sendJson(response, 503, { error: "Authenticatie is tijdelijk niet beschikbaar." });
   }
   if (!user) return sendJson(response, 401, { error: "Aanmelden vereist." });
+  if (!mayUse(user.rol, request.method, url.pathname)) return sendJson(response, 403, { error: "Geen toegang." });
 
   const id = url.pathname.slice("/api/recepten/foto/".length);
   if (!RECIPE_ID.test(id)) return sendJson(response, 404, { error: "Foto niet gevonden." });
@@ -1526,6 +1562,10 @@ async function allowSessionRedirect(request, response) {
   }
   if (!user) {
     sendJson(response, 401, { error: "Aanmelden vereist." });
+    return false;
+  }
+  if (!mayUse(user.rol, request.method, pathnameOf(request))) {
+    sendJson(response, 403, { error: "Geen toegang." });
     return false;
   }
   return true;
@@ -1665,6 +1705,7 @@ async function handleRequest(request, response) {
       return sendJson(response, 503, { error: "Authenticatie is tijdelijk niet beschikbaar." });
     }
     if (!user) return sendJson(response, 401, { error: "Aanmelden vereist." });
+    if (!mayUse(user.rol, request.method, url.pathname)) return sendJson(response, 403, { error: "Geen toegang." });
 
     try {
       const result = await routeApi(url);
