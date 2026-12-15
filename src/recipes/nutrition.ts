@@ -8,6 +8,7 @@
 // silently showing too little.
 
 import type { Betrouwbaarheid, Food, Herkomst, LibraryEntry, MacroKey, Macros, Recipe, RecipeIngredient, Veld } from "../types";
+import { translateName } from "./translate";
 
 export const MACRO_KEYS: MacroKey[] = ["kcal", "eiwit", "koolhydraten", "vet"];
 
@@ -21,18 +22,6 @@ const NOISE = new Set([
   "warm", "warme", "fijn", "fijne", "grof", "grove", "in", "blokjes", "ringen", "reepjes", "plakjes", "partjes", "stukjes", "of", "naar", "smaak", "eventueel",
   "chopped", "diced", "minced", "sliced", "fresh", "large", "small", "medium", "grated", "finely", "roughly", "peeled", "to", "taste",
 ]);
-
-// English → Dutch for imported recipes ("olive oil" → "olijfolie"); the library and NEVO are Dutch.
-const ENGLISH: Record<string, string> = {
-  flour: "bloem", "all purpose flour": "bloem", "plain flour": "bloem", sugar: "suiker", "brown sugar": "bruine suiker", "powdered sugar": "poedersuiker",
-  milk: "melk", butter: "boter", egg: "ei", eggs: "ei", "olive oil": "olijfolie", oil: "olie", "vegetable oil": "zonnebloemolie", salt: "zout",
-  pepper: "peper", onion: "ui", onions: "ui", "red onion": "rode ui", garlic: "look", "garlic clove": "look", "garlic cloves": "look",
-  "chicken breast": "kipfilet", chicken: "kip", "ground beef": "rundergehakt", beef: "rundvlees", rice: "rijst", pasta: "pasta", spaghetti: "spaghetti",
-  tomato: "tomaat", tomatoes: "tomaat", potato: "aardappel", potatoes: "aardappel", carrot: "wortel", carrots: "wortel", lemon: "citroen", lime: "limoen",
-  "heavy cream": "room", cream: "room", "sour cream": "zure room", cheese: "kaas", parmesan: "parmezaan", "greek yogurt": "griekse yoghurt", yogurt: "yoghurt",
-  honey: "honing", oats: "havermout", "rolled oats": "havermout", banana: "banaan", avocado: "avocado", spinach: "spinazie", water: "water",
-  "baking powder": "bakpoeder", "baking soda": "zuiveringszout", "soy sauce": "sojasaus", ginger: "gember", cucumber: "komkommer", "bell pepper": "paprika",
-};
 
 /** The normalised name an ingredient is linked by: "2 fijngehakte Rode uien" → "rode uien". */
 export function ingredientKey(name: string) {
@@ -68,8 +57,8 @@ export function keyCandidates(name: string): string[] {
   const words = key.split(" ");
   const last = words.at(-1)!;
   const candidates = [key, ...singularForms(last).map((form) => [...words.slice(0, -1), form].join(" "))];
-  const english = ENGLISH[key] ?? ENGLISH[candidates.find((candidate) => ENGLISH[candidate]) ?? ""];
-  if (english) candidates.push(english);
+  const english = translateName(name) ?? translateName(key);
+  if (english) candidates.push(ingredientKey(english));
   return [...new Set(candidates)];
 }
 
@@ -78,8 +67,9 @@ export function preferredKey(name: string): string | null {
   const candidates = keyCandidates(name);
   if (!candidates.length) return null;
   const key = ingredientKey(name);
-  const english = ENGLISH[key] ?? ENGLISH[candidates.find((candidate) => ENGLISH[candidate]) ?? ""];
-  return english ?? candidates.find((candidate) => PIECE_WEIGHTS[candidate] !== undefined || DENSITIES[candidate] !== undefined) ?? candidates[0];
+  const translated = translateName(name) ?? translateName(key);
+  const english = translated ? ingredientKey(translated) : null;
+  return english || (candidates.find((candidate) => PIECE_WEIGHTS[candidate] !== undefined || DENSITIES[candidate] !== undefined) ?? candidates[0]);
 }
 
 // ---------- Weights ----------

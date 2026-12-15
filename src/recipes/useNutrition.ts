@@ -13,7 +13,7 @@ async function getJson<T>(url: string): Promise<T> {
   return payload;
 }
 
-export const searchFoods = (query: string) => getJson<FoodSearchResult>(`/api/voeding/zoek?q=${encodeURIComponent(query)}`);
+export const searchFoods = (query: string, alsOff = false) => getJson<FoodSearchResult>(`/api/voeding/zoek?q=${encodeURIComponent(query)}${alsOff ? "&off=1" : ""}`);
 
 export interface NutritionState {
   library: Map<string, LibraryEntry>;

@@ -651,7 +651,7 @@ export interface FplDetails extends FplSummary {
 // ---------- Recepten (server/recipes.js, docs/recepten.md) ----------
 
 /** Where a value comes from: the source, a deterministic conversion, an estimate, or the owner. */
-export type Herkomst = "bron" | "omgerekend" | "geschat" | "handmatig";
+export type Herkomst = "bron" | "omgerekend" | "vertaald" | "geschat" | "handmatig";
 export type Betrouwbaarheid = "hoog" | "midden" | "laag";
 
 /** A value with its origin; origineel is the literal source text (e.g. "1 cup"). */
@@ -765,6 +765,8 @@ export interface Food {
   naam: string;
   naamEn?: string | null;
   merk?: string | null;
+  /** Open Food Facts: "Delhaize" or "AH" for a house brand or a product of those shops. */
+  winkel?: "Delhaize" | "AH" | null;
   groep: string | null;
   synoniemen: string[];
   per100g: Record<MacroKey, number | null>;
@@ -783,6 +785,8 @@ export interface FoodSearchResult {
   nevoResultaten: Food[];
   /** null when Open Food Facts could not be reached. */
   offResultaten: Food[] | null;
+  /** True when NEVO had a good match for fresh produce and Open Food Facts was not asked. */
+  offOvergeslagen?: boolean;
 }
 
 export interface FoodSuggestions {
@@ -836,6 +840,8 @@ export interface AiDraft {
   /** Fields that were not in the source but estimated, with how sure. */
   geschat: Partial<Record<"titel" | "porties" | "voorbereiding" | "totaal", Betrouwbaarheid>>;
   keuken: { naam: string; betrouwbaarheid: Betrouwbaarheid } | null;
+  /** Dutch ingredient names, keyed by ingredient line (only lines not already in Dutch; brand names kept). */
+  namenNl?: Record<string, string>;
   /** The answer was cut off (too long): check the end. */
   afgekapt: boolean;
 }

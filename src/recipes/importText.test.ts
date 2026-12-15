@@ -96,8 +96,9 @@ describe("reviewFromImport", () => {
   it("Scenario: caption met 2 tbsp olive oil wordt 30 ml olijfolie… met het label omgerekend", () => {
     const instagram = draft({ bron: { type: "instagram", url: "https://www.instagram.com/p/abc/", auteur: null }, titel: null, ingredienten: [], stappen: [], porties: null, tijden: { voorbereiding: null, totaal: null }, fotoUrl: null, gestructureerd: false });
     const { recipe, tekst } = reviewFromImport(instagram, CAPTION_WITH_HEADINGS, "", ID);
-    const oil = recipe.ingredienten.find((ingredient) => ingredient.naam.waarde === "olive oil");
+    const oil = recipe.ingredienten.find((ingredient) => ingredient.naam.waarde === "olijfolie");
     expect(oil?.hoeveelheid).toEqual({ waarde: 30, herkomst: "omgerekend", origineel: "2 tbsp" });
+    expect(oil?.naam).toEqual({ waarde: "olijfolie", herkomst: "vertaald", origineel: "olive oil" });
     expect(recipe.ingredienten.find((ingredient) => ingredient.naam.waarde === "parmezaan")?.groep).toBe("Voor de topping");
     expect(recipe.stappen).toHaveLength(3);
     expect(recipe.porties).toEqual({ waarde: 2, herkomst: "bron" });
@@ -147,5 +148,17 @@ describe("reviewFromAi", () => {
     expect(review.recipe.bron).toMatchObject({ type: "instagram", url: "https://www.instagram.com/reel/test/" });
     expect(review.suggestie).toEqual({ naam: "aziatisch", betrouwbaarheid: "midden" });
     expect(review.melding).toMatch(/Gelezen met AI/);
+  });
+
+  it("Scenario: de AI geeft de Nederlandse naam, merknamen blijven staan", () => {
+    const review = reviewFromAi({
+      ...ai,
+      ingredienten: ["1 cup rice", "200 g Philadelphia cream cheese", "200 g kipfilet"],
+      namenNl: { "1 cup rice": "rijst", "200 g Philadelphia cream cheese": "Philadelphia roomkaas" },
+    }, null, "caption", "", "00000000-0000-4000-8000-000000000010");
+    const [rice, cheese, chicken] = review.recipe.ingredienten;
+    expect(rice.naam).toEqual({ waarde: "rijst", herkomst: "vertaald", origineel: "rice" });
+    expect(cheese.naam).toEqual({ waarde: "Philadelphia roomkaas", herkomst: "vertaald", origineel: "Philadelphia cream cheese" });
+    expect(chicken.naam).toEqual({ waarde: "kipfilet", herkomst: "bron" });
   });
 });

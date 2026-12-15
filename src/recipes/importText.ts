@@ -5,7 +5,7 @@
 
 import type { AiDraft, Betrouwbaarheid, Recipe, RecipeConcept, RecipeImportDraft, Veld } from "../types";
 import { shortId, sourceTypeFromUrl } from "./recipes";
-import { parseIngredients, parseSteps } from "./units";
+import { cleanLine, parseIngredients, parseSteps } from "./units";
 
 export interface SplitText {
   titel: string | null;
@@ -201,6 +201,19 @@ export function sameSource(a: string | null, b: string | null) {
  * estimated is "geschat" with its reliability (BR-REC-32). Units are converted by the app, so a
  * converted amount still shows "omgerekend" and the original.
  */
+const sameText = (a: string, b: string) => a.localeCompare(b, "nl", { sensitivity: "base" }) === 0;
+
+/** Uses the Dutch name the AI gave for a line (label "vertaald", the source name kept as the original). */
+function withDutchNames(ingredients: Recipe["ingredienten"], names: Record<string, string>): Recipe["ingredienten"] {
+  const byLine = new Map(Object.entries(names).map(([line, name]) => [cleanLine(line), name.trim()]));
+  return ingredients.map((ingredient) => {
+    const dutch = byLine.get(cleanLine(ingredient.tekstOrigineel));
+    const original = ingredient.naam.origineel ?? ingredient.naam.waarde;
+    if (!dutch || sameText(dutch, original)) return ingredient;
+    return { ...ingredient, naam: { waarde: dutch.slice(0, 80), herkomst: "vertaald", origineel: original } };
+  });
+}
+
 export function reviewFromAi(ai: AiDraft, linkDraft: RecipeImportDraft | null, pastedText: string, typedUrl: string, id: string): ReviewInput {
   const base = reviewFromImport(linkDraft ? { ...linkDraft, gestructureerd: true, ingredienten: ai.ingredienten, stappen: ai.stappen } : null, pastedText, typedUrl, id);
   const field = <T,>(waarde: T | null, key: keyof AiDraft["geschat"]): Veld<T> | null => {
@@ -215,7 +228,7 @@ export function reviewFromAi(ai: AiDraft, linkDraft: RecipeImportDraft | null, p
     bron: { ...base.recipe.bron, type: linkDraft?.bron.type ?? base.recipe.bron.type },
     porties: field(ai.porties, "porties"),
     tijden: { voorbereiding: field(ai.tijden.voorbereiding, "voorbereiding"), totaal: field(ai.tijden.totaal, "totaal") },
-    ingredienten: parseIngredients(ai.ingredienten.join("\n"), shortId, "bron"),
+    ingredienten: withDutchNames(parseIngredients(ai.ingredienten.join("\n"), shortId, "bron"), ai.namenNl ?? {}),
     stappen: parseSteps(ai.stappen.join("\n"), "bron"),
   };
   const notes = [

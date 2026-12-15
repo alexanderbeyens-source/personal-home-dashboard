@@ -25,12 +25,12 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
   const [piece, setPiece] = useState(current?.stukgewicht ? String(current.stukgewicht).replace(".", ",") : "");
   const pieceId = useId();
 
-  async function search() {
+  async function search(alsOff = false) {
     if (query.trim().length < 2) return setError("Geef minstens twee letters.");
     setBusy(true);
     setError(null);
     try {
-      setResult(await searchFoods(query.trim()));
+      setResult(await searchFoods(query.trim(), alsOff));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Opzoeken lukt nu niet.");
     } finally {
@@ -74,7 +74,7 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
 
   const groups: { title: string; foods: Food[] | null; empty: string }[] = result ? [
     { title: "NEVO", foods: result.nevo.beschikbaar ? result.nevoResultaten : [], empty: result.nevo.beschikbaar ? "Geen NEVO-resultaten." : "De NEVO-tabel staat nog niet in je data-repository (zie de uitleg in docs/recepten.md)." },
-    { title: "Open Food Facts", foods: result.offResultaten, empty: result.offResultaten === null ? "Open Food Facts is nu niet bereikbaar." : "Geen producten gevonden." },
+    { title: "Open Food Facts", foods: result.offOvergeslagen ? [] : result.offResultaten, empty: result.offOvergeslagen ? "Niet gezocht: voor groenten, fruit en dergelijke volstaat NEVO." : result.offResultaten === null ? "Open Food Facts is nu niet bereikbaar." : "Geen producten gevonden." },
   ] : [];
 
   return (
@@ -110,13 +110,19 @@ function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeI
               {group.foods.map((food) => (
                 <li key={`${food.bron}-${food.code}-${food.naam}`}>
                   <button type="button" onClick={() => choose(food)} disabled={busy}>
-                    <strong>{food.naam}{food.merk ? ` · ${food.merk}` : ""}</strong>
+                    <strong>{food.naam}{food.merk && food.merk.toLowerCase() !== food.winkel?.toLowerCase() ? ` · ${food.merk}` : ""}{food.winkel && <span className="recipe-shop"> {food.winkel}</span>}</strong>
                     <small>per 100 g: {foodLine(food) || "geen waarden"}</small>
                   </button>
                 </li>
               ))}
             </ul>
           ) : <p className="recipe-muted">{group.empty}</p>}
+          {group.title === "Open Food Facts" && result?.offOvergeslagen && (
+            <button className="button-ghost" type="button" onClick={() => void search(true)} disabled={busy}>Toch zoeken in Open Food Facts</button>
+          )}
+          {group.title === "Open Food Facts" && !result?.offOvergeslagen && (result?.offResultaten?.length ?? 0) > 0 && (
+            <p className="recipe-help">Eerst Delhaize en AH, dan producten uit België en Nederland. Open Food Facts wordt door vrijwilligers aangevuld: niet elk product staat erin.</p>
+          )}
         </div>
       ))}
       {error && <p className="book-error" role="alert">{error}</p>}

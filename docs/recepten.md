@@ -14,6 +14,7 @@ Tab "Recepten" in Northstar: een persoonlijke receptenapp. Dit document beschrij
 | 4. Tags + "Wat kan ik maken?" | Auto-tags, filters per categorie, matching op ingrediënten | klaar (zie §8) |
 | 5. AI-import | Gemini free tier, harde maandlimiet, terugval naar handmatig | klaar (zie §9) |
 | 6. Bulkimport | Data-export Instagram/TikTok → concepten | klaar (zie §10) |
+| Release: NEVO eerst, winkels, vertaling | NEVO ook in `recepten/`, groenten en fruit eerst in NEVO, Open Food Facts eerst Delhaize/AH, Engelse ingrediënten naar het Nederlands | zie §11 |
 
 Elke volgende fase start pas na akkoord van de eigenaar.
 
@@ -24,7 +25,7 @@ Elke volgende fase start pas na akkoord van de eigenaar.
 - `recepten/concepten.json`: `{ "version": 1, "concepten": [...] }`, de wachtrij "Te beoordelen" (fase 2; de bulkimport van fase 6 vult ze ook, tot 500 concepten). Een concept bevat het recept zoals de import het las (met herkomst per veld), de originele brontekst en de link van de bronfoto.
 - `recepten/ingredienten.json`: `{ "version": 1, "ingredienten": [...] }`, de ingrediëntenbibliotheek (fase 3, zie §7).
 - `recepten/ai-gebruik.json`: `{ "version": 1, "gebruik": [...] }`, de AI-teller per maand en de ingestelde maandlimiet (fase 5, zie §9).
-- `recepten/import/`: bestanden die je zelf uploadt, zoals de NEVO-tabel (fase 3). De app leest die map alleen.
+- `recepten/import/` of `recepten/` zelf: bestanden die je zelf uploadt, zoals de NEVO-tabel (fase 3; beide mappen sinds §11). De app leest ze alleen.
 - `recepten/fotos/<recept-id>-<willekeurig>.jpg|webp`: één gecomprimeerde foto per recept. Een nieuwe foto krijgt een nieuwe bestandsnaam; de oude wordt daarna verwijderd.
 - Elke wijziging is een commit op `main` van de data-repo (zoals Boeken). De app-repo blijft publiek en bevat geen receptdata.
 - Grote bestanden (> 1 MB) leest de backend via de git-blob-API, omdat de Contents API dan geen inhoud meer meestuurt.
@@ -211,7 +212,7 @@ De NEVO-tabel (RIVM) is gratis, maar je moet ze zelf downloaden en de gebruiksvo
 
 1. Ga naar NEVO-online van het RIVM, kies de downloadpagina en download de volledige NEVO-tabel (zip) na het aanvaarden van de voorwaarden.
 2. Pak de zip uit. Er zit een CSV-bestand in met `NEVO` in de naam (bv. `NEVO2025_v9.0.csv`).
-3. Open `northstar-data` op github.com, ga naar de map `recepten/` en kies **Add file → Upload files**. Typ `import/` voor de bestandsnaam, zodat het bestand in `recepten/import/` komt, en bewaar (commit).
+3. Open `northstar-data` op github.com, ga naar de map `recepten/` en kies **Add file → Upload files**. Upload het bestand daar, of typ `import/` voor de bestandsnaam zodat het in `recepten/import/` komt, en bewaar (commit). Beide mappen werken (sinds §11).
 4. Klaar. De server leest het binnen 10 minuten (of na een herstart). Staan er meerdere NEVO-bestanden, dan gebruikt hij het laatste op naam (de nieuwste versie).
 
 Zolang er geen NEVO-bestand is, werkt zoeken via Open Food Facts gewoon, en zegt de app dat NEVO ontbreekt.
@@ -513,3 +514,69 @@ Scenario: Een link faalt
 | Opnieuw importeren | `src/recipes/bulk.test.ts` (`planBulk`), `server/recipes.test.js` (`sourceKey`, bulk slaat bestaande over) |
 | Een link faalt | `src/recipes/bulk.test.ts`; in de browser getest; `server/security.test.js` (een geweigerde link faalt alleen zichzelf) |
 | TikTok-links uit een export | `server/recipe-import.test.js` (`tiktokv.com/share` → oEmbed) |
+
+## 11. Release – NEVO eerst, winkels en vertaling
+
+Op vraag van de eigenaar, na fase 6: Engelse ingrediënten naar het Nederlands, Open Food Facts met producten van Delhaize en Albert Heijn, en voor groenten en fruit eerst NEVO. Geen nieuwe diensten, €0.
+
+### Hoe het werkt
+
+- **NEVO werd niet gebruikt.** De app zocht de NEVO-tabel alleen in `recepten/import/`, maar het bestand stond in `recepten/`. Nu leest de server beide mappen (het nieuwste `nevo*.csv`-bestand op naam).
+- **NEVO eerst voor verse producten.** Voor groenten, fruit, aardappelen, peulvruchten, kruiden en noten (de NEVO-groepen) geeft de rangschikking voorrang aan de rauwe versie ("appel" → appel, niet appelstroop; "look" → knoflook). Is de beste NEVO-match zeker en uit zo'n groep, dan wordt Open Food Facts niet doorzocht; de knop "Toch zoeken in Open Food Facts" doet het toch.
+- **Open Food Facts, eerst je winkels.** De server zoekt in drie rondes: producten van de merken Delhaize en AH/Albert Heijn, dan producten die in België of Nederland verkocht worden, en pas bij weinig resultaten zonder filter. Producten van je winkels staan bovenaan, met het label "Delhaize" of "AH". Open Food Facts wordt door vrijwilligers aangevuld: niet elk product staat erin. Delhaize en Albert Heijn hebben geen open API, en hun websites worden niet uitgelezen.
+- **Vertaling zonder AI.** Een vaste woordenlijst (`src/recipes/translate.ts`, een paar honderd ingrediënten en bijvoeglijke naamwoorden) vertaalt Engelse ingrediëntnamen bij de import. Dubbelzinnige woorden blijven staan (in België is "paprika" ook de groente).
+- **Vertaling met AI.** Gemini geeft per Engelstalige regel de Nederlandse naam (`namenNl`), zonder hoeveelheid of eenheid. Merknamen blijven staan ("Philadelphia roomkaas", "Sriracha"). De regel zelf blijft in de brontaal, en de app rekent de eenheden zelf om (§9).
+
+### Business rules
+
+- **BR-REC-41 – NEVO-bestand:** de server zoekt de NEVO-tabel in `recepten/import/` en in `recepten/`, en neemt het laatste bestand op naam.
+- **BR-REC-42 – NEVO eerst voor verse producten:** in de groepen groente, fruit, aardappelen en knolgewassen, peulvruchten, kruiden en specerijen, en noten en zaden wint de rauwe of gemiddelde versie van een bereide versie (blik, glas, siroop, gekookt …). Een zekere NEVO-match uit die groepen slaat Open Food Facts over, tot je er zelf om vraagt.
+- **BR-REC-43 – Volgorde in Open Food Facts:** eerst Delhaize en AH/Albert Heijn, dan producten uit België en Nederland, dan de rest (alleen bij minder dan 6 resultaten). Hoogstens 8 resultaten, zonder dubbels. Mislukt een ronde, dan tellen de andere.
+- **BR-REC-44 – Winkellabel:** een product van het merk Delhaize of AH/Albert Heijn (of verkocht bij die winkel volgens Open Food Facts) krijgt het label "Delhaize" of "AH". De app zegt dat Open Food Facts door vrijwilligers wordt aangevuld.
+- **BR-REC-45 – Vertaalde naam:** bij een import wordt een Engelse ingrediëntnaam vertaald als het woord in de lijst staat, of als de AI een Nederlandse naam gaf. De naam krijgt het label "vertaald", met de originele naam ernaast; de originele regel blijft bewaard. Wat je zelf typt, wordt niet vertaald.
+- **BR-REC-46 – Merknamen:** merk- en productnamen worden niet vertaald. Wat de woordenlijst niet volledig kent, blijft staan.
+- **BR-REC-47 – Bestaande recepten:** bestaande recepten veranderen niet vanzelf. In het bewerkscherm staat "Ingrediënten vertalen" zodra er Engelse namen zijn; pas bij "Bewaren" wordt het opgeslagen.
+
+### Acceptatiecriteria – release
+
+```
+Scenario: NEVO in de map recepten
+  Given NEVO2025_v9.0.csv staat in recepten/ (niet in recepten/import/)
+  When ik "paprika" koppel
+  Then is de eerste suggestie "Paprika rauw gem" uit NEVO
+
+Scenario: Groenten eerst in NEVO
+  Given ik zoek "appel"
+  Then staat een rauwe appel boven appelstroop en appelmoes
+  And zegt Open Food Facts "Niet gezocht: voor groenten, fruit en dergelijke volstaat NEVO."
+  When ik op "Toch zoeken in Open Food Facts" tik
+  Then zie ik ook resultaten van Open Food Facts
+
+Scenario: Delhaize en AH eerst
+  Given ik zoek een merkproduct, bv. "hummus"
+  Then staan producten van Delhaize en AH bovenaan, met het label "Delhaize" of "AH"
+
+Scenario: Engelse caption
+  Given ik importeer een caption met "2 cups chopped onions" en "1 red bell pepper"
+  Then heten de ingrediënten "ui" en "rode paprika", met het label "vertaald"
+  And staat de originele naam ernaast
+
+Scenario: Merknaam met AI
+  Given de AI leest "200 g Philadelphia cream cheese"
+  Then heet het ingrediënt "Philadelphia roomkaas"
+
+Scenario: Bestaand recept
+  Given een bewaard recept met "olive oil"
+  Then verandert er niets tot ik in het bewerkscherm op "Ingrediënten vertalen" tik en bewaar
+```
+
+**Dekking door tests (release)**
+
+| Scenario | Gedekt door |
+| --- | --- |
+| NEVO in de map recepten | `server/recipes.test.js` (import files: beide mappen); live nagekeken met de echte NEVO-tabel |
+| Groenten eerst in NEVO | `server/nutrition.test.js` (rangschikking, overslaan van Open Food Facts, `off=1`); in de browser getest |
+| Delhaize en AH eerst | `server/nutrition.test.js` (volgorde van de rondes, `shopOf`, `offTerm`); in de browser getest |
+| Engelse caption | `src/recipes/translate.test.ts`, `src/recipes/importText.test.ts` |
+| Merknaam met AI | `server/ai.test.js` (`namenNl`), `src/recipes/importText.test.ts` |
+| Bestaand recept | in de browser getest |

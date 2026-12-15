@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { Betrouwbaarheid, LibraryEntry, MacroKey, Macros, Recipe, RecipeTag, Veld } from "../types";
+import type { Betrouwbaarheid, LibraryEntry, MacroKey, Macros, Recipe, RecipeIngredient, RecipeTag, Veld } from "../types";
 import { formatScore } from "../books/books";
 import { HerkomstLabel, RecipePhoto } from "./parts";
 import { compressPhoto } from "./photo";
@@ -9,6 +9,7 @@ import { ingredientsToText, parseIngredients, parseSteps, stepsToText } from "./
 import { computeMacros, libraryResolver, preferredKey, recipeMacros, withLinks } from "./nutrition";
 import { NutritionPanel } from "./NutritionPanel";
 import { autoTags, categoryOf } from "./tags";
+import { translateName } from "./translate";
 import type { NutritionState } from "./useNutrition";
 
 const MACRO_FIELDS: { key: MacroKey; label: string; unit: string }[] = [
@@ -145,7 +146,14 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     if (error) errorRef.current?.focus();
   }, [error]);
 
-  const ingredients = useMemo(() => parseIngredients(form.ingredienten, shortId, "handmatig", recipe?.ingredienten ?? []), [form.ingredienten, recipe]);
+  // "Ingrediënten vertalen" replaces the stored versions of the lines; unchanged lines keep them.
+  const [translatedKeep, setTranslatedKeep] = useState<RecipeIngredient[] | null>(null);
+  const ingredients = useMemo(() => parseIngredients(form.ingredienten, shortId, "handmatig", translatedKeep ?? recipe?.ingredienten ?? []), [form.ingredienten, recipe, translatedKeep]);
+  const translatable = useMemo(() => ingredients.filter((ingredient) => ingredient.naam.herkomst !== "vertaald" && translateName(ingredient.naam.waarde)), [ingredients]);
+  const translateAll = () => setTranslatedKeep(ingredients.map((ingredient) => {
+    const dutch = ingredient.naam.herkomst === "vertaald" ? null : translateName(ingredient.naam.waarde);
+    return dutch ? { ...ingredient, naam: { waarde: dutch, herkomst: "vertaald", origineel: ingredient.naam.waarde } } : ingredient;
+  }));
   const steps = useMemo(() => parseSteps(form.stappen, "handmatig", recipe?.stappen ?? []), [form.stappen, recipe]);
   const convertedSteps = steps.filter((step) => step.tekst.herkomst === "omgerekend").length;
   const macroResult = useMemo(() => computeMacros(ingredients, libraryResolver(nutrition.library, nutrition.proposals)), [ingredients, nutrition.library, nutrition.proposals]);
@@ -333,12 +341,18 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
           {ingredients.map((ingredient) => (
             <li key={ingredient.id}>
               {ingredient.groep && <span className="recipe-preview-group">{ingredient.groep} · </span>}
-              <strong>{formatQuantity(ingredient, 1)}</strong> {ingredient.naam.waarde}
+              <strong>{formatQuantity(ingredient, 1)}</strong> {ingredient.naam.waarde}{ingredient.naam.herkomst === "vertaald" && <>{" "}<HerkomstLabel value={ingredient.naam} /></>}
               {ingredient.optioneel && <span className="recipe-muted"> (optioneel)</span>}
               {" "}<HerkomstLabel value={ingredient.hoeveelheid} />
             </li>
           ))}
         </ul>
+      )}
+      {translatable.length > 0 && (
+        <p className="recipe-help book-wide recipe-translate">
+          {translatable.length === 1 ? "1 ingrediënt staat" : `${translatable.length} ingrediënten staan`} in het Engels ({translatable.slice(0, 3).map((ingredient) => ingredient.naam.waarde).join(", ")}{translatable.length > 3 ? ", …" : ""}).{" "}
+          <button type="button" className="button-ghost" onClick={translateAll}>Ingrediënten vertalen</button>
+        </p>
       )}
 
       <label className="book-wide">

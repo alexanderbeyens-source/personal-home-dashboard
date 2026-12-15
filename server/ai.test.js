@@ -108,6 +108,18 @@ describe("AI-verzoek en antwoord", () => {
     });
   });
 
+  it("Nederlandse namen: alleen voor regels die in het antwoord staan, één per regel", () => {
+    const draft = parseAnswer(answer({ ...RECIPE, namenNl: [
+      { regel: "2 tbsp olive oil", naam: "olijfolie" },
+      { regel: "200 g pasta", naam: "pasta" },
+      { regel: "1 cup sugar", naam: "suiker" },
+      { regel: "2 tbsp olive oil", naam: "andere olie" },
+      { regel: "Voor de saus:", naam: "" },
+    ] }));
+    expect(draft.namenNl).toEqual({ "2 tbsp olive oil": "olijfolie", "200 g pasta": "pasta" });
+    expect(parseAnswer(answer(RECIPE)).namenNl).toEqual({});
+  });
+
   it("geen recept of geen JSON: een duidelijke fout", () => {
     expect(() => parseAnswer(answer({ ...RECIPE, isRecept: false }))).toThrow(/geen recept/);
     expect(() => parseAnswer({ candidates: [{ content: { parts: [{ text: "Sorry" }] } }] })).toThrow();

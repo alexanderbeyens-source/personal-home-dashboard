@@ -15,6 +15,7 @@ export const RECIPES_URL = "/api/recepten";
 export const HERKOMST_LABELS: Record<Herkomst, string> = {
   bron: "bron",
   omgerekend: "omgerekend",
+  vertaald: "vertaald",
   geschat: "geschat",
   handmatig: "handmatig",
 };
@@ -22,6 +23,7 @@ export const HERKOMST_LABELS: Record<Herkomst, string> = {
 export const HERKOMST_UITLEG: Record<Herkomst, string> = {
   bron: "Letterlijk uit het originele recept.",
   omgerekend: "Door de app omgerekend naar metrisch; het origineel staat ernaast.",
+  vertaald: "Door de app (of de AI) naar het Nederlands vertaald; het origineel staat ernaast.",
   geschat: "Door de app aangevuld: een schatting.",
   handmatig: "Door jou ingevuld of aangepast.",
 };
@@ -31,8 +33,8 @@ export function herkomstLabel(value: Pick<Veld<unknown>, "herkomst" | "betrouwba
   return value.herkomst === "geschat" && value.betrouwbaarheid ? `geschat · ${value.betrouwbaarheid}` : HERKOMST_LABELS[value.herkomst];
 }
 
-/** Only conversions and estimates get a visible label; literal and own values need none. */
-export const needsLabel = (value: Pick<Veld<unknown>, "herkomst"> | null | undefined) => value?.herkomst === "omgerekend" || value?.herkomst === "geschat";
+/** Only conversions, translations and estimates get a visible label; literal and own values need none. */
+export const needsLabel = (value: Pick<Veld<unknown>, "herkomst"> | null | undefined) => value?.herkomst === "omgerekend" || value?.herkomst === "vertaald" || value?.herkomst === "geschat";
 
 // ---------- Zoeken, filteren, sorteren ----------
 

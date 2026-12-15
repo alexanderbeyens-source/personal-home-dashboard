@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_PHOTO_BYTES,
   applyConceptOperation,
@@ -249,6 +249,17 @@ describe("createRecipesService", () => {
     expect(result).toMatchObject({ stale: true });
     expect(result.recipes).toHaveLength(1);
     await expect(createRecipesService({ github, blob: fake.blob, now: () => NOW, uuid }).get()).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe("import files", () => {
+  it("vindt de NEVO-tabel in recepten/import/ én in recepten/ zelf", async () => {
+    const listing = { import: [{ name: "NEVO2023_8.0.csv", sha: "a".repeat(40), size: 1, type: "file" }], "": [{ name: "NEVO2025_v9.0.csv", sha: "b".repeat(40), size: 1, type: "file" }, { name: "recepten.json", sha: "c".repeat(40), size: 1, type: "file" }] };
+    const github = vi.fn(async (method, path) => (path in listing ? { status: 200, json: listing[path] } : { status: 404, json: null }));
+    const service = createRecipesService({ github, blob: async () => ({ status: 404 }), now: () => NOW, uuid });
+    expect((await service.listImportDir()).map((entry) => entry.name)).toEqual(["NEVO2023_8.0.csv", "NEVO2025_v9.0.csv", "recepten.json"]);
+    const onlyRoot = createRecipesService({ github: async (method, path) => (path === "" ? { status: 200, json: listing[""] } : { status: 404, json: null }), blob: async () => ({ status: 404 }), now: () => NOW, uuid });
+    expect((await onlyRoot.listImportDir()).map((entry) => entry.name)).toContain("NEVO2025_v9.0.csv");
   });
 });
 
