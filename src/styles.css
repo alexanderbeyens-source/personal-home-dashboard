@@ -369,6 +369,7 @@ button { font: inherit; color: inherit; }
     position: sticky; top: 0; z-index: 20;
     display: flex; align-items: center; gap: var(--space-2);
     min-height: 56px; padding: var(--space-2) var(--space-3); padding-top: max(var(--space-2), env(safe-area-inset-top));
+    padding-left: max(var(--space-3), env(safe-area-inset-left)); padding-right: max(var(--space-3), env(safe-area-inset-right));
     background: var(--chrome);
     backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
@@ -399,12 +400,13 @@ button { font: inherit; color: inherit; }
   .nav-link { min-height: 46px; }
 }
 
-@media (max-width: 759px) {
+/* Phones, also in landscape: a low touch screen keeps the tab bar and the short cards (audit #21). */
+@media (max-width: 759px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
   .tabbar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
     /* Equal columns for however many tabs there are (5 for the owner, 4 for the second user). */
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-    padding: var(--space-1) var(--space-1) max(var(--space-1), env(safe-area-inset-bottom));
+    padding: var(--space-1) max(var(--space-1), env(safe-area-inset-right)) max(var(--space-1), env(safe-area-inset-bottom)) max(var(--space-1), env(safe-area-inset-left));
     background: var(--chrome);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--border);
@@ -422,6 +424,12 @@ button { font: inherit; color: inherit; }
   .tabbar-link:hover { color: var(--text); }
   .tabbar-link.is-active { color: var(--accent); }
   .app-main { padding-bottom: calc(var(--space-16) + env(safe-area-inset-bottom)); }
+}
+
+/* Phone in landscape: little height, so the top bar scrolls away and the tab bar is one row lower. */
+@media (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
+  .topbar { position: static; }
+  .tabbar-link { grid-auto-flow: column; justify-content: center; align-items: center; gap: var(--space-2); min-height: 44px; }
 }
 
 body.has-drawer { overflow: hidden; }
@@ -548,7 +556,12 @@ body.has-drawer { overflow: hidden; }
 @media (hover: none) { .panel-refresh { border-color: var(--border); } }
 
 /* ---------- Page ---------- */
-.page { max-width: 1320px; margin: 0 auto; padding: var(--space-8) var(--space-8) var(--space-16); }
+/* --page-x is the side padding; on an iPhone with a notch (landscape) it grows to the safe area. */
+.page {
+  --page-x: var(--space-8);
+  max-width: 1320px; margin: 0 auto;
+  padding: var(--space-8) max(var(--page-x), env(safe-area-inset-right)) var(--space-16) max(var(--page-x), env(safe-area-inset-left));
+}
 
 .page-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3) var(--space-6); margin-bottom: var(--space-6); }
 .page-heading-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; max-width: min(72ch, 100%); }
@@ -556,7 +569,11 @@ body.has-drawer { overflow: hidden; }
 .page-intro { color: var(--text-soft); font-size: var(--text-md); }
 .page-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-.page-alert { max-width: 1320px; margin: var(--space-4) auto 0; padding: var(--space-3) var(--space-8); color: var(--danger); }
+.page-alert { max-width: 1320px; margin: var(--space-4) auto 0; padding: var(--space-3) max(var(--space-8), env(safe-area-inset-right)) var(--space-3) max(var(--space-8), env(safe-area-inset-left)); color: var(--danger); }
+/* With the sidebar visible, the content sits next to it instead of centred in the remaining space (audit #22). */
+@media (min-width: 1024px) {
+  .page, .page-alert { margin-left: 0; margin-right: 0; }
+}
 
 .page-grid {
   display: grid;
@@ -589,13 +606,17 @@ body.has-drawer { overflow: hidden; }
 }
 .dash-column { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .dash-column > * { min-width: 0; }
-@media (max-width: 1179px) {
+/* iPad landscape (1024–1179): two columns with a little less difference in width. */
+@media (min-width: 1024px) and (max-width: 1179px) {
+  .dashboard-columns { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+}
+@media (max-width: 1023px) {
   /* One column; Dashboard.tsx renders the widgets in reading order (today first). */
   .dashboard-columns { grid-template-columns: minmax(0, 1fr); }
 }
 /* iPhone: Weer, Agenda, Taken and Nieuwsbrief stay full; the other cards show a short version.
    The rest is one tap away through each card's "Meer" link (choice A1). */
-@media (max-width: 759px) {
+@media (max-width: 759px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
   .dashboard-columns .sport-widget .sport-standings,
   .dashboard-columns .sport-widget .sport-players,
   .dashboard-columns .sport-widget .fixture-list > li:nth-child(n + 3),
@@ -769,7 +790,7 @@ body.has-drawer { overflow: hidden; }
 .reserve-imie { min-height: 200px; }
 .reserve-imie-compact { min-height: 110px; }
 .reserve-metric-compact { min-height: 88px; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
   .reserve-newsletter { min-height: 420px; }
   .reserve-sport-widget { min-height: 400px; }
   .reserve-imie { min-height: 420px; }
@@ -987,6 +1008,9 @@ body.has-drawer { overflow: hidden; }
 /* Grid and list cells may shrink below their content, so long names and wide tables stay inside the card. */
 .sport-grid > *, .standings-stack > *, .fixture-list > * { min-width: 0; }
 .sport-grid + .sport-block { padding-top: var(--space-4); border-top: 1px solid var(--border); }
+/* "Gespeeld" and "Komend" stack when the card itself is narrow (phone, or a column on iPad landscape). */
+.sport-widget .panel-body { container-type: inline-size; }
+@container (max-width: 36rem) { .sport-grid { grid-template-columns: minmax(0, 1fr); } }
 
 .fixture-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); container-type: inline-size; }
 .fixture {
@@ -1175,7 +1199,7 @@ body.has-drawer { overflow: hidden; }
 /* ---------- Mobile ---------- */
 @media (max-width: 760px) {
   :root { --gap: var(--space-4); }
-  .page { padding: var(--space-5) var(--space-4) var(--space-12); }
+  .page { --page-x: var(--space-4); padding-top: var(--space-5); padding-bottom: var(--space-12); }
   .page-heading h1 { font-size: var(--text-2xl); }
   .panel-header { padding: var(--space-4) var(--space-4) var(--space-3); }
   .panel-body { padding: var(--space-4); }
@@ -2007,7 +2031,7 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 /* Recepten v2: switch Recepten | Week, and the week planning (docs/recepten.md §14) */
 .recipe-section-nav { display: flex; margin-bottom: var(--space-4); }
 .recipe-section-nav .recipe-segmented { width: 100%; max-width: 320px; }
-@media (max-width: 759px) { .recipe-section-nav.is-in-tabbar { display: none; } }
+@media (max-width: 759px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) { .recipe-section-nav.is-in-tabbar { display: none; } }
 .recipe-sheet .recipe-filter-inner { padding-bottom: 0; }
 .plan-week { display: grid; gap: var(--space-3); }
 .plan-week-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: var(--space-2); }
@@ -2171,7 +2195,7 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 }
 .toast-undo:hover { background: var(--accent-soft); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
-@media (max-width: 759px) {
+@media (max-width: 759px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
   /* Above the tab bar on the phone. */
   .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
@@ -2240,7 +2264,7 @@ button.recipe-origin:focus-visible { outline: 2px solid var(--accent); outline-o
   position: sticky; bottom: 0; z-index: 3; margin: 0 calc(var(--space-1) * -1); padding: var(--space-3) var(--space-1) calc(var(--space-3) + env(safe-area-inset-bottom));
   background: var(--panel); border-top: 1px solid var(--border);
 }
-@media (max-width: 759px) { .recipe-editor-actions { bottom: calc(60px + env(safe-area-inset-bottom)); } }
+@media (max-width: 759px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) { .recipe-editor-actions { bottom: calc(60px + env(safe-area-inset-bottom)); } }
 
 /* Week */
 .plan-week-head { grid-template-columns: 44px minmax(0, 1fr) 44px; }
@@ -2284,7 +2308,7 @@ button.recipe-origin:focus-visible { outline: 2px solid var(--accent); outline-o
 .plan-days { grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); }
 .recipe-filter-head, .recipe-sheet-head { flex-wrap: wrap; }
 @media (max-width: 359px) {
-  .page { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .page { --page-x: var(--space-3); }
   .topbar-end { display: none; }
   .book-tabs button { padding: 0 var(--space-2); }
   /* Tighter standings cells, so a sport table still fits in its card. */
