@@ -590,22 +590,22 @@ body.has-drawer { overflow: hidden; }
 .dash-column { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .dash-column > * { min-width: 0; }
 @media (max-width: 1179px) {
+  /* One column; Dashboard.tsx renders the widgets in reading order (today first). */
   .dashboard-columns { grid-template-columns: minmax(0, 1fr); }
-  /* Flatten the columns so every widget can be ordered by importance: today first
-     (weather, agenda, tasks), then the briefing, then what you follow, then personal logs. */
-  .dash-column { display: contents; }
-  .weather-panel { order: 1; }
-  .agenda-panel { order: 2; }
-  .tasks-panel { order: 3; }
-  .briefing-summary { order: 4; }
-  .fpl-panel { order: 5; }
-  .sport-widget { order: 6; }
-  .economy-summary { order: 7; }
-  .health-panel { order: 8; }
-  .reading-panel { order: 9; }
-  .duolingo-panel { order: 10; }
-  .vehicle-panel { order: 11; }
-  .optional-panel { order: 12; }
+}
+/* iPhone: Weer, Agenda, Taken and Nieuwsbrief stay full; the other cards show a short version.
+   The rest is one tap away through each card's "Meer" link (choice A1). */
+@media (max-width: 759px) {
+  .dashboard-columns .sport-widget .sport-standings,
+  .dashboard-columns .sport-widget .sport-players,
+  .dashboard-columns .sport-widget .fixture-list > li:nth-child(n + 3),
+  .dashboard-columns .economy-summary .imie-chart,
+  .dashboard-columns .economy-summary .metric-card .metric-period,
+  .dashboard-columns .economy-summary .metric-card .metric-change,
+  .dashboard-columns .health-panel .sparkline,
+  .dashboard-columns .health-panel .health-subtitle,
+  .dashboard-columns .health-panel .activity-list,
+  .dashboard-columns .duolingo-panel .duo-courses { display: none; }
 }
 
 /* ---------- Panel ---------- */
@@ -771,12 +771,13 @@ body.has-drawer { overflow: hidden; }
 .reserve-metric-compact { min-height: 88px; }
 @media (max-width: 760px) {
   .reserve-newsletter { min-height: 420px; }
-  .reserve-sport-widget { min-height: 1180px; }
+  .reserve-sport-widget { min-height: 400px; }
   .reserve-imie { min-height: 420px; }
   .reserve-metric { min-height: 175px; }
-  .reserve-metric-compact { min-height: 140px; }
+  .reserve-metric-compact { min-height: 64px; }
+  .reserve-duolingo { min-height: 200px; }
   .reserve-players { min-height: 230px; }
-  .reserve-health { min-height: 500px; }
+  .reserve-health { min-height: 300px; }
   .reserve-standings-nba { min-height: 1480px; }
   .reserve-standings { min-height: 860px; }
   .reserve-sport-news { min-height: 640px; }

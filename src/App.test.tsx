@@ -261,6 +261,23 @@ describe("Widget error state", () => {
   });
 });
 
+describe("Overview reading order", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("puts today's cards first in the code on narrow screens, so VoiceOver follows what you see", async () => {
+    mockApi();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Weer" });
+    const order = [...document.querySelectorAll("main section.panel h2")].map((heading) => heading.textContent);
+    expect(order.slice(0, 4)).toEqual(["Weer", "Agenda", "Taken", "Dagelijkse nieuwsbrief"]);
+  });
+});
+
 describe("Loading placeholders", () => {
   beforeEach(() => window.history.replaceState(null, "", "/economie"));
   afterEach(() => {
