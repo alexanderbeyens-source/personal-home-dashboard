@@ -21,7 +21,7 @@ export function EconomyPage(props: PageProps) {
         </div>
       ) : null}
       <div className="page-grid">
-        <Panel title="Wereldwijde aandelen" eyebrow="IMIE · koers en verloop" icon="trend" className="span-12" resource={economics}>
+        <Panel title="Wereldwijde aandelen" eyebrow="IMIE · koers en verloop" icon="trend" className="span-12" resource={economics} keepContentOnError>
           <div className="imie-layout">
             {data || !economics.loading ? <ImieCard data={data} large /> : <ResourceState loading empty="" />}
             <ImieChart />

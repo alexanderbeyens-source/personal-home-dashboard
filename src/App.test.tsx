@@ -233,6 +233,34 @@ describe("Agenda widget", () => {
   });
 });
 
+describe("Widget error state", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows one error with a retry button instead of an empty agenda, and retries on click", async () => {
+    let calls = 0;
+    mockApi({
+      "/api/calendar": () => {
+        calls += 1;
+        return jsonResponse({ error: "Live gegevens zijn tijdelijk niet beschikbaar." }, 503);
+      },
+    });
+    render(<App />);
+
+    const panel = (await screen.findByRole("heading", { name: "Agenda" })).closest("section") as HTMLElement;
+    expect(await within(panel).findByText("Laden mislukt")).toBeTruthy();
+    expect(within(panel).getByText("Live gegevens zijn tijdelijk niet beschikbaar.")).toBeTruthy();
+    expect(within(panel).queryByText(/Geen afspraken/)).toBeNull();
+    expect(panel.querySelector(".status-chip")).toBeNull();
+    const before = calls;
+    fireEvent.click(within(panel).getByRole("button", { name: /Opnieuw proberen/ }));
+    await waitFor(() => expect(calls).toBeGreaterThan(before));
+  });
+});
+
 describe("Weather widget", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {
@@ -981,7 +1009,8 @@ describe("FPL", () => {
 
     mockApi(); // /api/fpl antwoordt met 503
     render(<App />);
-    expect(await within(await widget()).findByText("FPL tijdelijk niet beschikbaar.")).toBeTruthy();
+    expect(await within(await widget()).findByText("Laden mislukt")).toBeTruthy();
+    expect(within(await widget()).getByRole("button", { name: /Opnieuw proberen/ })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Agenda" })).toBeTruthy();
   });
 

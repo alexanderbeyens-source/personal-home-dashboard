@@ -681,6 +681,20 @@ body.has-drawer { overflow: hidden; }
 
 .empty-state { font-size: var(--text-md); color: var(--muted); padding: var(--space-2) 0; }
 
+/* Shared empty and error blocks (EmptyState / ErrorState in Panel.tsx). */
+.state-block { display: grid; gap: var(--space-2); }
+.state-block.has-action .empty-state { padding-bottom: 0; }
+.state-action { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.state-block.is-error {
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  border-left: 3px solid var(--danger);
+}
+.state-title { font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--danger); }
+.state-text { font-size: var(--text-sm); color: var(--text-soft); }
+.state-block.is-error .state-action { margin-top: var(--space-1); }
+
 .notice-list {
   grid-column: span 12;
   display: grid; gap: var(--space-2);
