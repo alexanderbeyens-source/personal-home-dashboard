@@ -347,7 +347,7 @@ describe("Weather widget", () => {
     expect(within(panel).getByText("3°")).toBeTruthy();
     expect(within(panel).getAllByText("—").length).toBeGreaterThan(0);
     expect(within(panel).getByText("Morgen")).toBeTruthy();
-    expect(within(panel).getByRole("link", { name: /Weerdetails/ }).getAttribute("href")).toBe("/weer");
+    expect(within(panel).getByRole("link", { name: /Volledige voorspelling/ }).getAttribute("href")).toBe("/weer");
   });
 });
 
@@ -892,7 +892,7 @@ describe("Boeken", () => {
     const widget = (await screen.findByRole("heading", { name: "Nu aan het lezen" })).closest("section") as HTMLElement;
     expect(await within(widget).findByText("Recursion")).toBeTruthy();
     expect(within(widget).getByText("Al 14 dagen bezig")).toBeTruthy();
-    expect(within(widget).getByRole("link", { name: /Leeslijst/ }).getAttribute("href")).toBe("/boeken");
+    expect(within(widget).getByRole("link", { name: /Volledige leeslijst/ }).getAttribute("href")).toBe("/boeken");
     unmount();
 
     stubBooks({ "/api/books": () => jsonResponse(notConfigured, 503) });

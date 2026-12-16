@@ -245,7 +245,7 @@ function App() {
     return (
       <AuthCard title="Privédashboard">
         <p className="auth-description">Meld je aan met GitHub of Google.</p>
-        <a className="button-primary" href="/api/auth/signin">Aanmelden <Icon name="arrow" size={16} /></a>
+        <a className="button-primary" href="/api/auth/signin">Aanmelden <Icon name="next" size={16} /></a>
         <p className="auth-note">Alleen de ingestelde accounts hebben toegang.</p>
       </AuthCard>
     );

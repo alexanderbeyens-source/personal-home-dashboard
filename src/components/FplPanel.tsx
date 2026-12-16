@@ -19,7 +19,7 @@ export function FplPanel() {
       resource={resource}
       stale={data?.stale}
       moreHref="/fpl"
-      moreLabel="Naar FPL"
+      moreLabel="Volledig FPL-overzicht"
     >
       {data ? (
         <a className="fpl-widget-link" href="/fpl" aria-label="FPL-tab openen">

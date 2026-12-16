@@ -90,7 +90,7 @@ function WeatherPanel() {
       className="weather-panel"
       resource={weather}
       moreHref="/weer"
-      moreLabel="Weerdetails"
+      moreLabel="Volledige voorspelling"
     >
       {data ? (
         <>
