@@ -1,19 +1,7 @@
 import { useEffect, useState } from "react";
 import { Brand, currentPath, isRecipesOnly, isRecipesPath, type AuthUser, type PageProps } from "./components/AppShell";
 import { Icon } from "./components/Icon";
-import { AgendaPage } from "./pages/AgendaPage";
-import { BooksPage } from "./pages/BooksPage";
-import { BakingPage } from "./pages/BakingPage";
-import { RecipesPage } from "./pages/RecipesPage";
-import { FplPage } from "./pages/FplPage";
-import { NewsletterPage } from "./pages/NewsletterPage";
-import { HealthPage } from "./pages/HealthPage";
-import { TasksPage } from "./pages/TasksPage";
-import { Dashboard } from "./pages/Dashboard";
-import { EconomyPage } from "./pages/EconomyPage";
-import { NewsPage } from "./pages/NewsPage";
-import { SportPage } from "./pages/SportPage";
-import { WeatherPage } from "./pages/WeatherPage";
+import { Page as RoutedPage } from "./routes";
 import { DEVICE_KEYS, OFFLINE_USER_KEY, offlineStart, rememberOfflineUser } from "./offline";
 
 type AccessState =
@@ -61,20 +49,7 @@ function AuthCard({ title, children }: { title: string; children: React.ReactNod
 }
 
 function Page(props: PageProps) {
-  const path = currentPath();
-  if (path === "/nieuwsbrief" || path === "/briefing") return <NewsletterPage {...props} />;
-  if (path === "/gezondheid") return <HealthPage {...props} />;
-  if (path === "/taken") return <TasksPage {...props} />;
-  if (path === "/agenda") return <AgendaPage {...props} />;
-  if (path === "/news" || path === "/nieuws") return <NewsPage {...props} />;
-  if (path === "/sport" || path.startsWith("/sport/")) return <SportPage {...props} />;
-  if (path === "/economie") return <EconomyPage {...props} />;
-  if (path === "/weer") return <WeatherPage {...props} />;
-  if (path === "/boeken") return <BooksPage {...props} />;
-  if (path === "/bakken") return <BakingPage {...props} />;
-  if (path === "/recepten" || path.startsWith("/recepten/")) return <RecipesPage {...props} />;
-  if (path === "/fpl") return <FplPage {...props} />;
-  return <Dashboard {...props} />;
+  return <RoutedPage {...props} path={currentPath()} />;
 }
 
 function App() {
