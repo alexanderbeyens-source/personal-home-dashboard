@@ -16,6 +16,7 @@ import { FixtureList, LeagueTabs, PlayerLines, StandingsTable, isLeagueId, leagu
 import { LOCALE, formatNumber, formatTemperature, formatTime, weatherIcon, weatherLabel } from "../format";
 import { DayList, Dayparts } from "../components/weather";
 import { useLiveResource } from "../hooks/useLiveResource";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import type {
   CalendarData,
   EconomicData,
@@ -210,7 +211,7 @@ function SportWidget() {
               </div>
             </div>
             {isNba && data.players.length > 0 && (
-              <div className="sport-block">
+              <div className="sport-block sport-players">
                 <SectionTitle>Belgen in de NBA · laatste wedstrijd</SectionTitle>
                 <PlayerLines players={data.players} />
               </div>
@@ -311,29 +312,61 @@ export function Dashboard(props: PageProps) {
     const text = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" }).format(now);
     return text.charAt(0).toUpperCase() + text.slice(1);
   }, [now]);
+  const twoColumns = useMediaQuery("(min-width: 1180px)");
+  const weather = <WeatherPanel />;
+  const agenda = <AgendaPanel />;
+  const tasks = <TasksPanel csrfToken={props.csrfToken} />;
+  const newsletter = <NewsletterSummary />;
+  const fpl = <FplPanel />;
+  const sport = <SportWidget />;
+  const economy = <EconomySummary />;
+  const health = <HealthPanel />;
+  const reading = <ReadingNowPanel />;
+  const duolingo = <DuolingoPanel />;
+  const vehicle = <VehiclePanel />;
+  const optional = <OptionalPanels />;
   return (
     <AppShell {...props} title={`${greeting}.`} intro={<p>{date} · {formatTime(now)}</p>}>
-      {/* Two independent columns: reading material on the left, today's glanceable items on
-          the right. Below 1000px both collapse into one column ordered by what you check first
-          (see .dashboard-columns in styles.css). */}
-      <div className="dashboard-columns">
-        <div className="dash-column dash-main">
-          <NewsletterSummary />
-          <SportWidget />
-          <EconomySummary />
-          <HealthPanel />
-          <OptionalPanels />
+      {/* Wide screens: two independent columns, reading material on the left and today's
+          glanceable items on the right. Narrower: one column in the order you check things
+          (today first), rendered in that order so VoiceOver and Tab follow what you see. */}
+      {twoColumns ? (
+        <div className="dashboard-columns">
+          <div className="dash-column dash-main">
+            {newsletter}
+            {sport}
+            {economy}
+            {health}
+            {optional}
+          </div>
+          <div className="dash-column dash-side">
+            {weather}
+            {agenda}
+            {tasks}
+            {fpl}
+            {reading}
+            {duolingo}
+            {vehicle}
+          </div>
         </div>
-        <div className="dash-column dash-side">
-          <WeatherPanel />
-          <AgendaPanel />
-          <TasksPanel csrfToken={props.csrfToken} />
-          <FplPanel />
-          <ReadingNowPanel />
-          <DuolingoPanel />
-          <VehiclePanel />
+      ) : (
+        <div className="dashboard-columns">
+          <div className="dash-column">
+            {weather}
+            {agenda}
+            {tasks}
+            {newsletter}
+            {fpl}
+            {sport}
+            {economy}
+            {health}
+            {reading}
+            {duolingo}
+            {vehicle}
+            {optional}
+          </div>
         </div>
-      </div>
+      )}
     </AppShell>
   );
 }
