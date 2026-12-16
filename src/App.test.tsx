@@ -261,6 +261,23 @@ describe("Widget error state", () => {
   });
 });
 
+describe("Mascots", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("sit only in the menu, not in the top bar", async () => {
+    mockApi();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Weer" });
+    expect(document.querySelectorAll(".topbar .snuggle-buddy").length).toBe(0);
+    expect(document.querySelectorAll(".sidebar .snuggle-buddy").length).toBe(3);
+  });
+});
+
 describe("Overview reading order", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {

@@ -175,7 +175,6 @@ export function AppShell({
           <Icon name="menu" size={20} />
         </button>
         <Brand href={home} />
-        <div className="topbar-end"><SnuggleSquad /></div>
       </header>
 
       <aside id="app-sidebar" ref={drawerRef} className="sidebar" aria-label="Navigatie en instellingen">
