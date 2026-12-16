@@ -238,7 +238,20 @@ h1, h2, h3, h4, p { margin: 0; }
 
 img { display: block; }
 
-button, select { font: inherit; color: inherit; }
+button { font: inherit; color: inherit; }
+
+/* Base form field. 16 px text so iOS Safari never zooms in on focus; :where() keeps the
+   specificity at zero so a component only has to state what really differs (width, height). */
+:where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="hidden"]), select, textarea) {
+  max-width: 100%; min-height: var(--control-h); padding: 0 var(--space-3);
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--raised); color: var(--text);
+  font: inherit; font-size: var(--text-base);
+}
+:where(textarea) { padding: var(--space-3); min-height: 96px; line-height: 1.5; resize: vertical; }
+:where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+:where(input, select, textarea):disabled { opacity: 0.55; cursor: not-allowed; }
+:where(input[type="checkbox"], input[type="radio"]) { width: 22px; height: 22px; accent-color: var(--accent); }
 
 .visually-hidden {
   position: absolute !important;
@@ -487,7 +500,8 @@ body.has-drawer { overflow: hidden; }
 }
 
 /* ---------- Buttons ---------- */
-.button-primary, .button-secondary, .button-ghost {
+/* One button set: primary (one per screen where possible), secondary, ghost, danger, icon. */
+.button-primary, .button-secondary, .button-ghost, .button-danger {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   min-height: var(--control-h); padding: 0 var(--space-4);
   border-radius: var(--radius-sm);
@@ -496,22 +510,34 @@ body.has-drawer { overflow: hidden; }
 }
 .button-primary { background: var(--accent); color: var(--on-accent); border: 0; }
 .button-primary:hover { background: var(--accent-strong); color: var(--on-accent); }
-.button-secondary { background: var(--raised); border: 1px solid var(--border-strong); margin-top: var(--space-4); }
+/* Supporting buttons are one step smaller than the primary action. */
+.button-secondary, .button-ghost, .button-danger { font-size: var(--text-sm); }
+.button-secondary { background: var(--raised); border: 1px solid var(--border-strong); color: var(--text); }
 .button-secondary:hover { background: var(--raised-hover); }
-.button-secondary.is-block { width: 100%; margin-top: var(--space-3); font-size: var(--text-sm); }
-.button-ghost { min-height: var(--control-h); padding: 0 var(--space-4); background: transparent; border: 1px solid var(--border-strong); font-size: var(--text-sm); }
+/* Full-width "show more" button under a list. */
+.button-secondary.is-block { width: 100%; margin-top: var(--space-3); }
+.list-more { margin-top: var(--space-4); }
+.button-ghost { background: transparent; border: 1px solid var(--border-strong); }
 .button-ghost:hover { border-color: var(--accent); color: var(--accent-strong); }
+/* Destructive actions. .is-danger on primary/ghost buttons is the older spelling of the same look. */
+.button-danger, .button-ghost.is-danger, .button-primary.is-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger-line); }
+.button-danger:hover, .button-ghost.is-danger:hover, .button-primary.is-danger:hover { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+/* Disabled looks clearly off on every button type: no accent colour, no hover. */
+:is(.button-primary, .button-secondary, .button-ghost, .button-danger):disabled,
+:is(.button-primary, .button-secondary, .button-ghost, .button-danger):disabled:hover {
+  background: var(--raised); color: var(--muted); border: 1px solid var(--border); cursor: not-allowed;
+}
 
 .icon-button {
   display: inline-grid; place-items: center;
-  width: 44px; height: var(--control-h);
+  width: var(--control-h); height: var(--control-h);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: transparent; color: var(--muted);
   cursor: pointer;
 }
 .icon-button:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); background: var(--raised); }
-.icon-button:disabled { opacity: 0.45; cursor: default; }
+.icon-button:disabled { opacity: 0.45; cursor: not-allowed; }
 .panel-refresh { border-color: transparent; }
 .panel:hover .panel-refresh, .panel-refresh:focus-visible { border-color: var(--border); }
 @media (hover: none) { .panel-refresh { border-color: var(--border); } }
@@ -1039,12 +1065,7 @@ body.has-drawer { overflow: hidden; }
 .segment.is-active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .filters { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .filters label { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
-.filters select {
-  min-height: var(--control-h); min-width: 180px; padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--raised);
-  font-size: var(--text-md);
-}
+.filters select { min-width: 180px; }
 
 .news-list { list-style: none; margin: 0; padding: 0; }
 .news-item { padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
@@ -1108,7 +1129,7 @@ body.has-drawer { overflow: hidden; }
 .task-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border); }
 .task-row:last-child { border-bottom: 0; }
 .task-row label { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; min-height: var(--control-h); padding: var(--space-2) 0; cursor: pointer; font-size: var(--text-md); }
-.task-row input { flex-shrink: 0; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.task-row input { flex-shrink: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .task-row input:disabled { cursor: progress; }
 .task-text { overflow-wrap: anywhere; }
 .task-row.is-done .task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); }
@@ -1149,13 +1170,6 @@ body.has-drawer { overflow: hidden; }
 .tasks-panel .task-add { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .task-add label { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
 .task-add-text { flex: 1 1 260px; }
-.task-add input, .task-add select {
-  min-height: var(--control-h); padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--raised);
-  font: inherit; font-size: var(--text-md); color: var(--text);
-}
-.task-add .button-primary:disabled { opacity: .6; cursor: not-allowed; }
 .task-add .task-error, .task-add .task-added { flex-basis: 100%; margin: 0; }
 .task-added { font-size: var(--text-sm); color: var(--text-soft); }
 .task-add.is-compact .task-add-text { flex-basis: 100%; }
@@ -1174,17 +1188,10 @@ body.has-drawer { overflow: hidden; }
 /* ---------- Boeken ---------- */
 .book-form { display: grid; gap: var(--space-3); }
 .book-form label, .book-filters label { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--text-xs); color: var(--muted); }
-.book-form input, .book-form select, .book-form textarea, .book-filters select, .recipe-made-form input {
-  width: 100%; min-height: var(--control-h); padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--raised);
-  font: inherit; font-size: var(--text-base); color: var(--text);
-}
-.book-form textarea { padding: var(--space-3) var(--space-3); min-height: 96px; resize: vertical; }
+.book-form input, .book-form select, .book-form textarea, .book-filters select, .recipe-made-form input { width: 100%; }
 /* Native date inputs have an intrinsic width that would overflow a narrow grid column. */
 .book-form input, .recipe-made-form input { min-width: 0; max-width: 100%; }
 .book-form input[type="date"] { display: block; -webkit-appearance: none; appearance: none; padding-right: var(--space-2); }
-.book-form input:disabled { opacity: .5; }
 .book-form.is-inline { grid-template-columns: 1fr; align-items: end; }
 .book-form .button-primary { width: 100%; }
 .book-wide { grid-column: 1 / -1; }
@@ -1192,7 +1199,6 @@ body.has-drawer { overflow: hidden; }
 .book-ok { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--text-soft); }
 .book-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .book-actions .button-ghost { min-height: var(--control-h); }
-.button-ghost.is-danger { color: var(--danger); border-color: var(--danger-line); }
 
 .book-cover { flex-shrink: 0; width: 40px; height: 60px; border-radius: var(--radius-xs); object-fit: cover; background: var(--raised); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
 .book-cover.is-large { width: 64px; height: 96px; }
@@ -1218,10 +1224,7 @@ body.has-drawer { overflow: hidden; }
 .book-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 .book-toolbar:has(.book-sort) { grid-template-columns: minmax(0, 1fr) auto; }
 .book-toolbar .book-sort { grid-column: 1 / -1; grid-row: 2; }
-.book-search input, .book-sort select {
-  width: 100%; min-height: var(--control-h); padding: 0 var(--space-3); border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--raised); color: var(--text); font-size: var(--text-md);
-}
+.book-search input, .book-sort select { width: 100%; }
 .book-filter-toggle { min-height: var(--control-h) !important; }
 .book-filter-toggle.is-active { border-color: var(--accent); color: var(--accent-strong); }
 .book-more { margin-top: var(--space-3); }
@@ -1303,12 +1306,7 @@ body.has-drawer { overflow: hidden; }
 /* ---------- Bakken ---------- */
 .bake-form { display: grid; gap: var(--space-4); }
 .bake-form label, .bake-duration-grid label { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
-.bake-form input, .bake-form select, .bake-duration-grid input {
-  width: 100%; min-height: var(--control-h); padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--raised);
-  font: inherit; font-size: var(--text-base); color: var(--text);
-}
+.bake-form input, .bake-form select, .bake-duration-grid input { width: 100%; }
 .bake-form .button-primary { width: 100%; }
 .bake-form.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-4); }
 .bake-hint { font-size: var(--text-xs); color: var(--muted); }
@@ -1887,13 +1885,8 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 .recipe-import { display: grid; gap: var(--space-4); }
 .recipe-import-step { display: grid; gap: var(--space-3); }
 .recipe-import-step label { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
-.recipe-import-step input, .recipe-import-step textarea {
-  width: 100%; min-height: var(--control-h); padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--raised);
-  font: inherit; font-size: var(--text-base); color: var(--text);
-}
-.recipe-import-step textarea { padding: var(--space-3) var(--space-3); min-height: 180px; resize: vertical; }
+.recipe-import-step input, .recipe-import-step textarea { width: 100%; }
+.recipe-import-step textarea { min-height: 180px; }
 .recipe-import-step .recipe-help { margin: 0; }
 .recipe-import-step > .button-primary { justify-self: start; }
 .recipe-import-notice { margin: 0; grid-column: 1 / -1; }
@@ -1987,7 +1980,7 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 .shop-list { display: grid; gap: var(--space-3); }
 .shop-head h3 { margin: 0; font-size: var(--text-lg); }
 .shop-add { display: grid; grid-template-columns: minmax(0, 1fr) 48px; gap: var(--space-2); }
-.shop-add input { min-height: var(--control-h-lg); font-size: var(--text-base); }
+.shop-add input { min-height: var(--control-h-lg); }
 .shop-add .button-primary { min-height: var(--control-h-lg); padding: 0; font-size: var(--text-2xl); }
 .shop-group { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
 .shop-group h4 { margin: 0; font-size: var(--text-xs); font-weight: var(--weight-semibold); letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-soft); }
@@ -2018,7 +2011,6 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 .shop-sources li:first-child { border-top: 0; }
 .shop-sources small { font-size: var(--text-xs); color: var(--muted); }
 .shop-category { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--text-soft); }
-.shop-category select { min-height: var(--control-h); }
 .recipe-make-shop { justify-self: start; min-height: var(--control-h); }
 .offline-banner { margin: 0; padding: var(--space-3) var(--space-4); background: var(--warning-soft); color: var(--text); font-size: var(--text-sm); text-align: center; }
 .offline-banner a { color: var(--accent-strong); }
@@ -2046,7 +2038,6 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 .healthier-rules li:first-child { border-top: 0; }
 .healthier-rule-form { display: grid; gap: var(--space-2); }
 .healthier-rule-form label, .healthier-threshold { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--text-soft); }
-.healthier-rule-form input, .healthier-threshold input { min-height: var(--control-h); font-size: var(--text-base); }
 .healthier-threshold { margin-top: var(--space-3); }
 .healthier-threshold span { display: flex; align-items: center; gap: var(--space-2); }
 .healthier-threshold input { width: 7em; }
@@ -2073,7 +2064,6 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 .confirm-text p { margin: 0; }
 .confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-1); }
 .button-primary.is-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger-line); }
-.button-primary.is-danger:hover { background: var(--danger-soft); color: var(--danger); }
 
 .toast-region {
   position: fixed; z-index: 60;
@@ -2205,10 +2195,7 @@ button.recipe-origin:focus-visible { outline: 2px solid var(--accent); outline-o
 .cook-step-dots button { width: 44px; height: var(--control-h); }
 
 /* ---------- App-wide: fields, tap targets and narrow screens (UX report UC31) ---------- */
-.recipe-picker input, .shop-add input, .book-search input {
-  width: 100%; min-height: var(--control-h-lg); padding: 0 var(--space-3); border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--raised); font: inherit; font-size: var(--text-base); color: var(--text);
-}
+.recipe-picker input, .shop-add input, .book-search input { width: 100%; min-height: var(--control-h-lg); }
 .recipe-picker input:focus-visible, .shop-add input:focus-visible, .book-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .recipe-sheet .recipe-segmented button { min-height: var(--control-h); }
 .recipe-segmented { flex-wrap: wrap; border-radius: var(--radius-sm); }
@@ -2223,7 +2210,7 @@ button.recipe-origin:focus-visible { outline: 2px solid var(--accent); outline-o
 }
 .recipe-settings, .recipe-make, .recipe-settings-block, .shop-list, .plan-week { grid-template-columns: minmax(0, 1fr); }
 .recipe-picker input, .shop-add input, .book-search input { min-width: 0; }
-.recipe-filter-sort select { width: 100%; min-height: var(--control-h); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--raised); color: var(--text); font: inherit; font-size: var(--text-base); }
+.recipe-filter-sort select { width: 100%; }
 /* A herkomst label stays small, but its tap area is 44 px high. */
 button.recipe-origin { position: relative; }
 button.recipe-origin::after { content: ""; position: absolute; inset: -10px -2px; }
