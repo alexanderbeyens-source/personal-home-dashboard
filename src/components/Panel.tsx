@@ -40,6 +40,7 @@ export function Panel({
   headerExtra,
   loadingText,
   keepContentOnError = false,
+  refreshable = true,
   bodyId,
   bodyRole,
   as: Tag = "section",
@@ -58,6 +59,9 @@ export function Panel({
   /** For widgets with parts that load on their own (e.g. the IMIE chart): keep them visible
       after a failure and explain it in one line instead of replacing the content. */
   keepContentOnError?: boolean;
+  /** false: no ↻ button, for data that doesn't change by itself during the day, or a second card
+      on the same data. It still appears when refreshing failed or the data is stale, to retry. */
+  refreshable?: boolean;
   /** id/role for the body, e.g. when tabs in headerExtra control it (it must exist in every state). */
   bodyId?: string;
   bodyRole?: string;
@@ -69,6 +73,7 @@ export function Panel({
   // Loading failed and there is nothing to show: one error block with a retry button instead of
   // the widget's own content, so an empty text ("Geen afspraken…") never reads as a real answer.
   const failed = status.tone === "error" && !keepContentOnError;
+  const showRefresh = refreshable || status.tone === "warning" || (status.tone === "error" && keepContentOnError);
 
   return (
     <Tag className={`panel ${className}`} aria-labelledby={headingId}>
@@ -90,7 +95,7 @@ export function Panel({
               {status.chip}
             </span>
           )}
-          <button
+          {showRefresh && <button
             className="icon-button panel-refresh"
             type="button"
             aria-label={`${title} vernieuwen`}
@@ -99,7 +104,7 @@ export function Panel({
             onClick={() => void resource.refresh()}
           >
             <Icon name="refresh" size={16} />
-          </button>
+          </button>}
         </div>
       </header>
       {headerExtra}

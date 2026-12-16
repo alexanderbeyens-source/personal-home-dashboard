@@ -215,7 +215,7 @@ export function FplPage(props: PageProps) {
         </Panel>
 
         {data && (
-          <Panel title="Kapiteinsuggestie" eyebrow={data.captainGameweek ? `GW ${data.captainGameweek}` : undefined} icon="flame" className="span-4" resource={resource} stale={data.stale}>
+          <Panel title="Kapiteinsuggestie" eyebrow={data.captainGameweek ? `GW ${data.captainGameweek}` : undefined} icon="flame" className="span-4" resource={resource} stale={data.stale} refreshable={false}>
             {data.captains.length ? (
               <ol className="fpl-captains">
                 {data.captains.map((captain, index) => (
@@ -237,7 +237,7 @@ export function FplPage(props: PageProps) {
         )}
 
         {data && (
-          <Panel title={league?.name ?? "Mini-league"} eyebrow="Mini-league" icon="trophy" className="span-4" resource={resource} stale={data.stale}>
+          <Panel title={league?.name ?? "Mini-league"} eyebrow="Mini-league" icon="trophy" className="span-4" resource={resource} stale={data.stale} refreshable={false}>
             {league && league.standings.length ? (
               <div className="fpl-table-wrap">
                 <table className="fpl-table fpl-league">
@@ -261,19 +261,19 @@ export function FplPage(props: PageProps) {
         )}
 
         {data && (
-          <Panel title="Mijn team" eyebrow={data.lineup?.label} icon="grid" className="span-7" resource={resource} stale={data.stale}>
+          <Panel title="Mijn team" eyebrow={data.lineup?.label} icon="grid" className="span-7" resource={resource} stale={data.stale} refreshable={false}>
             <SquadTable data={data} />
           </Panel>
         )}
 
         {data && (
-          <Panel title="Transfersuggesties" eyebrow={data.transfers ? `Voor GW ${data.transfers.gameweek}` : undefined} icon="chart" className="span-5" resource={resource} stale={data.stale}>
+          <Panel title="Transfersuggesties" eyebrow={data.transfers ? `Voor GW ${data.transfers.gameweek}` : undefined} icon="chart" className="span-5" resource={resource} stale={data.stale} refreshable={false}>
             <Transfers data={data} />
           </Panel>
         )}
 
         {data && data.fixtures.gameweeks.length > 0 && (
-          <Panel title="Fixtures" eyebrow={`Komende ${data.fixtures.gameweeks.length} speelrondes`} icon="calendar" className="span-12" resource={resource} stale={data.stale}>
+          <Panel title="Fixtures" eyebrow={`Komende ${data.fixtures.gameweeks.length} speelrondes`} icon="calendar" className="span-12" resource={resource} stale={data.stale} refreshable={false}>
             <FixtureGrid data={data} />
           </Panel>
         )}

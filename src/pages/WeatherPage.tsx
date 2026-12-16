@@ -46,11 +46,11 @@ export function WeatherPage(props: PageProps) {
             {data.dayparts && <Dayparts parts={data.dayparts} />}
           </Panel>
 
-          <Panel title="Komende 48 uur" eyebrow="Per uur" icon="clock" className="span-7" resource={weather}>
+          <Panel title="Komende 48 uur" eyebrow="Per uur" icon="clock" className="span-7" resource={weather} refreshable={false}>
             <HourlyChart hours={data.hours ?? []} />
           </Panel>
 
-          <Panel title="Komende 7 dagen" icon="calendar" className="span-12" resource={weather}>
+          <Panel title="Komende 7 dagen" icon="calendar" className="span-12" resource={weather} refreshable={false}>
             {data.days?.length ? (
               <>
                 <div className="day-list-head" aria-hidden="true">

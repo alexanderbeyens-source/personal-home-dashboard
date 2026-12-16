@@ -21,7 +21,7 @@ export function TasksPanel({ csrfToken }: { csrfToken: string }) {
       stale={data?.stale}
       moreHref={data ? "/taken" : undefined}
       moreLabel="Alle taken"
-    >
+     refreshable={false}>
       {error && <p className="task-error" role="alert">{error}</p>}
       {data && data.total > 0 ? (
         <div className="task-groups">

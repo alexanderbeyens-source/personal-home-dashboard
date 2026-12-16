@@ -41,7 +41,7 @@ export function SportPage(props: PageProps) {
           </Panel>
         ) : null}
 
-        <Panel title="Stand" eyebrow={isNba ? "Conferences" : "Volledig klassement"} icon="trophy" className="span-7" resource={resource} stale={data?.stale}>
+        <Panel title="Stand" eyebrow={isNba ? "Conferences" : "Volledig klassement"} icon="trophy" className="span-7" resource={resource} stale={data?.stale} refreshable={!data?.live.length}>
           {groups.length ? (
             <div className="standings-stack">
               {groups.map((group) => (
@@ -60,19 +60,19 @@ export function SportPage(props: PageProps) {
         <div className="span-5 side-stack">
           {/* While loading, hold the place of the "Belgen in de NBA" card so the matches below don't jump. */}
           {isNba && (data ? data.players.length > 0 : resource.loading) && (
-            <Panel title="Belgen in de NBA" eyebrow="Laatste wedstrijd" icon="trend" resource={resource}>
+            <Panel title="Belgen in de NBA" eyebrow="Laatste wedstrijd" icon="trend" resource={resource} refreshable={false}>
               {data ? <PlayerLines players={data.players} /> : <ResourceState loading reserve="players" empty="" />}
             </Panel>
           )}
-          <Panel title="Komend" eyebrow={isNba ? "Komende 3 dagen" : "Deze en volgende maand"} icon="calendar" resource={resource}>
+          <Panel title="Komend" eyebrow={isNba ? "Komende 3 dagen" : "Deze en volgende maand"} icon="calendar" resource={resource} refreshable={false}>
             {data ? <FixtureList events={data.upcoming} empty="Geen geplande wedstrijden in deze periode." label="Komende wedstrijden" initial={8} /> : <ResourceState loading={resource.loading} reserve="fixtures" empty="Wedstrijden momenteel niet beschikbaar." />}
           </Panel>
-          <Panel title="Gespeeld" eyebrow={isNba ? "Afgelopen 3 dagen" : "Recente speeldagen"} icon="clock" resource={resource}>
+          <Panel title="Gespeeld" eyebrow={isNba ? "Afgelopen 3 dagen" : "Recente speeldagen"} icon="clock" resource={resource} refreshable={false}>
             {data ? <FixtureList events={data.past} empty="Geen recente uitslagen." label="Gespeelde wedstrijden" initial={8} /> : <ResourceState loading={resource.loading} reserve="fixtures" empty="Uitslagen momenteel niet beschikbaar." />}
           </Panel>
         </div>
 
-        <Panel title="Nieuws" eyebrow={league === "pro-league" ? "Sporza en ESPN" : league === "premier-league" ? "BBC Sport en ESPN" : "ESPN"} icon="news" className="span-12" resource={resource}>
+        <Panel title="Nieuws" eyebrow={league === "pro-league" ? "Sporza en ESPN" : league === "premier-league" ? "BBC Sport en ESPN" : "ESPN"} icon="news" className="span-12" resource={resource} refreshable={false}>
           {data?.news.length ? (
             <ul className="news-list">
               {data.news.map((article) => (

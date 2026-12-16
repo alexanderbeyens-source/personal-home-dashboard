@@ -591,7 +591,7 @@ export function BooksPage(props: PageProps) {
         </div>
       )}
       <div className="page-grid">
-        <Panel title="Leeslijst" icon="check" className="span-8" resource={resource} stale={stale}>
+        <Panel title="Leeslijst" icon="check" className="span-8" resource={resource} stale={stale} refreshable={false}>
           {books ? (
             <>
               <div className="book-tabs" role="tablist" aria-label="Leeslijst">
@@ -666,10 +666,10 @@ export function BooksPage(props: PageProps) {
 
         {books && (
           <div className="span-4 side-stack">
-            <Panel title="Boek toevoegen" icon="news" resource={resource} stale={stale}>
+            <Panel title="Boek toevoegen" icon="news" resource={resource} stale={stale} refreshable={false}>
               <AddBook books={all} onAdd={(book, confirmDuplicate) => mutate({ type: "add", book: { id: newId(), title: book.title, author: book.author, coverUrl: book.coverUrl, isbn: book.isbn, status: "wil-lezen" }, confirmDuplicate }, `Toegevoegd: ${book.title}`)} />
             </Panel>
-            <Panel title="Statistieken" icon="chart" resource={resource} stale={stale}>
+            <Panel title="Statistieken" icon="chart" resource={resource} stale={stale} refreshable={false}>
               <dl className="book-stats">
                 <div><dt>Gelezen</dt><dd>{stats.readCount}</dd></div>
                 <div><dt>Gemiddelde score</dt><dd>{stats.averageScore !== null ? formatScore(stats.averageScore) : "–"}</dd></div>

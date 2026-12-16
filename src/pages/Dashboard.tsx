@@ -50,6 +50,7 @@ function NewsletterSummary() {
       icon="news"
       className="briefing-summary"
       resource={resource}
+      refreshable={false}
       stale={data?.stale}
       moreHref="/nieuwsbrief"
       moreLabel="Volledige nieuwsbrief"
@@ -287,7 +288,7 @@ function OptionalPanels() {
         </Panel>
       )}
       {showProjects && (
-        <Panel title="Door jou gemaakt" eyebrow="Persoonlijke projecten" icon="grid" className="optional-panel" resource={projects}>
+        <Panel title="Door jou gemaakt" eyebrow="Persoonlijke projecten" icon="grid" className="optional-panel" resource={projects} refreshable={false}>
           {projectList.length ? (
             <ul className="link-list">
               {projectList.slice(0, 4).map((project) => (

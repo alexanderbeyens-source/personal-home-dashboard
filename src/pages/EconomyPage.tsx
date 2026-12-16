@@ -29,7 +29,7 @@ export function EconomyPage(props: PageProps) {
           </div>
         </Panel>
 
-        <Panel title="ECB-beleidsrentes" eyebrow="Europese Centrale Bank" icon="chart" className="span-12" resource={economics}>
+        <Panel title="ECB-beleidsrentes" eyebrow="Europese Centrale Bank" icon="chart" className="span-12" resource={economics} refreshable={false}>
           {data?.policyRates?.rates.length ? (
             <div className="metric-grid">
               {data.policyRates.rates.map((rate) => <PolicyRateCard key={rate.id} rate={rate} />)}
@@ -40,7 +40,7 @@ export function EconomyPage(props: PageProps) {
           <a className="source-link" href={data?.policyRates?.sourceUrl ?? "https://data.ecb.europa.eu/data/datasets/FM"} target="_blank" rel="noopener noreferrer">ECB-bron</a>
         </Panel>
 
-        <Panel title="Wereld, inflatie & wonen" icon="chart" className="span-12" resource={economics}>
+        <Panel title="Wereld, inflatie & wonen" icon="chart" className="span-12" resource={economics} refreshable={false}>
           <div className="metric-grid four">
             <MetricCard title="Mondiale reële bbp-groei" metric={data?.worldGrowth ?? null} loading={economicsLoading} />
             <MetricCard title="België · HICP" metric={data?.belgiumInflation ?? null} loading={economicsLoading} />
@@ -49,7 +49,7 @@ export function EconomyPage(props: PageProps) {
           </div>
         </Panel>
 
-        <Panel title="Energie voor Belgische gezinnen" icon="chart" className="span-7" resource={economics}>
+        <Panel title="Energie voor Belgische gezinnen" icon="chart" className="span-7" resource={economics} refreshable={false}>
           <div className="metric-grid">
             <MetricCard title="Elektriciteit" metric={data?.electricityPrices ?? null} loading={economicsLoading} />
             <MetricCard title="Aardgas" metric={data?.gasPrices ?? null} loading={economicsLoading} />
@@ -57,7 +57,7 @@ export function EconomyPage(props: PageProps) {
           <p className="panel-source">Eurostat-consumentenprijzen voor representatieve verbruiksklassen van gezinnen, inclusief belastingen en heffingen. Geen groothandelsprijzen.</p>
         </Panel>
 
-        <Panel title="Dagelijkse referentiekoersen" eyebrow="Frankfurter · ECB" icon="chart" className="span-5" resource={finance}>
+        <Panel title="Dagelijkse referentiekoersen" eyebrow="Frankfurter · ECB" icon="chart" className="span-5" resource={finance} refreshable={false}>
           {finance.data ? (
             <>
               <ul className="rate-list">
