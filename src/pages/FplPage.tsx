@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { AppShell, type PageProps } from "../components/AppShell";
 import { Panel, ResourceState } from "../components/Panel";
+import { ScrollRegion } from "../components/ScrollRegion";
 import {
   FPL_DETAILS_URL,
   FdrLegend,
@@ -37,8 +38,8 @@ function SquadRow({ player, gameweeks }: { player: LineupPlayer; gameweeks: numb
       <th scope="row" className="fpl-col-player">
         <span className="fpl-name">
           {player.name}
-          {player.isCaptain && <span className="fpl-badge" title="Kapitein" aria-label="kapitein">C</span>}
-          {player.isViceCaptain && <span className="fpl-badge is-vice" title="Vicekapitein" aria-label="vicekapitein">V</span>}
+          {player.isCaptain && <><span className="fpl-badge" title="Kapitein" aria-hidden="true">C</span><span className="visually-hidden"> (kapitein)</span></>}
+          {player.isViceCaptain && <><span className="fpl-badge is-vice" title="Vicekapitein" aria-hidden="true">V</span><span className="visually-hidden"> (vicekapitein)</span></>}
         </span>
         <small>
           <span className="fpl-pos-inline">{player.position} · </span>{player.team}<span className="fpl-pos-inline"> · {formatPrice(player.price)}</span>
@@ -64,7 +65,7 @@ function SquadTable({ data }: { data: FplDetails }) {
   const columns = 6 + gameweeks.length;
   return (
     <>
-      <div className="fpl-table-wrap">
+      <ScrollRegion label="Mijn team" className="fpl-table-wrap">
         <table className="fpl-table fpl-squad">
           <thead>
             <tr>
@@ -88,9 +89,10 @@ function SquadTable({ data }: { data: FplDetails }) {
             </tbody>
           )}
         </table>
-      </div>
+      </ScrollRegion>
       <div className="fpl-panel-foot">
         <FdrLegend />
+        <p className="fpl-meta">Vorm = gemiddelde punten per wedstrijd over de laatste 30 dagen. C = kapitein, V = vicekapitein.</p>
         {lineup.activeChip && <p className="fpl-meta">Chip: {lineup.activeChip}</p>}
       </div>
     </>
@@ -169,7 +171,7 @@ function FixtureGrid({ data }: { data: FplDetails }) {
     .sort((a, b) => a.average - b.average || a.team.shortName.localeCompare(b.team.shortName)), [data.fixtures.teams]);
   return (
     <>
-      <div className="fpl-table-wrap">
+      <ScrollRegion label="Fixtures per club" className="fpl-table-wrap">
         <table className="fpl-table fpl-grid">
           <thead>
             <tr>
@@ -181,17 +183,17 @@ function FixtureGrid({ data }: { data: FplDetails }) {
           <tbody>
             {rows.map(({ team, average }) => (
               <tr key={team.id} className={ownClubs.has(team.shortName) ? "is-own" : undefined}>
-                <th scope="row" title={team.name}>{team.shortName}{ownClubs.has(team.shortName) && <span className="fpl-own-dot" title="Speler in je team" aria-label="speler in je team" />}</th>
+                <th scope="row" title={team.name}>{team.shortName}{ownClubs.has(team.shortName) && <><span className="fpl-own-dot" title="Speler in je team" aria-hidden="true" /><span className="visually-hidden"> (speler in je team)</span></>}</th>
                 <td className="num">{average.toLocaleString("nl-BE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
                 {team.cells.map((cell, index) => <td key={data.fixtures.gameweeks[index]} className="fpl-col-fixture"><FixtureCell fixtures={cell} /></td>)}
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <div className="fpl-panel-foot">
         <FdrLegend />
-        <p className="fpl-meta">Gesorteerd van makkelijkst naar moeilijkst programma. <span className="fpl-own-dot" aria-hidden="true" /> = club met een speler in je team.</p>
+        <p className="fpl-meta">Gesorteerd van makkelijkst naar moeilijkst programma. Gem. = gemiddelde moeilijkheid; een speelronde zonder wedstrijd telt als 5. <span className="fpl-own-dot" aria-hidden="true" /> = club met een speler in je team.</p>
       </div>
     </>
   );
@@ -239,7 +241,7 @@ export function FplPage(props: PageProps) {
         {data && (
           <Panel title={league?.name ?? "Mini-league"} eyebrow="Mini-league" icon="trophy" className="span-4" resource={resource} stale={data.stale}>
             {league && league.standings.length ? (
-              <div className="fpl-table-wrap">
+              <ScrollRegion label="Mini-league" className="fpl-table-wrap">
                 <table className="fpl-table fpl-league">
                   <thead><tr><th scope="col">#</th><th scope="col">Team</th><th scope="col" className="num">GW</th><th scope="col" className="num">Totaal</th></tr></thead>
                   <tbody>
@@ -253,7 +255,7 @@ export function FplPage(props: PageProps) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
             ) : (
               <p className="empty-state">{!league ? "Geen mini-league gevonden." : league.available ? "Nog geen klassement." : "Klassement tijdelijk niet beschikbaar."}</p>
             )}

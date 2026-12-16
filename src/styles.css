@@ -151,12 +151,12 @@
   --text: #1f1a15;        /* 16:1 */
   --text-soft: #4a423a;   /* 9.3:1 */
   --muted: #6c6258;       /* 5.7:1 op panel, 5.2:1 op raised */
-  --accent: #c2410c;      /* 5.1:1 op panel */
+  --accent: #b23c0a;      /* 5.8:1 op panel, ≥ 4.5:1 op accent-soft */
   --accent-strong: #9a3412;
   --accent-soft: rgba(194, 65, 12, 0.1);
   --on-accent: #ffffff;
   --live: #c81e3a;
-  --warning: #9a5800;     /* 5.0:1 */
+  --warning: #8a4e00;     /* 5.9:1; ≥ 4.5:1 op warning-soft */
   --danger: #bb1f2d;
   --chrome: rgba(244, 240, 233, 0.9);
   --shadow: 0 1px 2px rgba(60, 40, 20, 0.06), 0 8px 24px rgba(60, 40, 20, 0.06);
@@ -181,7 +181,7 @@
   --accent-soft: rgba(29, 95, 209, 0.09);
   --on-accent: #ffffff;
   --live: #c81e3a;
-  --warning: #955700;
+  --warning: #8a5000;
   --danger: #bb1f2d;
   --chrome: rgba(238, 242, 247, 0.9);
   --shadow: 0 1px 2px rgba(15, 35, 60, 0.06), 0 8px 24px rgba(15, 35, 60, 0.06);
@@ -909,7 +909,9 @@ body.has-drawer { overflow: hidden; }
   color: var(--text-soft);
 }
 .daypart.is-current { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-.daypart.is-past { opacity: 0.6; }
+/* A part of the day that has passed: dimmed icon and softer figures; text keeps ≥ 4.5:1 (no opacity on text). */
+.daypart.is-past svg { opacity: 0.5; }
+.daypart.is-past .daypart-temp { color: var(--text-soft); }
 .daypart-label { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
 .daypart.is-current .daypart-label { color: var(--accent); }
 .daypart-temp { font-size: var(--text-2xl); font-weight: var(--weight-semibold); color: var(--text); font-variant-numeric: tabular-nums; }
@@ -1045,6 +1047,8 @@ body.has-drawer { overflow: hidden; }
 .focus-tag { font-size: var(--text-xs); font-weight: var(--weight-bold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
 
 .standings-stack { display: grid; gap: var(--space-6); }
+/* Written-out column names, so the abbreviations need no hover tooltip (iPhone). */
+.standings-legend { font-size: var(--text-xs); color: var(--muted); margin-top: calc(var(--space-3) * -1); }
 .group-title { font-size: var(--text-base); font-weight: var(--weight-bold); margin-bottom: var(--space-2); }
 
 .player-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
@@ -1185,7 +1189,7 @@ body.has-drawer { overflow: hidden; }
   .status-chip { display: none; }
   .status-chip.tone-warning, .status-chip.tone-error { display: inline-flex; }
   .sport-grid { grid-template-columns: 1fr; }
-  .standings .col-detail { display: none; }
+  .standings .col-detail, .standings-legend .col-detail { display: none; }
   .standings th, .standings td { padding: var(--space-2) var(--space-2); }
   /* Logo and name stay side by side; the "volgend" label drops below the name. */
   .standing-team { flex-wrap: wrap; gap: 0 var(--space-2); }
