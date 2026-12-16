@@ -28,7 +28,7 @@ export function FplPanel() {
       ) : resource.error ? (
         <p className="empty-state">FPL tijdelijk niet beschikbaar.</p>
       ) : (
-        <ResourceState loading={resource.loading} empty="FPL tijdelijk niet beschikbaar." />
+        <ResourceState loading={resource.loading} reserve="fpl" empty="FPL tijdelijk niet beschikbaar." />
       )}
     </Panel>
   );

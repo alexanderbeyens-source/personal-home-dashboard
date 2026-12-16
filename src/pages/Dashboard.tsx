@@ -16,6 +16,7 @@ import { FixtureList, LeagueTabs, PlayerLines, StandingsTable, isLeagueId, leagu
 import { LOCALE, formatNumber, formatTemperature, formatTime, weatherIcon, weatherLabel } from "../format";
 import { DayList, Dayparts } from "../components/weather";
 import { useLiveResource } from "../hooks/useLiveResource";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import type {
   CalendarData,
   EconomicData,
@@ -70,7 +71,7 @@ function NewsletterSummary() {
           <DocLink url={data.newsletter.docUrl}>Open in Claude</DocLink>
         </>
       ) : (
-        <ResourceState loading={resource.loading} empty="De nieuwsbrief is momenteel niet beschikbaar." />
+        <ResourceState loading={resource.loading} reserve="newsletter" empty="De nieuwsbrief is momenteel niet beschikbaar." />
       )}
     </Panel>
   );
@@ -111,7 +112,7 @@ function WeatherPanel() {
           {data.nextDays && data.nextDays.length > 0 && <DayList days={data.nextDays} today={today} />}
         </>
       ) : (
-        <ResourceState loading={weather.loading} empty="Weergegevens zijn momenteel niet beschikbaar." />
+        <ResourceState loading={weather.loading} reserve="weather" empty="Weergegevens zijn momenteel niet beschikbaar." />
       )}
     </Panel>
   );
@@ -137,7 +138,7 @@ function AgendaPanel() {
       ) : agenda.notConfigured ? (
         <p className="empty-state">Voeg de openbare ICS-links van je agenda's toe aan de serveromgeving om je afspraken hier te zien.</p>
       ) : (
-        <ResourceState loading={agenda.loading} empty="Geen afspraken in de komende twee weken." />
+        <ResourceState loading={agenda.loading} reserve="agenda" empty="Geen afspraken in de komende twee weken." />
       )}
     </Panel>
   );
@@ -179,8 +180,10 @@ function SportWidget() {
       moreHref={`/sport/${league}`}
       moreLabel={`Alles over ${leagueLabel(league)}`}
       headerExtra={<LeagueTabs active={league} onSelect={select} controls="sport-widget-body" />}
+      bodyId="sport-widget-body"
+      bodyRole="tabpanel"
     >
-      <div id="sport-widget-body" role="tabpanel">
+      <>
         {data ? (
           <>
             {data.live.length > 0 && (
@@ -208,16 +211,16 @@ function SportWidget() {
               </div>
             </div>
             {isNba && data.players.length > 0 && (
-              <div className="sport-block">
+              <div className="sport-block sport-players">
                 <SectionTitle>Belgen in de NBA · laatste wedstrijd</SectionTitle>
                 <PlayerLines players={data.players} />
               </div>
             )}
           </>
         ) : (
-          <ResourceState loading={resource.loading || resource.data?.league.id !== league} empty="Sportgegevens zijn momenteel niet beschikbaar." />
+          <ResourceState loading={resource.loading || resource.data?.league.id !== league} reserve="sport-widget" empty="Sportgegevens zijn momenteel niet beschikbaar." />
         )}
-      </div>
+      </>
     </Panel>
   );
 }
@@ -228,6 +231,7 @@ function EconomySummary() {
   const data = economics.data;
   const deposit = data?.policyRates?.rates.find((rate) => rate.id === "deposit") ?? null;
   const usd = finance.data?.rates.USD;
+  const economicsLoading = economics.loading && !data;
   return (
     <Panel
       title="Economie"
@@ -235,20 +239,23 @@ function EconomySummary() {
       icon="chart"
       className="economy-summary"
       resource={economics as LiveResource<unknown>}
+      keepContentOnError
       moreHref="/economie"
       moreLabel="Alle economische data"
     >
-      <ImieCard data={data} />
+      <ImieCard data={data} loading={economicsLoading} />
       <ImieChart compact defaultRange="1m" />
       <div className="metric-grid compact">
-        {deposit ? <PolicyRateCard rate={deposit} compact /> : <MetricCard title="ECB-depositorente" metric={null} compact />}
-        <MetricCard title="Inflatie België" metric={data?.belgiumInflation ?? null} compact />
-        <MetricCard title="Inflatie eurozone" metric={data?.euroAreaInflation ?? null} compact />
+        {deposit ? <PolicyRateCard rate={deposit} compact /> : <MetricCard title="ECB-depositorente" metric={null} compact loading={economicsLoading} />}
+        <MetricCard title="Inflatie België" metric={data?.belgiumInflation ?? null} compact loading={economicsLoading} />
+        <MetricCard title="Inflatie eurozone" metric={data?.euroAreaInflation ?? null} compact loading={economicsLoading} />
         <article className="metric-card">
           <header className="metric-head"><h4>EUR/USD</h4></header>
           {usd !== undefined
             ? <><p className="metric-value">{formatNumber(usd, 4)}</p><p className="metric-period">ECB-referentiekoers</p></>
-            : <p className="empty-state">Momenteel niet beschikbaar</p>}
+            : finance.loading && !finance.data
+              ? <ResourceState loading lines={2} reserve="metric-compact" empty="" />
+              : <p className="empty-state">Momenteel niet beschikbaar</p>}
         </article>
       </div>
     </Panel>
@@ -305,29 +312,61 @@ export function Dashboard(props: PageProps) {
     const text = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" }).format(now);
     return text.charAt(0).toUpperCase() + text.slice(1);
   }, [now]);
+  const twoColumns = useMediaQuery("(min-width: 1180px)");
+  const weather = <WeatherPanel />;
+  const agenda = <AgendaPanel />;
+  const tasks = <TasksPanel csrfToken={props.csrfToken} />;
+  const newsletter = <NewsletterSummary />;
+  const fpl = <FplPanel />;
+  const sport = <SportWidget />;
+  const economy = <EconomySummary />;
+  const health = <HealthPanel />;
+  const reading = <ReadingNowPanel />;
+  const duolingo = <DuolingoPanel />;
+  const vehicle = <VehiclePanel />;
+  const optional = <OptionalPanels />;
   return (
     <AppShell {...props} title={`${greeting}.`} intro={<p>{date} · {formatTime(now)}</p>}>
-      {/* Two independent columns: reading material on the left, today's glanceable items on
-          the right. Below 1000px both collapse into one column ordered by what you check first
-          (see .dashboard-columns in styles.css). */}
-      <div className="dashboard-columns">
-        <div className="dash-column dash-main">
-          <NewsletterSummary />
-          <SportWidget />
-          <EconomySummary />
-          <HealthPanel />
-          <OptionalPanels />
+      {/* Wide screens: two independent columns, reading material on the left and today's
+          glanceable items on the right. Narrower: one column in the order you check things
+          (today first), rendered in that order so VoiceOver and Tab follow what you see. */}
+      {twoColumns ? (
+        <div className="dashboard-columns">
+          <div className="dash-column dash-main">
+            {newsletter}
+            {sport}
+            {economy}
+            {health}
+            {optional}
+          </div>
+          <div className="dash-column dash-side">
+            {weather}
+            {agenda}
+            {tasks}
+            {fpl}
+            {reading}
+            {duolingo}
+            {vehicle}
+          </div>
         </div>
-        <div className="dash-column dash-side">
-          <WeatherPanel />
-          <AgendaPanel />
-          <TasksPanel csrfToken={props.csrfToken} />
-          <FplPanel />
-          <ReadingNowPanel />
-          <DuolingoPanel />
-          <VehiclePanel />
+      ) : (
+        <div className="dashboard-columns">
+          <div className="dash-column">
+            {weather}
+            {agenda}
+            {tasks}
+            {newsletter}
+            {fpl}
+            {sport}
+            {economy}
+            {health}
+            {reading}
+            {duolingo}
+            {vehicle}
+            {optional}
+          </div>
         </div>
-      </div>
+      )}
     </AppShell>
   );
 }

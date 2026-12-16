@@ -10,6 +10,7 @@ export function EconomyPage(props: PageProps) {
   const economics = useLiveResource<EconomicData>("/api/economy", 2 * 60 * 1000, "/api/economy?refresh=1");
   const finance = useLiveResource<FinanceData>("/api/finance", 60 * 60 * 1000, "/api/finance?refresh=1");
   const data = economics.data;
+  const economicsLoading = economics.loading && !data;
 
   return (
     <AppShell {...props} title="Economie" intro={<p>Officiële indicatoren voor België, de eurozone en de wereld. Informatief; geen beleggings- of kredietadvies.</p>}>
@@ -21,9 +22,9 @@ export function EconomyPage(props: PageProps) {
         </div>
       ) : null}
       <div className="page-grid">
-        <Panel title="Wereldwijde aandelen" eyebrow="IMIE · koers en verloop" icon="trend" className="span-12" resource={economics}>
+        <Panel title="Wereldwijde aandelen" eyebrow="IMIE · koers en verloop" icon="trend" className="span-12" resource={economics} keepContentOnError>
           <div className="imie-layout">
-            {data || !economics.loading ? <ImieCard data={data} large /> : <ResourceState loading empty="" />}
+            <ImieCard data={data} large loading={economicsLoading} />
             <ImieChart />
           </div>
         </Panel>
@@ -34,24 +35,24 @@ export function EconomyPage(props: PageProps) {
               {data.policyRates.rates.map((rate) => <PolicyRateCard key={rate.id} rate={rate} />)}
             </div>
           ) : (
-            <ResourceState loading={economics.loading} empty="Beleidsrentes zijn momenteel niet beschikbaar." />
+            <ResourceState loading={economics.loading} reserve="policy-rates" empty="Beleidsrentes zijn momenteel niet beschikbaar." />
           )}
           <a className="source-link" href={data?.policyRates?.sourceUrl ?? "https://data.ecb.europa.eu/data/datasets/FM"} target="_blank" rel="noopener noreferrer">ECB-bron</a>
         </Panel>
 
         <Panel title="Wereld, inflatie & wonen" icon="chart" className="span-12" resource={economics}>
           <div className="metric-grid four">
-            <MetricCard title="Mondiale reële bbp-groei" metric={data?.worldGrowth ?? null} />
-            <MetricCard title="België · HICP" metric={data?.belgiumInflation ?? null} />
-            <MetricCard title="Eurozone · HICP" metric={data?.euroAreaInflation ?? null} />
-            <MetricCard title="Nieuwe Belgische hypotheken" metric={data?.mortgageRates ?? null} />
+            <MetricCard title="Mondiale reële bbp-groei" metric={data?.worldGrowth ?? null} loading={economicsLoading} />
+            <MetricCard title="België · HICP" metric={data?.belgiumInflation ?? null} loading={economicsLoading} />
+            <MetricCard title="Eurozone · HICP" metric={data?.euroAreaInflation ?? null} loading={economicsLoading} />
+            <MetricCard title="Nieuwe Belgische hypotheken" metric={data?.mortgageRates ?? null} loading={economicsLoading} />
           </div>
         </Panel>
 
         <Panel title="Energie voor Belgische gezinnen" icon="chart" className="span-7" resource={economics}>
           <div className="metric-grid">
-            <MetricCard title="Elektriciteit" metric={data?.electricityPrices ?? null} />
-            <MetricCard title="Aardgas" metric={data?.gasPrices ?? null} />
+            <MetricCard title="Elektriciteit" metric={data?.electricityPrices ?? null} loading={economicsLoading} />
+            <MetricCard title="Aardgas" metric={data?.gasPrices ?? null} loading={economicsLoading} />
           </div>
           <p className="panel-source">Eurostat-consumentenprijzen voor representatieve verbruiksklassen van gezinnen, inclusief belastingen en heffingen. Geen groothandelsprijzen.</p>
         </Panel>
@@ -67,7 +68,7 @@ export function EconomyPage(props: PageProps) {
               <p className="panel-source">1 EUR · {formatEconomicPeriod(finance.data.date)} · referentiekoersen, geen persoonlijke rekeningsaldi</p>
             </>
           ) : (
-            <ResourceState loading={finance.loading} empty="Referentiekoersen zijn momenteel niet beschikbaar." />
+            <ResourceState loading={finance.loading} reserve="rates" empty="Referentiekoersen zijn momenteel niet beschikbaar." />
           )}
         </Panel>
       </div>

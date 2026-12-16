@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
-import { formatRelative } from "../format";
+import { formatRelative, formatTime } from "../format";
 import type { LiveResource } from "../types";
 
 type Tone = "neutral" | "busy" | "warning" | "error" | "muted";
@@ -20,7 +20,8 @@ export function resourceStatus(resource: LiveResource<unknown>, stale: boolean, 
   if (resource.notConfigured) return { tone: "muted", chip: "Niet geconfigureerd", detail: "Niet geconfigureerd op de server" };
   if (resource.error && resource.data === null) return { tone: "error", chip: "Fout", detail: `Laden mislukt: ${resource.error}` };
   if (resource.error) {
-    return { tone: "warning", chip: "Vernieuwen mislukt", detail: `Vernieuwen mislukt: ${resource.error} · laatste geslaagde gegevens worden getoond` };
+    const since = resource.updatedAt ? ` Je ziet de gegevens van ${formatTime(resource.updatedAt)}.` : " Je ziet de laatste gegevens die wel lukten.";
+    return { tone: "warning", chip: "Vernieuwen mislukt", detail: `Vernieuwen mislukt: ${resource.error}${since}` };
   }
   if (stale) return { tone: "warning", chip: "Verouderd", detail: "Sommige gegevens zijn verouderd; de laatste geslaagde versie wordt getoond" };
   return { tone: "neutral", chip: formatRelative(resource.updatedAt, now), detail: formatRelative(resource.updatedAt, now) };
@@ -38,6 +39,9 @@ export function Panel({
   moreLabel = "Alles bekijken",
   headerExtra,
   loadingText,
+  keepContentOnError = false,
+  bodyId,
+  bodyRole,
   as: Tag = "section",
 }: {
   title: string;
@@ -51,11 +55,20 @@ export function Panel({
   moreLabel?: string;
   headerExtra?: ReactNode;
   loadingText?: string;
+  /** For widgets with parts that load on their own (e.g. the IMIE chart): keep them visible
+      after a failure and explain it in one line instead of replacing the content. */
+  keepContentOnError?: boolean;
+  /** id/role for the body, e.g. when tabs in headerExtra control it (it must exist in every state). */
+  bodyId?: string;
+  bodyRole?: string;
   as?: "section" | "article";
 }) {
   const now = useNow();
   const status = resourceStatus(resource, stale, now, loadingText);
   const headingId = `panel-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  // Loading failed and there is nothing to show: one error block with a retry button instead of
+  // the widget's own content, so an empty text ("Geen afspraken…") never reads as a real answer.
+  const failed = status.tone === "error" && !keepContentOnError;
 
   return (
     <Tag className={`panel ${className}`} aria-labelledby={headingId}>
@@ -69,8 +82,9 @@ export function Panel({
         </div>
         <div className="panel-actions">
           {/* Fresh data needs no badge: the time sits in the refresh button's tooltip. Only
-              loading, stale, failing or unconfigured states get a visible chip. */}
-          {status.tone !== "neutral" && (
+              loading and unconfigured states get a chip; errors and stale data are explained
+              once, in the body. */}
+          {(status.tone === "busy" || status.tone === "muted") && (
             <span className={`status-chip tone-${status.tone}`} title={status.detail}>
               {status.tone === "busy" ? <span className="loader" aria-hidden="true" /> : <span className="status-dot" aria-hidden="true" />}
               {status.chip}
@@ -90,8 +104,14 @@ export function Panel({
       </header>
       {headerExtra}
       <p className="visually-hidden" role="status" aria-live="polite">{status.detail}</p>
-      {status.tone === "error" || status.tone === "warning" ? <p className={`panel-alert tone-${status.tone}`}>{status.detail}</p> : null}
-      <div className="panel-body">{children}</div>
+      {status.tone === "warning" || (status.tone === "error" && keepContentOnError)
+        ? <p className={`panel-alert tone-${status.tone}`}>{status.detail}</p>
+        : null}
+      <div className="panel-body" id={bodyId} role={bodyRole}>
+        {failed
+          ? <ErrorState message={resource.error ?? ""} onRetry={() => void resource.refresh()} busy={resource.loading || resource.refreshing} />
+          : children}
+      </div>
       {moreHref && (
         <footer className="panel-footer">
           <a className="more-link" href={moreHref}>{moreLabel} <Icon name="arrow" size={15} /></a>
@@ -101,17 +121,57 @@ export function Panel({
   );
 }
 
-export function ResourceState({ loading, empty, loadingLabel = "Gegevens laden" }: { loading: boolean; empty: string; loadingLabel?: string }) {
+/** Loading placeholder or empty text. `lines` and `reserve` let a widget hold roughly the space
+    its real content will take, so nothing jumps when the data arrives. `reserve` names a height
+    in styles.css (`.reserve-<name>`), so phones and desktop can each get their own height. */
+export function ResourceState({
+  loading,
+  empty,
+  loadingLabel = "Gegevens laden",
+  lines = 3,
+  reserve,
+}: {
+  loading: boolean;
+  empty: string;
+  loadingLabel?: string;
+  lines?: number;
+  reserve?: string;
+}) {
   if (loading) {
     return (
-      <div className="skeleton-stack" aria-label={loadingLabel}>
-        <span className="skeleton" />
-        <span className="skeleton short" />
-        <span className="skeleton" />
+      <div className={`skeleton-stack${reserve ? ` reserve-${reserve}` : ""}`} aria-label={loadingLabel}>
+        {Array.from({ length: Math.max(1, lines) }, (_, index) => (
+          <span key={index} className={`skeleton${index % 3 === 1 ? " short" : ""}`} />
+        ))}
       </div>
     );
   }
-  return <p className="empty-state">{empty}</p>;
+  return <EmptyState message={empty} />;
+}
+
+/** Nothing to show yet: a plain sentence and, when it helps, one action (a button or link). */
+export function EmptyState({ message, action }: { message: ReactNode; action?: ReactNode }) {
+  return (
+    <div className={`state-block${action ? " has-action" : ""}`}>
+      <p className="empty-state">{message}</p>
+      {action && <div className="state-action">{action}</div>}
+    </div>
+  );
+}
+
+/** Loading failed: what went wrong in one sentence, and a clear way to try again. */
+export function ErrorState({ message, onRetry, busy = false }: { message: string; onRetry: () => void; busy?: boolean }) {
+  return (
+    <div className="state-block is-error">
+      <p className="state-title">Laden mislukt</p>
+      {message && <p className="state-text">{message}</p>}
+      <div className="state-action">
+        <button type="button" className="button-secondary" onClick={onRetry} disabled={busy}>
+          <Icon name="refresh" size={16} /> {busy ? "Bezig…" : "Opnieuw proberen"}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {

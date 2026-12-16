@@ -34,7 +34,7 @@ export function HealthPanel() {
       ) : resource.notConfigured ? (
         <p className="empty-state">Koppel je Garmin via een gratis intervals.icu-account om slaap, rusthartslag, HRV en stappen hier te zien.</p>
       ) : (
-        <ResourceState loading={resource.loading} empty="Geen gezondheidsdata beschikbaar." />
+        <ResourceState loading={resource.loading} reserve="health" empty="Geen gezondheidsdata beschikbaar." />
       )}
     </Panel>
   );

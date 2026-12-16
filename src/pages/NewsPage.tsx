@@ -123,7 +123,7 @@ export function NewsPage(props: PageProps) {
             <ResourceState loading={resource.loading} empty="Geen artikels voor deze filters." />
           )}
           {resource.data?.hasMore && limit < 20 && (
-            <button className="button-secondary" type="button" onClick={() => setLimit((current) => Math.min(20, current + 10))}>Meer artikels tonen</button>
+            <button className="button-secondary list-more" type="button" onClick={() => setLimit((current) => Math.min(20, current + 10))}>Meer artikels tonen</button>
           )}
           {resource.data?.hasMore && limit >= 20 && <p className="panel-source">Het maximum van 20 artikels voor deze weergave wordt getoond.</p>}
           <p className="panel-source">Koppen worden getoond in hun oorspronkelijke taal. Links openen bij de bron.</p>

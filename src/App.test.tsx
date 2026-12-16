@@ -233,6 +233,69 @@ describe("Agenda widget", () => {
   });
 });
 
+describe("Widget error state", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows one error with a retry button instead of an empty agenda, and retries on click", async () => {
+    let calls = 0;
+    mockApi({
+      "/api/calendar": () => {
+        calls += 1;
+        return jsonResponse({ error: "Live gegevens zijn tijdelijk niet beschikbaar." }, 503);
+      },
+    });
+    render(<App />);
+
+    const panel = (await screen.findByRole("heading", { name: "Agenda" })).closest("section") as HTMLElement;
+    expect(await within(panel).findByText("Laden mislukt")).toBeTruthy();
+    expect(within(panel).getByText("Live gegevens zijn tijdelijk niet beschikbaar.")).toBeTruthy();
+    expect(within(panel).queryByText(/Geen afspraken/)).toBeNull();
+    expect(panel.querySelector(".status-chip")).toBeNull();
+    const before = calls;
+    fireEvent.click(within(panel).getByRole("button", { name: /Opnieuw proberen/ }));
+    await waitFor(() => expect(calls).toBeGreaterThan(before));
+  });
+});
+
+describe("Overview reading order", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("puts today's cards first in the code on narrow screens, so VoiceOver follows what you see", async () => {
+    mockApi();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Weer" });
+    const order = [...document.querySelectorAll("main section.panel h2")].map((heading) => heading.textContent);
+    expect(order.slice(0, 4)).toEqual(["Weer", "Agenda", "Taken", "Dagelijkse nieuwsbrief"]);
+  });
+});
+
+describe("Loading placeholders", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/economie"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows placeholders, not 'niet beschikbaar', while the economy data is still loading", async () => {
+    const pending = () => new Promise<Response>(() => {}) as unknown as Response;
+    mockApi({ "/api/economy": pending, "/api/finance": pending });
+    render(<App />);
+
+    const panel = (await screen.findByRole("heading", { name: "Wereld, inflatie & wonen" })).closest("section") as HTMLElement;
+    expect(within(panel).getAllByLabelText("Gegevens laden").length).toBe(4);
+    expect(within(panel).queryByText("Momenteel niet beschikbaar")).toBeNull();
+  });
+});
+
 describe("Weather widget", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {
@@ -981,7 +1044,8 @@ describe("FPL", () => {
 
     mockApi(); // /api/fpl antwoordt met 503
     render(<App />);
-    expect(await within(await widget()).findByText("FPL tijdelijk niet beschikbaar.")).toBeTruthy();
+    expect(await within(await widget()).findByText("Laden mislukt")).toBeTruthy();
+    expect(within(await widget()).getByRole("button", { name: /Opnieuw proberen/ })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Agenda" })).toBeTruthy();
   });
 
@@ -1066,5 +1130,28 @@ describe("Appearance", () => {
       expect(within(nav).getByRole("link", { name: label })).toBeTruthy();
     }
     expect(within(nav).getByRole("link", { name: "Overzicht" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("puts Overzicht, Taken, Recepten and Sport in the phone tab bar, with Sport active on a league page", async () => {
+    window.history.replaceState(null, "", "/sport/pro-league");
+    mockApi();
+    render(<App />);
+
+    const tabs = await screen.findByRole("navigation", { name: "Snelkoppelingen" });
+    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overzicht", "Taken", "Recepten", "Sport"]);
+    expect(within(tabs).getByRole("button", { name: "Meer" })).toBeTruthy();
+    expect(within(tabs).getByRole("link", { name: "Sport" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("gives the second user one Recepten · Week · Boodschappen choice on the phone and a title per sub-screen", async () => {
+    window.history.replaceState(null, "", "/recepten/boodschappen");
+    mockApi({ "/api/auth/session": () => jsonResponse({ user: { id: "2", rol: "recepten" } }) });
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Boodschappen" })).toBeTruthy();
+    const tabs = screen.getByRole("navigation", { name: "Snelkoppelingen" });
+    expect(within(tabs).getByRole("link", { name: "Boodschappen" }).getAttribute("aria-current")).toBe("page");
+    // The page bar repeats the tab bar, so it is marked to be hidden on phones.
+    expect(screen.getByRole("navigation", { name: "Recepten, week en boodschappen" }).classList.contains("is-in-tabbar")).toBe(true);
   });
 });

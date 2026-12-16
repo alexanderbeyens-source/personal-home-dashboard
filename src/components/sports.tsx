@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ScrollRegion } from "./ScrollRegion";
 import { formatDay, formatMatchDate, formatTime } from "../format";
 import type { FeaturedPlayerLine, ScoreEvent, SportLeagueId, StandingEntry, StandingGroup } from "../types";
 
@@ -141,7 +142,7 @@ function recordFor(entry: StandingEntry) {
 
 export function StandingsTable({ group, isNba, compact = false }: { group: StandingGroup; isNba: boolean; compact?: boolean }) {
   return (
-    <div className="table-scroll">
+    <ScrollRegion label={`Stand ${group.name}`}>
       <table className={`standings${compact ? " is-compact" : ""}`}>
         <caption className="visually-hidden">Stand {group.name}</caption>
         <thead>
@@ -152,7 +153,7 @@ export function StandingsTable({ group, isNba, compact = false }: { group: Stand
               <>
                 <th scope="col" className="num">W-V</th>
                 <th scope="col" className="num">%</th>
-                {!compact && <th scope="col" className="num">Achter</th>}
+                {!compact && <th scope="col" className="num col-detail">Achter</th>}
                 {!compact && <th scope="col" className="num col-detail">Reeks</th>}
               </>
             ) : (
@@ -184,7 +185,7 @@ export function StandingsTable({ group, isNba, compact = false }: { group: Stand
                   <>
                     <td className="num">{recordFor(entry)}</td>
                     <td className="num">{entry.winPercent ?? "—"}</td>
-                    {!compact && <td className="num">{entry.gamesBehind ?? "—"}</td>}
+                    {!compact && <td className="num col-detail">{entry.gamesBehind ?? "—"}</td>}
                     {!compact && <td className="num col-detail">{entry.streak ?? "—"}</td>}
                   </>
                 ) : (
@@ -202,7 +203,7 @@ export function StandingsTable({ group, isNba, compact = false }: { group: Stand
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 

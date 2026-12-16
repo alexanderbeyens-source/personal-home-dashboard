@@ -77,7 +77,7 @@ export function DuolingoPanel() {
       ) : resource.notConfigured ? (
         <p className="empty-state">Stel je Duolingo-gebruikersnaam in op de server (publiek profiel nodig) om je streak en XP hier te zien.</p>
       ) : (
-        <ResourceState loading={resource.loading} empty="Geen Duolingo-gegevens beschikbaar." />
+        <ResourceState loading={resource.loading} reserve="duolingo" empty="Geen Duolingo-gegevens beschikbaar." />
       )}
     </Panel>
   );
