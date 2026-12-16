@@ -179,8 +179,10 @@ function SportWidget() {
       moreHref={`/sport/${league}`}
       moreLabel={`Alles over ${leagueLabel(league)}`}
       headerExtra={<LeagueTabs active={league} onSelect={select} controls="sport-widget-body" />}
+      bodyId="sport-widget-body"
+      bodyRole="tabpanel"
     >
-      <div id="sport-widget-body" role="tabpanel">
+      <>
         {data ? (
           <>
             {data.live.length > 0 && (
@@ -217,7 +219,7 @@ function SportWidget() {
         ) : (
           <ResourceState loading={resource.loading || resource.data?.league.id !== league} empty="Sportgegevens zijn momenteel niet beschikbaar." />
         )}
-      </div>
+      </>
     </Panel>
   );
 }
@@ -235,6 +237,7 @@ function EconomySummary() {
       icon="chart"
       className="economy-summary"
       resource={economics as LiveResource<unknown>}
+      keepContentOnError
       moreHref="/economie"
       moreLabel="Alle economische data"
     >
