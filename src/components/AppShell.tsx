@@ -1,5 +1,5 @@
 import { ToastHost } from "./Toast";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { SnuggleSquad } from "./SnuggleSquad";
 import { ThemePicker } from "./ThemePicker";
@@ -61,8 +61,14 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   },
 ];
 
-// Thumb-reach shortcuts on phones; everything else sits behind "Menu".
-const TAB_ITEMS: NavItem[] = NAV_GROUPS[0].items;
+// Thumb-reach shortcuts on phones: what you open on the go (tasks, the shopping list in Recepten,
+// sport). Nieuwsbrief and Agenda are already on the Overview; everything else sits behind "Meer".
+const TAB_ITEMS: NavItem[] = [
+  { href: "/", label: "Overzicht", icon: "grid" },
+  { href: "/taken", label: "Taken", icon: "check" },
+  { href: "/recepten", label: "Recepten", icon: "pot" },
+  { href: "/sport", label: "Sport", icon: "ball" },
+];
 
 // The second user only sees Recepten, with its three parts as tabs on the phone.
 const RECIPES_NAV_GROUPS: { title: string; items: NavItem[] }[] = [
@@ -81,6 +87,11 @@ function isRecipesTabActive(href: string, path: string) {
 }
 
 const NAV_ALIASES: Record<string, string> = { "/briefing": "/nieuwsbrief", "/nieuws": "/news" };
+
+/** A tab label that shrinks only when its own word doesn't fit (see `.tabbar-label`). */
+function TabLabel({ text }: { text: string }) {
+  return <span className="tabbar-label" style={{ "--chars": text.length } as CSSProperties}>{text}</span>;
+}
 
 export function currentPath() {
   return window.location.pathname.replace(/\/+$/, "") || "/";
@@ -226,13 +237,13 @@ export function AppShell({
           return (
             <a key={item.href} href={item.href} className={`tabbar-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
               <Icon name={item.icon} size={20} />
-              <span>{item.label}</span>
+              <TabLabel text={item.label} />
             </a>
           );
         })}
         <button type="button" className="tabbar-link" aria-expanded={open} aria-controls="app-sidebar" onClick={() => setOpen(true)}>
           <Icon name="menu" size={20} />
-          <span>Meer</span>
+          <TabLabel text="Meer" />
         </button>
       </nav>
       <ToastHost />
