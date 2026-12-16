@@ -2093,6 +2093,15 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 .shop-sources small { font-size: var(--text-xs); color: var(--muted); }
 .shop-category { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--text-soft); }
 .recipe-make-shop { justify-self: start; min-height: var(--control-h); }
+/* Northstar's server does not answer: one message for the page (ConnectionBanner.tsx). */
+.connection-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-5); padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius); background: var(--danger-soft); border-left: 3px solid var(--danger);
+}
+.connection-banner-text { flex: 1 1 16rem; display: grid; gap: var(--space-1); min-width: 0; }
+.connection-banner-text strong { font-size: var(--text-md); color: var(--text); }
+.connection-banner-text span { font-size: var(--text-sm); color: var(--text-soft); }
 .offline-banner { margin: 0; padding: var(--space-3) var(--space-4); background: var(--warning-soft); color: var(--text); font-size: var(--text-sm); text-align: center; }
 .offline-banner a { color: var(--accent-strong); }
 

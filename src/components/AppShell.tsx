@@ -1,4 +1,5 @@
 import { ToastHost } from "./Toast";
+import { ConnectionBanner } from "./ConnectionBanner";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { SnuggleSquad } from "./SnuggleSquad";
@@ -21,6 +22,8 @@ export interface PageProps {
   csrfToken: string;
   signOutError: string | null;
   onSignOut: (csrfToken: string) => void;
+  /** The page opened from this device's copy before the session was confirmed (App.tsx shows its own message then). */
+  deviceCopy?: boolean;
 }
 
 interface NavItem {
@@ -145,6 +148,7 @@ export function AppShell({
   csrfToken,
   signOutError,
   onSignOut,
+  deviceCopy = false,
   title,
   intro,
   actions,
@@ -227,6 +231,7 @@ export function AppShell({
             </div>
             {actions && <div className="page-actions">{actions}</div>}
           </div>
+          {!deviceCopy && <ConnectionBanner />}
           {children}
         </main>
       </div>
