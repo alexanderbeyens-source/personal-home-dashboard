@@ -13,18 +13,18 @@ export function TasksPage(props: PageProps) {
       {error && <div className="notice-list" role="alert"><p>{error}</p></div>}
       <div className="page-grid">
         {data && (
-          <Panel title="Taak toevoegen" icon="check" className="span-12" resource={resource}>
+          <Panel title="Taak toevoegen" icon="check" className="span-12" resource={resource} refreshable={false}>
             <TaskAddForm csrfToken={props.csrfToken} onAdded={replace} />
           </Panel>
         )}
         {data && data.total > 0 ? (
           data.sections.map((section) => (
-            <Panel key={section.id} title={section.title} icon="check" className="span-6" resource={resource} stale={data.stale}>
+            <Panel key={section.id} title={section.title} icon="check" className="span-6" resource={resource} stale={data.stale} refreshable={false}>
               <TaskGroup section={section} today={data.today} pending={pending} onToggle={toggle} />
             </Panel>
           ))
         ) : (
-          <Panel title="Taken" icon="check" className="span-12" resource={resource}>
+          <Panel title="Taken" icon="check" className="span-12" resource={resource} refreshable={false}>
             {resource.notConfigured ? (
               <p className="empty-state">Er is nog geen takenbestand gekoppeld. Zie de README voor de stappen.</p>
             ) : (

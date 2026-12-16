@@ -31,7 +31,7 @@ export function HealthPage(props: PageProps) {
           )}
         </Panel>
         {data && (
-          <Panel title="Activiteiten" eyebrow="Laatste 30 dagen" icon="trend" className="span-12" resource={resource}>
+          <Panel title="Activiteiten" eyebrow="Laatste 30 dagen" icon="trend" className="span-12" resource={resource} refreshable={false}>
             {data.activities.length ? <ActivityList activities={data.activities} /> : <p className="empty-state">Geen activiteiten in de laatste 30 dagen.</p>}
           </Panel>
         )}

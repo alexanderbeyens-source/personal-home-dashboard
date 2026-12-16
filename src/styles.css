@@ -633,7 +633,7 @@ body.has-drawer { overflow: hidden; }
 .panel-eyebrow { font-size: var(--text-xs); color: var(--muted); font-weight: var(--weight-medium); line-height: 1.3; }
 .panel-header h2 { font-size: var(--text-xl); line-height: 1.25; font-weight: var(--weight-bold); letter-spacing: -0.01em; }
 
-.panel-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+.panel-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; min-height: var(--control-h); }
 
 .status-chip {
   display: inline-flex; align-items: center; gap: var(--space-2);

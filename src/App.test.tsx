@@ -261,6 +261,24 @@ describe("Widget error state", () => {
   });
 });
 
+describe("Refresh buttons only on live cards", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows ↻ on Weer but not on Taken or the newsletter", async () => {
+    mockApi();
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Weer vernieuwen" })).toBeTruthy();
+    await screen.findByRole("heading", { name: "Taken" });
+    expect(screen.queryByRole("button", { name: "Taken vernieuwen" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dagelijkse nieuwsbrief vernieuwen" })).toBeNull();
+  });
+});
+
 describe("Overview reading order", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {
