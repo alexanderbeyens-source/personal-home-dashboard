@@ -53,21 +53,22 @@ export function SportPage(props: PageProps) {
               {data && <a className="source-link" href={data.league.standingsLink} target="_blank" rel="noopener noreferrer">Officiële stand <Icon name="arrow" size={13} className="inline-icon" /></a>}
             </div>
           ) : (
-            <ResourceState loading={resource.loading} empty="Stand momenteel niet beschikbaar." />
+            <ResourceState loading={resource.loading} reserve={isNba ? "standings-nba" : "standings"} empty="Stand momenteel niet beschikbaar." />
           )}
         </Panel>
 
         <div className="span-5 side-stack">
-          {isNba && (data?.players.length ?? 0) > 0 && (
+          {/* While loading, hold the place of the "Belgen in de NBA" card so the matches below don't jump. */}
+          {isNba && (data ? data.players.length > 0 : resource.loading) && (
             <Panel title="Belgen in de NBA" eyebrow="Laatste wedstrijd" icon="trend" resource={resource}>
-              <PlayerLines players={data!.players} />
+              {data ? <PlayerLines players={data.players} /> : <ResourceState loading reserve="players" empty="" />}
             </Panel>
           )}
           <Panel title="Komend" eyebrow={isNba ? "Komende 3 dagen" : "Deze en volgende maand"} icon="calendar" resource={resource}>
-            {data ? <FixtureList events={data.upcoming} empty="Geen geplande wedstrijden in deze periode." label="Komende wedstrijden" initial={8} /> : <ResourceState loading={resource.loading} empty="Wedstrijden momenteel niet beschikbaar." />}
+            {data ? <FixtureList events={data.upcoming} empty="Geen geplande wedstrijden in deze periode." label="Komende wedstrijden" initial={8} /> : <ResourceState loading={resource.loading} reserve="fixtures" empty="Wedstrijden momenteel niet beschikbaar." />}
           </Panel>
           <Panel title="Gespeeld" eyebrow={isNba ? "Afgelopen 3 dagen" : "Recente speeldagen"} icon="clock" resource={resource}>
-            {data ? <FixtureList events={data.past} empty="Geen recente uitslagen." label="Gespeelde wedstrijden" initial={8} /> : <ResourceState loading={resource.loading} empty="Uitslagen momenteel niet beschikbaar." />}
+            {data ? <FixtureList events={data.past} empty="Geen recente uitslagen." label="Gespeelde wedstrijden" initial={8} /> : <ResourceState loading={resource.loading} reserve="fixtures" empty="Uitslagen momenteel niet beschikbaar." />}
           </Panel>
         </div>
 
@@ -83,7 +84,7 @@ export function SportPage(props: PageProps) {
               ))}
             </ul>
           ) : (
-            <ResourceState loading={resource.loading} empty="Geen recent nieuws over deze competitie." />
+            <ResourceState loading={resource.loading} reserve="sport-news" empty="Geen recent nieuws over deze competitie." />
           )}
         </Panel>
       </div>

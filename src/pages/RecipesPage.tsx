@@ -290,12 +290,13 @@ export function RecipesPage(props: PageProps) {
         />
       </>
     );
-  } else if (!recipes) {
+  } else if (!recipes || (route.view === "lijst" && conceptsState.resource.loading && conceptsState.concepts === null)) {
+    // On the list, also wait for the review queue: it sits above the recipes, so showing it later would push them down.
     content = (
       <Panel title="Recepten" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
         {resource.notConfigured
           ? <p className="empty-state">Er is nog geen data-repository gekoppeld. Zet GITHUB_DATA_TOKEN en GITHUB_DATA_REPO op de server (dezelfde als voor Boeken).</p>
-          : <ResourceState loading={resource.loading} loadingLabel="Recepten laden" empty="De recepten konden niet geladen worden." />}
+          : <ResourceState loading={resource.loading} reserve="recipes" loadingLabel="Recepten laden" empty="De recepten konden niet geladen worden." />}
       </Panel>
     );
   } else if (route.view === "nieuw" || route.view === "bewerken") {

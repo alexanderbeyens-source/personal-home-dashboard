@@ -1,5 +1,6 @@
 import { formatEconomicPeriod, formatEuro, formatNumber, formatPublishedDate, formatSigned, formatTime } from "../format";
 import type { EconomicData, EconomicMetric, EconomicPolicyRate } from "../types";
+import { ResourceState } from "./Panel";
 
 const STALE_FAILED = "Vernieuwen mislukt; de vorige geslaagde observatie wordt getoond.";
 const STALE_OLD = "De observatie is ouder dan de verwachte updatecyclus.";
@@ -32,7 +33,7 @@ function changeText(metric: EconomicMetric) {
   return `${formatSigned(metric.change, 4)} ${metric.unit} t.o.v. vorige periode`;
 }
 
-export function MetricCard({ title, metric, compact = false }: { title: string; metric: EconomicMetric | null; compact?: boolean }) {
+export function MetricCard({ title, metric, compact = false, loading = false }: { title: string; metric: EconomicMetric | null; compact?: boolean; loading?: boolean }) {
   return (
     <article className="metric-card">
       <header className="metric-head">
@@ -50,6 +51,8 @@ export function MetricCard({ title, metric, compact = false }: { title: string; 
           {!compact && metric.consumptionBand && <p className="metric-note">{metric.consumptionBand} · alle belastingen inbegrepen</p>}
           {!compact && <a className="source-link" href={metric.sourceUrl} target="_blank" rel="noopener noreferrer">{metric.source}</a>}
         </>
+      ) : loading ? (
+        <ResourceState loading lines={compact ? 2 : 4} reserve={compact ? "metric-compact" : "metric"} empty="" />
       ) : (
         <p className="empty-state">Momenteel niet beschikbaar</p>
       )}
@@ -74,7 +77,7 @@ export function PolicyRateCard({ rate, compact = false }: { rate: EconomicPolicy
   );
 }
 
-export function ImieCard({ data, large = false }: { data: EconomicData | null; large?: boolean }) {
+export function ImieCard({ data, large = false, loading = false }: { data: EconomicData | null; large?: boolean; loading?: boolean }) {
   const quote = data?.imieQuote ?? null;
   const close = data?.imiePrice ?? null;
   return (
@@ -116,6 +119,8 @@ export function ImieCard({ data, large = false }: { data: EconomicData | null; l
           <p className="imie-meta">Officiële slotkoers · {formatEconomicPeriod(close.period)} · intraday-koers niet beschikbaar</p>
           <a className="source-link" href={close.sourceUrl} target="_blank" rel="noopener noreferrer">{close.source}</a>
         </>
+      ) : loading ? (
+        <ResourceState loading lines={large ? 5 : 3} reserve={large ? "imie" : "imie-compact"} empty="" />
       ) : (
         <p className="empty-state">Koers momenteel niet beschikbaar.</p>
       )}

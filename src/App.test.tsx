@@ -261,6 +261,24 @@ describe("Widget error state", () => {
   });
 });
 
+describe("Loading placeholders", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/economie"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows placeholders, not 'niet beschikbaar', while the economy data is still loading", async () => {
+    const pending = () => new Promise<Response>(() => {}) as unknown as Response;
+    mockApi({ "/api/economy": pending, "/api/finance": pending });
+    render(<App />);
+
+    const panel = (await screen.findByRole("heading", { name: "Wereld, inflatie & wonen" })).closest("section") as HTMLElement;
+    expect(within(panel).getAllByLabelText("Gegevens laden").length).toBe(4);
+    expect(within(panel).queryByText("Momenteel niet beschikbaar")).toBeNull();
+  });
+});
+
 describe("Weather widget", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {

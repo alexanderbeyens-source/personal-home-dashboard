@@ -121,24 +121,25 @@ export function Panel({
   );
 }
 
-/** Loading placeholder or empty text. `lines` and `minHeight` let a widget reserve roughly the
-    space its real content will take, so nothing jumps when the data arrives. */
+/** Loading placeholder or empty text. `lines` and `reserve` let a widget hold roughly the space
+    its real content will take, so nothing jumps when the data arrives. `reserve` names a height
+    in styles.css (`.reserve-<name>`), so phones and desktop can each get their own height. */
 export function ResourceState({
   loading,
   empty,
   loadingLabel = "Gegevens laden",
   lines = 3,
-  minHeight,
+  reserve,
 }: {
   loading: boolean;
   empty: string;
   loadingLabel?: string;
   lines?: number;
-  minHeight?: number;
+  reserve?: string;
 }) {
   if (loading) {
     return (
-      <div className="skeleton-stack" aria-label={loadingLabel} style={minHeight ? { minHeight } : undefined}>
+      <div className={`skeleton-stack${reserve ? ` reserve-${reserve}` : ""}`} aria-label={loadingLabel}>
         {Array.from({ length: Math.max(1, lines) }, (_, index) => (
           <span key={index} className={`skeleton${index % 3 === 1 ? " short" : ""}`} />
         ))}
