@@ -2308,7 +2308,7 @@ button.recipe-origin:focus-visible { outline: 2px solid var(--accent); outline-o
 .plan-days { grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); }
 .recipe-filter-head, .recipe-sheet-head { flex-wrap: wrap; }
 @media (max-width: 359px) {
-  .page { --page-x: var(--space-3); }
+  .page { padding-left: var(--space-3); padding-right: var(--space-3); }
   .topbar-end { display: none; }
   .book-tabs button { padding: 0 var(--space-2); }
   /* Tighter standings cells, so a sport table still fits in its card. */
