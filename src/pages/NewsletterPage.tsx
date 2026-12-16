@@ -40,13 +40,13 @@ export function NewsletterPage(props: PageProps) {
         : <p>Je persoonlijke nieuwsbrief, elke ochtend samengesteld en met de originele bronnen.</p>}
     >
       {!data || !newsletter ? (
-        <Panel title="Nieuwsbrief" icon="news" resource={resource}>
+        <Panel title="Nieuwsbrief" icon="news" resource={resource} refreshable={false}>
           <ResourceState loading={resource.loading} empty="De nieuwsbrief is momenteel niet beschikbaar." />
         </Panel>
       ) : (
         <div className="page-grid newsletter-page">
           {!date && <NotTodayNotice data={data} />}
-          <Panel title="In 30 seconden" eyebrow={newsletter.title} icon="news" className="span-12" resource={resource} stale={data.stale}>
+          <Panel title="In 30 seconden" eyebrow={newsletter.title} icon="news" className="span-12" resource={resource} stale={data.stale} refreshable={false}>
             {newsletter.summary.length ? <SummaryList summary={newsletter.summary} /> : <p className="empty-state">Deze editie heeft geen samenvatting.</p>}
             <nav className="newsletter-nav" aria-label="Edities">
               <a href={`/nieuwsbrief?datum=${shiftDate(newsletter.date, -1)}`}>← Vorige dag</a>
@@ -56,13 +56,13 @@ export function NewsletterPage(props: PageProps) {
           </Panel>
 
           {newsletter.sections.map((section, index) => (
-            <Panel key={`${section.title}-${index}`} title={section.title} icon="news" className="span-12" resource={resource}>
+            <Panel key={`${section.title}-${index}`} title={section.title} icon="news" className="span-12" resource={resource} refreshable={false}>
               <NewsletterSectionBody section={section} />
             </Panel>
           ))}
 
           {newsletter.watchlist.length > 0 && (
-            <Panel title="Om op te volgen" icon="calendar" className="span-6" resource={resource}>
+            <Panel title="Om op te volgen" icon="calendar" className="span-6" resource={resource} refreshable={false}>
               <ul className="newsletter-watchlist">
                 {newsletter.watchlist.map((entry, index) => (
                   <li key={index}>
@@ -75,7 +75,7 @@ export function NewsletterPage(props: PageProps) {
           )}
 
           {(newsletter.notIncluded || newsletter.editorialNotes) && (
-            <Panel title="Redactie" icon="grid" className={newsletter.watchlist.length ? "span-6" : "span-12"} resource={resource}>
+            <Panel title="Redactie" icon="grid" className={newsletter.watchlist.length ? "span-6" : "span-12"} resource={resource} refreshable={false}>
               {newsletter.notIncluded && <p className="newsletter-body"><strong>Niet opgenomen:</strong> <RichText text={newsletter.notIncluded} /></p>}
               {newsletter.editorialNotes && <p className="newsletter-meta"><strong>Redactionele beslissingen:</strong> <RichText text={newsletter.editorialNotes} /></p>}
             </Panel>

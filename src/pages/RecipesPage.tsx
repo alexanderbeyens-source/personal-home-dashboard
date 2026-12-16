@@ -278,7 +278,7 @@ export function RecipesPage(props: PageProps) {
         {shopping.items || !shopping.resource.error ? (
           <ShoppingList shopping={shopping} settings={settings} categoryOf={categoryOf} onSettings={() => navigate({ view: "instellingen" })} />
         ) : (
-          <Panel title="Je lijst" icon="check" resource={shopping.resource} loadingText="Lijst laden…">
+          <Panel title="Je lijst" icon="check" resource={shopping.resource} loadingText="Lijst laden…" refreshable={false}>
             <ResourceState loading={shopping.resource.loading} loadingLabel="Lijst laden" empty="De boodschappenlijst kon niet geladen worden." />
           </Panel>
         )}
@@ -303,7 +303,7 @@ export function RecipesPage(props: PageProps) {
   } else if (!recipes || (route.view === "lijst" && conceptsState.resource.loading && conceptsState.concepts === null)) {
     // On the list, also wait for the review queue: it sits above the recipes, so showing it later would push them down.
     content = (
-      <Panel title="Recepten" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
+      <Panel title="Recepten" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…" refreshable={false}>
         {resource.notConfigured
           ? <p className="empty-state">Er is nog geen data-repository gekoppeld. Zet GITHUB_DATA_TOKEN en GITHUB_DATA_REPO op de server (dezelfde als voor Boeken).</p>
           : <ResourceState loading={resource.loading} reserve="recipes" loadingLabel="Recepten laden" empty="De recepten konden niet geladen worden." />}
@@ -312,7 +312,7 @@ export function RecipesPage(props: PageProps) {
   } else if (route.view === "nieuw" || route.view === "bewerken") {
     const existing = route.view === "bewerken" ? current : null;
     content = route.view === "bewerken" && !existing ? missing : (
-      <Panel title={existing ? "Recept bewerken" : "Nieuw recept"} icon="pot" resource={resource} stale={stale} loadingText="Recept laden…">
+      <Panel title={existing ? "Recept bewerken" : "Nieuw recept"} icon="pot" resource={resource} stale={stale} loadingText="Recept laden…" refreshable={false}>
         <RecipeEditor
           key={existing?.id ?? "nieuw"}
           recipe={existing}
@@ -327,7 +327,7 @@ export function RecipesPage(props: PageProps) {
     );
   } else if (route.view === "importeren") {
     content = (
-      <Panel title={review ? "Recept controleren" : "Recept importeren"} icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
+      <Panel title={review ? "Recept controleren" : "Recept importeren"} icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…" refreshable={false}>
         {review ? (
           <RecipeReview
             key={review.recipe.id}
@@ -356,7 +356,7 @@ export function RecipesPage(props: PageProps) {
     );
   } else if (route.view === "bulk") {
     content = (
-      <Panel title="Bulkimport" icon="pot" resource={conceptsState.resource} loadingText="Recepten laden…">
+      <Panel title="Bulkimport" icon="pot" resource={conceptsState.resource} loadingText="Recepten laden…" refreshable={false}>
         <BulkImport
           csrfToken={props.csrfToken}
           recipes={all}
@@ -375,7 +375,7 @@ export function RecipesPage(props: PageProps) {
         <button type="button" className="button-ghost" onClick={() => navigate({ view: "lijst" })}>Naar alle recepten</button>
       </div>
     ) : (
-      <Panel title={review ? "Recept controleren" : "Recept aanvullen"} icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
+      <Panel title={review ? "Recept controleren" : "Recept aanvullen"} icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…" refreshable={false}>
         {review ? (
           <RecipeReview
             key={review.recipe.id}
@@ -410,7 +410,7 @@ export function RecipesPage(props: PageProps) {
         <button type="button" className="button-ghost" onClick={() => navigate({ view: "lijst" })}>Naar alle recepten</button>
       </div>
     ) : (
-      <Panel title="Recept controleren" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
+      <Panel title="Recept controleren" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…" refreshable={false}>
         {isLinkOnly(concept) && (
           <div className="notice-list recipe-import-notice recipe-link-only" role="status">
             <p>Van dit recept is alleen de link bekend. Open de {concept.recept.bron.type === "instagram" ? "post" : "video"}, kopieer de caption of maak een screenshot, en voeg die toe.</p>
@@ -439,7 +439,7 @@ export function RecipesPage(props: PageProps) {
     );
   } else if (route.view === "maken") {
     content = (
-      <Panel title="Wat kan ik maken?" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
+      <Panel title="Wat kan ik maken?" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…" refreshable={false}>
         <WhatCanIMake
           recipes={all}
           libraryKeys={nutrition.library.keys()}
@@ -476,7 +476,7 @@ export function RecipesPage(props: PageProps) {
             onMakeList={() => { setListNotice(null); setMakeListFor(monday); }}
           />
         ) : (
-          <Panel title="Weekplanning" icon="calendar" resource={planning.resource} loadingText="Week laden…">
+          <Panel title="Weekplanning" icon="calendar" resource={planning.resource} loadingText="Week laden…" refreshable={false}>
             <ResourceState loading={planning.resource.loading} empty="De weekplanning kon niet geladen worden." />
           </Panel>
         )}
@@ -591,7 +591,7 @@ export function RecipesPage(props: PageProps) {
       <div className="recipe-stack">
       <SectionNav active="lijst" navigate={navigate} inTabBar={recipesOnly} />
       {concepts.length > 0 && (
-        <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource} loadingText="Recepten laden…">
+        <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource} loadingText="Recepten laden…" refreshable={false}>
           <ul className="recipe-concepts">
             {(allConcepts ? queue : queue.slice(0, CONCEPTS_SHOWN)).map((entry) => (
               <li key={entry.id}>
@@ -609,7 +609,7 @@ export function RecipesPage(props: PageProps) {
           )}
         </Panel>
       )}
-      <Panel title="Mijn recepten" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…">
+      <Panel title="Mijn recepten" icon="pot" resource={resource} stale={stale} loadingText="Recepten laden…" refreshable={false}>
         {all.length === 0 ? (
           <div className="recipe-empty">
             <Icon name="pot" size={40} className="recipe-empty-icon" />
