@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { formatScore } from "../books/books";
+import { Icon } from "../components/Icon";
 import type { Recipe, Veld } from "../types";
 import { HERKOMST_UITLEG, herkomstLabel, needsLabel } from "./recipes";
 
@@ -80,7 +81,7 @@ export function RecipePhoto({ recipe, preview, size = "card" }: { recipe: Pick<R
   if (!src) {
     return (
       <div className={`recipe-photo is-${size} is-empty`} aria-hidden="true">
-        <span>{recipe.titel.waarde.trim().charAt(0).toUpperCase()}</span>
+        <Icon name="pot" size={size === "card" ? 28 : 22} />
       </div>
     );
   }

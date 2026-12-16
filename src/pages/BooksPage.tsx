@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AppShell, type PageProps } from "../components/AppShell";
+import { Icon } from "../components/Icon";
 import { Panel, ResourceState } from "../components/Panel";
 import { LOCALE } from "../format";
 import { useLiveResource } from "../hooks/useLiveResource";
@@ -242,10 +243,11 @@ const PAGE_SIZE = 10;
 const scoreFormat = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const formatDifference = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : "±"}${scoreFormat.format(Math.abs(value))}`;
 
-function Cover({ book, size = "small" }: { book: { coverUrl: string | null; title: string }; size?: "small" | "large" }) {
+/** The cover, or a calm book icon when there is none (or it does not load). Also used on the Overview. */
+export function Cover({ book, size = "small" }: { book: { coverUrl: string | null; title: string }; size?: "small" | "large" }) {
   const [failed, setFailed] = useState(false);
   if (!book.coverUrl || failed) {
-    return <span className={`book-cover is-${size} is-empty`} aria-hidden="true">{book.title.slice(0, 1).toUpperCase()}</span>;
+    return <span className={`book-cover is-${size} is-empty`} aria-hidden="true"><Icon name="book" size={size === "large" ? 24 : 18} /></span>;
   }
   return <img className={`book-cover is-${size}`} src={book.coverUrl} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
