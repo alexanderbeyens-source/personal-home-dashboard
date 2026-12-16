@@ -69,10 +69,19 @@ const SECTIONS: { key: Section; label: string; route: RecipeRoute }[] = [
   { key: "boodschappen", label: "Boodschappen", route: { view: "boodschappen" } },
 ];
 
-/** Recepten | Week | Boodschappen: one calm switch above the list, the week and the shopping list (v2). */
-function SectionNav({ active, navigate }: { active: Section; navigate: (route: RecipeRoute) => void }) {
+// Sub-screens with their own page title, so you can see where you are (the rest stays "Recepten").
+const SUBSCREEN_TITLES: Partial<Record<RecipeRoute["view"], string>> = {
+  week: "Week",
+  boodschappen: "Boodschappen",
+  instellingen: "Instellingen",
+};
+
+/** Recepten | Week | Boodschappen: one calm switch above the list, the week and the shopping list (v2).
+    With `inTabBar` (the second user, whose phone tab bar already shows
+    these three) it is hidden on phones, so the same choice isn't shown twice. */
+function SectionNav({ active, navigate, inTabBar = false }: { active: Section; navigate: (route: RecipeRoute) => void; inTabBar?: boolean }) {
   return (
-    <nav className="recipe-section-nav" aria-label="Recepten, week en boodschappen">
+    <nav className={`recipe-section-nav${inTabBar ? " is-in-tabbar" : ""}`} aria-label="Recepten, week en boodschappen">
       <div className="recipe-segmented">
         {SECTIONS.map((section) => (
           <button key={section.key} type="button" aria-current={active === section.key ? "page" : undefined} className={active === section.key ? "is-active" : undefined} onClick={() => navigate(section.route)}>{section.label}</button>
@@ -140,6 +149,7 @@ function AddRecipeSheet({ open, onChoose, onClose }: { open: boolean; onChoose: 
 }
 
 export function RecipesPage(props: PageProps) {
+  const recipesOnly = isRecipesOnly(props.user);
   const { ask, dialog: confirmDialog } = useConfirm();
   const state = useRecipes(props.csrfToken, (message) => ask({ title: "Al in je recepten", message, confirm: "Toch toevoegen", cancel: "Niet toevoegen" }));
   const { resource, recipes, pending, unsavedIds, photos, photoStatus, mutate, setPhoto, retryPhoto, retryAll, discard, stale } = state;
@@ -264,11 +274,11 @@ export function RecipesPage(props: PageProps) {
     // Shown from the device at once: it never waits for the recipes or the server (BR-REC-73).
     content = (
       <>
-        <SectionNav active="boodschappen" navigate={navigate} />
+        <SectionNav active="boodschappen" navigate={navigate} inTabBar={recipesOnly} />
         {shopping.items || !shopping.resource.error ? (
           <ShoppingList shopping={shopping} settings={settings} categoryOf={categoryOf} onSettings={() => navigate({ view: "instellingen" })} />
         ) : (
-          <Panel title="Boodschappen" icon="check" resource={shopping.resource} loadingText="Lijst laden…">
+          <Panel title="Je lijst" icon="check" resource={shopping.resource} loadingText="Lijst laden…">
             <ResourceState loading={shopping.resource.loading} loadingLabel="Lijst laden" empty="De boodschappenlijst kon niet geladen worden." />
           </Panel>
         )}
@@ -286,7 +296,7 @@ export function RecipesPage(props: PageProps) {
           pantry={pantry}
           settings={settings}
           csrfToken={props.csrfToken}
-          canSetLimit={!isRecipesOnly(props.user)}
+          canSetLimit={!recipesOnly}
         />
       </>
     );
@@ -445,7 +455,7 @@ export function RecipesPage(props: PageProps) {
     const monday = (route.week && mondayOfWeekKey(route.week)) || mondayOf(planning.today ?? today);
     content = (
       <>
-        <SectionNav active="week" navigate={navigate} />
+        <SectionNav active="week" navigate={navigate} inTabBar={recipesOnly} />
         {listNotice && (
           <p className="recipe-help plan-planned" role="status">
             {listNotice}{" "}
@@ -466,7 +476,7 @@ export function RecipesPage(props: PageProps) {
             onMakeList={() => { setListNotice(null); setMakeListFor(monday); }}
           />
         ) : (
-          <Panel title="Week" icon="calendar" resource={planning.resource} loadingText="Week laden…">
+          <Panel title="Weekplanning" icon="calendar" resource={planning.resource} loadingText="Week laden…">
             <ResourceState loading={planning.resource.loading} empty="De weekplanning kon niet geladen worden." />
           </Panel>
         )}
@@ -579,7 +589,7 @@ export function RecipesPage(props: PageProps) {
   } else {
     content = (
       <div className="recipe-stack">
-      <SectionNav active="lijst" navigate={navigate} />
+      <SectionNav active="lijst" navigate={navigate} inTabBar={recipesOnly} />
       {concepts.length > 0 && (
         <Panel title={`Te beoordelen (${concepts.length})`} icon="pot" resource={conceptsState.resource} loadingText="Recepten laden…">
           <ul className="recipe-concepts">
@@ -687,7 +697,7 @@ export function RecipesPage(props: PageProps) {
   return (
     <AppShell
       {...props}
-      title="Recepten"
+      title={SUBSCREEN_TITLES[route.view] ?? "Recepten"}
       intro={route.view === "lijst" ? <p>Bewaar, plan en kook je recepten.</p> : undefined}
       actions={route.view === "lijst" && recipes && all.length > 0 ? (
         <>

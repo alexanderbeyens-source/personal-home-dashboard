@@ -402,7 +402,8 @@ button { font: inherit; color: inherit; }
 @media (max-width: 759px) {
   .tabbar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* Equal columns for however many tabs there are (5 for the owner, 4 for the second user). */
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     padding: var(--space-1) var(--space-1) max(var(--space-1), env(safe-area-inset-bottom));
     background: var(--chrome);
     backdrop-filter: blur(12px);
@@ -412,8 +413,12 @@ button { font: inherit; color: inherit; }
     display: grid; justify-items: center; align-content: center; gap: 2px;
     min-height: 52px; padding: var(--space-1) 0; border: 0; border-radius: var(--radius-sm);
     background: transparent; color: var(--muted);
-    font: inherit; font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: 1.15; text-align: center; overflow-wrap: anywhere; text-decoration: none; cursor: pointer;
+    font: inherit; font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: 1.15; text-align: center; text-decoration: none; cursor: pointer;
+    container-type: inline-size; min-width: 0;
   }
+  /* A label never splits mid-word: it stays 13 px and only shrinks when the word doesn't fit
+     (a very small phone or large text). The one place text may go below 13 px. */
+  .tabbar-label { max-width: 100%; white-space: nowrap; font-size: max(10px, min(var(--text-xs), calc(100cqi / (var(--chars, 8) * 0.62)))); }
   .tabbar-link:hover { color: var(--text); }
   .tabbar-link.is-active { color: var(--accent); }
   .app-main { padding-bottom: calc(var(--space-16) + env(safe-area-inset-bottom)); }
@@ -2001,6 +2006,7 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 /* Recepten v2: switch Recepten | Week, and the week planning (docs/recepten.md §14) */
 .recipe-section-nav { display: flex; margin-bottom: var(--space-4); }
 .recipe-section-nav .recipe-segmented { width: 100%; max-width: 320px; }
+@media (max-width: 759px) { .recipe-section-nav.is-in-tabbar { display: none; } }
 .recipe-sheet .recipe-filter-inner { padding-bottom: 0; }
 .plan-week { display: grid; gap: var(--space-3); }
 .plan-week-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: var(--space-2); }
