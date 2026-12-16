@@ -120,7 +120,7 @@ export function VehiclePanel() {
       ) : resource.notConfigured ? (
         <p className="empty-state">Stel de Smartcar-koppeling in op de server om je auto hier te zien.</p>
       ) : (
-        <ResourceState loading={resource.loading} empty="Gegevens van de auto zijn tijdelijk niet beschikbaar." />
+        <ResourceState loading={resource.loading} reserve="vehicle" empty="Gegevens van de auto zijn tijdelijk niet beschikbaar." />
       )}
     </Panel>
   );

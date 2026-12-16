@@ -733,7 +733,7 @@ body.has-drawer { overflow: hidden; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.skeleton-stack { display: grid; gap: var(--space-3); padding: var(--space-1) 0; }
+.skeleton-stack { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-1) 0; }
 .skeleton {
   height: 16px; border-radius: var(--radius-sm);
   background: linear-gradient(90deg, var(--raised) 0%, var(--raised-hover) 50%, var(--raised) 100%);
@@ -741,6 +741,43 @@ body.has-drawer { overflow: hidden; }
   animation: shimmer 1.4s ease infinite;
 }
 .skeleton.short { width: 60%; }
+/* Reserved loading heights (ResourceState `reserve`), roughly the real content, so the page
+   doesn't jump when data arrives. Slightly under the usual height: shrinking also jumps. */
+.reserve-weather { min-height: 360px; }
+.reserve-agenda { min-height: 300px; }
+.reserve-tasks { min-height: 420px; }
+.reserve-newsletter { min-height: 360px; }
+.reserve-fpl { min-height: 200px; }
+.reserve-sport-widget { min-height: 720px; }
+.reserve-health { min-height: 460px; }
+.reserve-duolingo { min-height: 280px; }
+.reserve-vehicle { min-height: 220px; }
+.reserve-standings-nba { min-height: 1300px; }
+.reserve-standings { min-height: 760px; }
+.reserve-fixtures { min-height: 660px; }
+.reserve-sport-news { min-height: 480px; }
+.reserve-recipes { min-height: 700px; }
+.reserve-policy-rates { min-height: 180px; }
+.reserve-rates { min-height: 120px; }
+.reserve-metric { min-height: 200px; }
+.reserve-players { min-height: 200px; }
+.reserve-imie { min-height: 200px; }
+.reserve-imie-compact { min-height: 110px; }
+.reserve-metric-compact { min-height: 88px; }
+@media (max-width: 760px) {
+  .reserve-newsletter { min-height: 420px; }
+  .reserve-sport-widget { min-height: 1180px; }
+  .reserve-imie { min-height: 420px; }
+  .reserve-metric { min-height: 175px; }
+  .reserve-metric-compact { min-height: 140px; }
+  .reserve-players { min-height: 230px; }
+  .reserve-health { min-height: 500px; }
+  .reserve-standings-nba { min-height: 1480px; }
+  .reserve-standings { min-height: 860px; }
+  .reserve-sport-news { min-height: 640px; }
+  .reserve-recipes { min-height: 850px; }
+  .reserve-policy-rates { min-height: 560px; }
+}
 @keyframes shimmer { to { background-position: -200% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1046,7 +1083,11 @@ body.has-drawer { overflow: hidden; }
 .imie-chart-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 26px; font-size: var(--text-md); color: var(--text-soft); }
 .imie-chart-summary strong { font-weight: var(--weight-semibold); color: var(--text); }
 .imie-chart-summary strong.is-down { color: var(--accent-strong); }
-.imie-chart-canvas { min-width: 0; touch-action: pan-y; }
+.imie-chart-canvas { min-width: 0; touch-action: pan-y; min-height: 280px; }
+/* The chart's height is fixed (280 px, 220 px when narrow, 140 px compact): reserve it before it loads. */
+.imie-chart { container-type: inline-size; }
+@container (max-width: 499px) { .imie-chart-canvas { min-height: 220px; } }
+.imie-chart.is-compact .imie-chart-canvas { min-height: 140px; }
 .imie-chart-canvas svg { display: block; overflow: visible; }
 .imie-grid { stroke: var(--border); stroke-width: 1; }
 .imie-baseline { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; }
