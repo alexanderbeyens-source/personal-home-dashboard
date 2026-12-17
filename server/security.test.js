@@ -552,6 +552,16 @@ describe("protected API routes", () => {
     expect(csp).toContain("img-src 'self' https://a.espncdn.com https://covers.openlibrary.org https://archive.org https://*.archive.org data:");
   });
 
+  it("serves fonts and styles only from Northstar itself", async () => {
+    const server = await startServer();
+    child = server.child;
+    const csp = (await fetch(server.baseUrl)).headers.get("content-security-policy");
+    expect(csp).toContain("style-src 'self';");
+    expect(csp).toContain("font-src 'self';");
+    expect(csp).not.toContain("fonts.googleapis.com");
+    expect(csp).not.toContain("fonts.gstatic.com");
+  });
+
   it("logs why a calendar failed without logging its secret link", async () => {
     const closedPort = await reservePort();
     const secretPath = "published/2/SECRET-CALENDAR-TOKEN-7f3a9c";
