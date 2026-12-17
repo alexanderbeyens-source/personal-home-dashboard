@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ingredientsHash } from "./healthier.js";
 import {
   MAX_PHOTO_BYTES,
   applyConceptOperation,
@@ -373,5 +374,41 @@ describe("concepts (imports waiting for review)", () => {
     const service = fake.service();
     await expect(service.applyConcept({ type: "add", concept: { recept: imported() } })).rejects.toMatchObject({ status: 502 });
     expect(fake.state.files.get("concepten.json").content.toString()).toBe("{kapot");
+  });
+});
+
+
+describe("AI-schatting van de voedingswaarden (BR-REC-63)", () => {
+  const estimate = (basis, overrides = {}) => ({
+    perPortie: { kcal: { waarde: 500, herkomst: "geschat", betrouwbaarheid: "midden" }, eiwit: null, koolhydraten: null, vet: null },
+    per100g: null,
+    dekking: null,
+    schatting: { basis, totaal: { kcal: 2000, eiwit: null, koolhydraten: null, vet: null }, porties: null, gemaakt: NOW_ISO, betrouwbaarheid: "midden", toelichting: "Vooral de pasta." },
+    ...overrides,
+  });
+
+  it("bewaart de schatting met het totaal; oude recepten zonder schatting blijven geldig", () => {
+    const start = applyOperation([], { type: "add", recipe: recipe() }, NOW_ISO).recipes;
+    expect(start[0].macros).toEqual({ perPortie: null, per100g: null, dekking: null });
+    const basis = ingredientsHash(start[0].ingredienten);
+    const next = applyOperation(start, { type: "macros", id: start[0].id, macros: estimate(basis) }, NOW_ISO).recipes[0];
+    expect(next.macros.schatting).toMatchObject({ basis, totaal: { kcal: 2000 }, betrouwbaarheid: "midden" });
+    expect(next.macros.perPortie.kcal).toEqual({ waarde: 500, herkomst: "geschat", betrouwbaarheid: "midden" });
+    expect(() => validateRecipe(recipe({ macros: estimate("xyz") }))).toThrow(/AI-schatting/);
+    expect(() => validateRecipe(recipe({ macros: estimate(basis, { schatting: { basis, totaal: {} } }) }))).toThrow(/kcal/);
+  });
+
+  it("schrijft niet weg als de ingrediënten intussen veranderden of als er eigen waarden zijn", () => {
+    const start = applyOperation([], { type: "add", recipe: recipe() }, NOW_ISO).recipes;
+    expect(applyOperation(start, { type: "macros", id: start[0].id, macros: estimate("00000000") }, NOW_ISO)).toMatchObject({ message: null, skipped: "verouderd" });
+    const own = applyOperation([], { type: "add", recipe: recipe({ macros: { perPortie: { kcal: { waarde: 400, herkomst: "handmatig" } } } }) }, NOW_ISO).recipes;
+    expect(applyOperation(own, { type: "macros", id: own[0].id, macros: estimate(ingredientsHash(own[0].ingredienten)) }, NOW_ISO)).toMatchObject({ message: null, skipped: "eigen" });
+  });
+
+  it("zonder porties in het recept worden de porties van de schatting bewaard als geschat", () => {
+    const start = applyOperation([], { type: "add", recipe: recipe({ porties: null }) }, NOW_ISO).recipes;
+    const basis = ingredientsHash(start[0].ingredienten);
+    const next = applyOperation(start, { type: "macros", id: start[0].id, macros: estimate(basis, { schatting: { basis, totaal: { kcal: 2000 }, porties: 4 } }) }, NOW_ISO).recipes[0];
+    expect(next.porties).toEqual({ waarde: 4, herkomst: "geschat", betrouwbaarheid: "midden" });
   });
 });

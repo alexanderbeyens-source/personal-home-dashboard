@@ -2364,3 +2364,12 @@ button.recipe-origin::after { content: ""; position: absolute; inset: -10px -2px
 .recipe-toolbar, .recipe-toolbar:is(*) { grid-template-columns: minmax(0, 1fr) auto; }
 .recipe-filter-sort { display: grid; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text-soft); }
 .recipe-filter-sort select { font-weight: var(--weight-regular); }
+
+/* AI estimate of the macros (BR-REC-63) */
+.recipe-calculate { margin-top: var(--space-2); }
+.recipe-calculate > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: var(--weight-semibold); }
+.recipe-calculate[open] > summary { margin-bottom: var(--space-2); }
+.recipe-estimate-note { margin-top: var(--space-2); }
+.recipe-estimate-note p { margin: var(--space-1) 0; }
+.recipe-estimate-all { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
+.recipe-estimate-all .button-ghost { justify-self: start; white-space: normal; text-align: left; }

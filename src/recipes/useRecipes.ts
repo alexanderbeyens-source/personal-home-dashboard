@@ -221,7 +221,11 @@ export function useRecipes(csrfToken: string, askDuplicate: (message: string) =>
 
   const unsavedIds = useMemo(() => new Set(pending.filter((change) => change.error !== null || !busy.has(change.key)).map((change) => operationId(change.operation))), [pending, busy]);
 
+  /** Takes a list the server sent back from elsewhere (e.g. an AI estimate stored in a recipe). */
+  const accept = useCallback((data: RecipesData) => setSaved(data), []);
+
   return {
+    accept,
     resource,
     recipes,
     pending,

@@ -1,8 +1,9 @@
 // AI import for the Recepten tab (phase 5, docs/recepten.md §9): Gemini structures a pasted
 // text or screenshots into a draft recipe. Optional: without a key, at the monthly limit or when
 // Gemini fails, the app goes on by hand. The AI never converts units or calculates macros; the
-// app does that deterministically. The one estimate it may give is the weight of one piece
-// ("Stukgewichten"), as a proposal you accept or change.
+// app does that deterministically. It may estimate the weight of one piece ("Stukgewichten", a
+// proposal you accept) and, by your choice (BR-REC-63), the macros of a whole recipe as a marked
+// estimate; per portion and the checks are done here.
 //
 // The monthly counter lives in the data repo (recepten/ai-gebruik.json), so a restart of Render
 // does not reset it. Every call is reserved (counted and committed) BEFORE it is made, so the
@@ -302,6 +303,88 @@ export function parsePieceAnswer(json, ingredienten) {
   return gewichten;
 }
 
+// ---------- Macro estimate (BR-REC-63) ----------
+
+const MACRO_LIMITS = { kcal: 30000, eiwit: 3000, koolhydraten: 3000, vet: 3000 };
+const MACRO_NAMES = ["kcal", "eiwit", "koolhydraten", "vet"];
+
+export const MACRO_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    totaal: {
+      type: "object",
+      properties: { kcal: nullable("number"), eiwit: nullable("number"), koolhydraten: nullable("number"), vet: nullable("number") },
+      required: MACRO_NAMES,
+    },
+    porties: nullable("number"),
+    betrouwbaarheid: { type: "string", enum: RELIABILITY },
+    toelichting: { type: "string" },
+  },
+  required: ["totaal", "porties", "betrouwbaarheid", "toelichting"],
+};
+
+export const MACRO_INSTRUCTIONS = [
+  "Je schat de voedingswaarden van het HELE recept hieronder: alle ingrediënten samen, zoals ze in de lijst staan.",
+  "Regels:",
+  "- \"totaal\": kcal, eiwit, koolhydraten en vet (in gram) voor het hele recept, niet per portie. Gebruik gewone waarden zoals in de Belgische of Nederlandse voedingsmiddelentabel (NEVO).",
+  "- Reken met de hoeveelheden uit de lijst. Zonder hoeveelheid (\"zout\", \"peper\", \"olie om te bakken\"): een gewone, kleine hoeveelheid. Water telt niet.",
+  "- \"porties\": alleen als het recept geen aantal porties heeft, het aantal porties waarvoor het recept lijkt te zijn; anders null.",
+  "- \"betrouwbaarheid\": hoog als alle hoeveelheden duidelijk zijn, midden als je een paar dingen moest aannemen, laag als veel hoeveelheden ontbreken.",
+  "- \"toelichting\": één korte zin over wat het meeste bijdraagt of wat je aannam (bv. \"Vooral de orzo, het brood en de kaas; 1 broccoli als 400 g\").",
+  "- Weet je een waarde echt niet, zet ze op null. Verzin geen ingrediënten.",
+].join("\n");
+
+export function buildMacroRequest(recipe) {
+  const lines = (recipe.ingredienten ?? []).map((ingredient) => (ingredient.groep ? `[${ingredient.groep}] ` : "") + (ingredient.tekstOrigineel || ingredient.naam?.waarde || "")).filter(Boolean);
+  const porties = recipe.porties?.waarde ?? null;
+  const text = [`Recept: ${recipe.titel?.waarde ?? ""}`, `Porties: ${porties ?? "niet vermeld"}`, "Ingrediënten:", ...lines.map((line) => `- ${line}`)].join("\n");
+  return {
+    contents: [{ role: "user", parts: [{ text: MACRO_INSTRUCTIONS }, { text }] }],
+    generationConfig: { responseMimeType: "application/json", responseJsonSchema: MACRO_RESPONSE_SCHEMA, maxOutputTokens: 1024, temperature: 0.1 },
+  };
+}
+
+/**
+ * Reads the estimate into the recipe's macros: per portion = total ÷ portions, rounded as the
+ * app shows it, "geschat" with the reliability; a value outside its range is dropped (null,
+ * never 0). When kcal and 4·eiwit + 4·kh + 9·vet differ by more than 30 %, reliability is "laag".
+ */
+export function parseMacroAnswer(json, recipe, { basis, now }) {
+  const text = (json?.candidates?.[0]?.content?.parts ?? []).map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
+  let answer;
+  try {
+    answer = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+  } catch {
+    throw Object.assign(new Error("AI answer is not JSON."), { status: 502, kind: "invalid-response" });
+  }
+  const totaal = Object.fromEntries(MACRO_NAMES.map((macro) => [macro, inRange(answer?.totaal?.[macro], macro === "kcal" ? 1 : 0, MACRO_LIMITS[macro])]));
+  if (totaal.kcal === null) throw clientError(422, "AI kon de voedingswaarden van dit recept niet schatten.", "ai_no_macros");
+  const portiesAi = recipe.porties?.waarde ? null : inRange(answer?.porties, 0.5, 100);
+  const portions = recipe.porties?.waarde ?? portiesAi;
+  let betrouwbaarheid = RELIABILITY.includes(answer?.betrouwbaarheid) ? answer.betrouwbaarheid : "midden";
+  if (totaal.eiwit !== null && totaal.koolhydraten !== null && totaal.vet !== null) {
+    const fromMacros = 4 * totaal.eiwit + 4 * totaal.koolhydraten + 9 * totaal.vet;
+    if (Math.abs(fromMacros - totaal.kcal) > 0.3 * totaal.kcal) betrouwbaarheid = "laag";
+  }
+  const round = (value, macro) => (macro === "kcal" ? Math.round(value) : Math.round(value * 10) / 10);
+  const perPortie = portions
+    ? Object.fromEntries(MACRO_NAMES.map((macro) => [macro, totaal[macro] === null ? null : { waarde: round(totaal[macro] / portions, macro), herkomst: "geschat", betrouwbaarheid }]))
+    : null;
+  return {
+    perPortie,
+    per100g: null,
+    dekking: null,
+    schatting: {
+      basis,
+      totaal: Object.fromEntries(MACRO_NAMES.map((macro) => [macro, totaal[macro] === null ? null : round(totaal[macro], macro)])),
+      porties: portiesAi,
+      gemaakt: new Date(now).toISOString(),
+      betrouwbaarheid,
+      toelichting: cleanLine(answer?.toelichting, 200) || null,
+    },
+  };
+}
+
 // ---------- Service ----------
 
 /**
@@ -394,10 +477,29 @@ export function createAiService({ apiKey, model = DEFAULT_MODEL, generate, usage
     return { gewichten, gebruik };
   }
 
+  /**
+   * The AI estimate of a recipe's macros (BR-REC-63): one counted call for the whole recipe,
+   * stored in the recipe unless its ingredients changed meanwhile or you typed your own values.
+   */
+  async function estimateMacros({ receptId } = {}) {
+    if (!store?.saveMacros) throw clientError(503, "AI is niet ingesteld op de server.", "ai_not_configured");
+    if (typeof receptId !== "string" || !UUID.test(receptId)) throw clientError(400, "Ongeldig recept.");
+    const recipe = await store.recipe(receptId.toLowerCase());
+    if (!recipe) throw clientError(404, "Dit recept bestaat niet (meer).");
+    if (!recipe.ingredienten.some((ingredient) => (ingredient.tekstOrigineel || ingredient.naam?.waarde))) throw clientError(422, "Dit recept heeft nog geen ingrediënten.", "ai_no_macros");
+    if (Object.values(recipe.macros?.perPortie ?? {}).some((value) => value?.herkomst === "handmatig")) throw clientError(409, "Dit recept heeft eigen voedingswaarden; die worden niet vervangen.", "ai_own_values");
+    requireKey();
+    const basis = ingredientsHash(recipe.ingredienten);
+    const { json, gebruik } = await call(buildMacroRequest(recipe), "Voedingswaarden");
+    const macros = parseMacroAnswer(json, recipe, { basis, now: now() });
+    const lijst = await store.saveMacros(recipe.id, macros);
+    return { macros, gebruik, lijst: lijst ?? null };
+  }
+
   async function changeLimit(waarde) {
     const entries = await usage.change((current) => setLimit(current, waarde));
     return { beschikbaar: Boolean(apiKey), model, ...usageSummary(entries, monthOf(now())) };
   }
 
-  return { status, structure, healthier, pieceWeights, changeLimit };
+  return { status, structure, healthier, pieceWeights, estimateMacros, changeLimit };
 }

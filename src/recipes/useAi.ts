@@ -1,5 +1,5 @@
 import { useLiveResource } from "../hooks/useLiveResource";
-import type { AiImportResult, AiStatus } from "../types";
+import type { AiImportResult, AiStatus, Recipe, RecipesData } from "../types";
 import type { Variant, VariantsData } from "./healthier";
 import { RECIPES_URL } from "./recipes";
 
@@ -53,6 +53,10 @@ export interface PieceEstimate {
 /** POST /api/recepten/ai/stukgewichten: one counted call for up to 20 ingredients. */
 export const aiPieceWeights = (ingredienten: { id: string; naam: string; regel: string }[], csrfToken: string) =>
   post<{ gewichten: PieceEstimate[]; gebruik: AiImportResult["gebruik"] }>(`${AI_URL}/stukgewichten`, { ingredienten }, csrfToken);
+
+/** POST /api/recepten/ai/macros: one counted call; the server stores the estimate in the recipe (BR-REC-63). */
+export const aiMacros = (receptId: string, csrfToken: string) =>
+  post<{ macros: Recipe["macros"]; gebruik: AiImportResult["gebruik"]; lijst: RecipesData | null }>(`${AI_URL}/macros`, { receptId }, csrfToken);
 
 /** POST /api/recepten/ai/limiet */
 export const setAiLimit = (limiet: number, csrfToken: string) => post<AiStatus>(`${AI_URL}/limiet`, { limiet }, csrfToken);

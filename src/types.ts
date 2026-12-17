@@ -698,6 +698,19 @@ export interface RecipeTag {
   herkomst: "auto" | "handmatig";
 }
 
+/** The AI estimate behind macros.perPortie (BR-REC-63). */
+export interface MacroEstimate {
+  /** ingredientsHash of the ingredients it was made for; a different hash means it is out of date. */
+  basis: string;
+  /** For the whole recipe; per portion = this ÷ the portions. */
+  totaal: Record<MacroKey, number | null>;
+  /** The portions AI assumed when the recipe had none. */
+  porties: number | null;
+  gemaakt: string | null;
+  betrouwbaarheid: Betrouwbaarheid;
+  toelichting: string | null;
+}
+
 export interface Recipe {
   id: string;
   titel: Veld<string>;
@@ -707,7 +720,7 @@ export interface Recipe {
   tijden: { voorbereiding: Veld<number> | null; totaal: Veld<number> | null };
   ingredienten: RecipeIngredient[];
   stappen: RecipeStep[];
-  macros: { perPortie: Macros | null; per100g: Macros | null; dekking: number | null };
+  macros: { perPortie: Macros | null; per100g: Macros | null; dekking: number | null; schatting?: MacroEstimate | null };
   tags: RecipeTag[];
   verwijderdeAutoTags: string[];
   notities: string | null;

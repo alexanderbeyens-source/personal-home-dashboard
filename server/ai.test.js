@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPieceRequest, buildRequest, createAiService, parsePieceAnswer, validatePieceInput, monthOf, parseAnswer, recordCall, reserveCall, setLimit, usageSummary, validateAiInput, validateUsageEntry } from "./ai.js";
+import { buildMacroRequest, buildPieceRequest, buildRequest, createAiService, parseMacroAnswer, parsePieceAnswer, validatePieceInput, monthOf, parseAnswer, recordCall, reserveCall, setLimit, usageSummary, validateAiInput, validateUsageEntry } from "./ai.js";
 import { upstreamError } from "./fetch-errors.js";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -179,5 +179,72 @@ describe("Stukgewichten (BR-REC-19a)", () => {
     await expect(createAiService({ apiKey: "", generate, usage: memoryUsage() }).pieceWeights({ ingredienten: LIST })).rejects.toMatchObject({ code: "ai_not_configured" });
     await expect(createAiService({ apiKey: "test", generate, usage: memoryUsage(setLimit([], 0).list), now: () => NOW }).pieceWeights({ ingredienten: LIST })).rejects.toMatchObject({ code: "ai_limit" });
     expect(calls).toBe(0);
+  });
+});
+
+
+describe("Voedingswaarden schatten (BR-REC-63)", () => {
+  const RECEPT_ID = "00000000-0000-4000-8000-0000000000aa";
+  const recipe = (overrides = {}) => ({
+    id: RECEPT_ID, titel: { waarde: "Orzotto" }, porties: { waarde: 2, herkomst: "bron" },
+    ingredienten: [{ id: "i1", tekstOrigineel: "160 g volkoren orzo", naam: { waarde: "orzo" }, groep: null }, { id: "i2", tekstOrigineel: "100 g feta", naam: { waarde: "feta" }, groep: "Fetasaus" }],
+    macros: { perPortie: null, per100g: null, dekking: null },
+    ...overrides,
+  });
+  // A test answer in the shape Gemini returns (not real model output).
+  const TOTAL = { totaal: { kcal: 1200, eiwit: 50, koolhydraten: 120, vet: 55 }, porties: null, betrouwbaarheid: "hoog", toelichting: "Vooral de orzo en de feta." };
+
+  it("stuurt titel, porties en de regels mee, met hun groep", () => {
+    const text = buildMacroRequest(recipe()).contents[0].parts.map((part) => part.text).join("\n");
+    expect(text).toContain("Porties: 2");
+    expect(text).toContain("- 160 g volkoren orzo");
+    expect(text).toContain("- [Fetasaus] 100 g feta");
+    expect(text).toContain("HELE recept");
+  });
+
+  it("deelt het totaal door de porties en markeert het als geschat", () => {
+    const macros = parseMacroAnswer(answer(TOTAL), recipe(), { basis: "abcdef01", now: NOW });
+    expect(macros.perPortie).toEqual({
+      kcal: { waarde: 600, herkomst: "geschat", betrouwbaarheid: "hoog" },
+      eiwit: { waarde: 25, herkomst: "geschat", betrouwbaarheid: "hoog" },
+      koolhydraten: { waarde: 60, herkomst: "geschat", betrouwbaarheid: "hoog" },
+      vet: { waarde: 27.5, herkomst: "geschat", betrouwbaarheid: "hoog" },
+    });
+    expect(macros.schatting).toMatchObject({ basis: "abcdef01", totaal: { kcal: 1200 }, porties: null, toelichting: "Vooral de orzo en de feta." });
+  });
+
+  it("waarden buiten de grenzen worden null, nooit 0; een mismatch met de kcal geeft 'laag'", () => {
+    const macros = parseMacroAnswer(answer({ ...TOTAL, totaal: { kcal: 1200, eiwit: 9000, koolhydraten: 10, vet: 5 } }), recipe(), { basis: "abcdef01", now: NOW });
+    expect(macros.perPortie.eiwit).toBeNull();
+    expect(macros.schatting.totaal.eiwit).toBeNull();
+    const off = parseMacroAnswer(answer({ ...TOTAL, totaal: { kcal: 1200, eiwit: 10, koolhydraten: 10, vet: 5 } }), recipe(), { basis: "abcdef01", now: NOW });
+    expect(off.schatting.betrouwbaarheid).toBe("laag");
+    expect(() => parseMacroAnswer(answer({ ...TOTAL, totaal: { kcal: null, eiwit: 1, koolhydraten: 1, vet: 1 } }), recipe(), { basis: "abcdef01", now: NOW })).toThrow(/niet schatten/);
+  });
+
+  it("zonder porties in het recept gebruikt het de porties van AI", () => {
+    const macros = parseMacroAnswer(answer({ ...TOTAL, porties: 4 }), recipe({ porties: null }), { basis: "abcdef01", now: NOW });
+    expect(macros.schatting.porties).toBe(4);
+    expect(macros.perPortie.kcal.waarde).toBe(300);
+    // With portions in the recipe, an AI number of portions is ignored.
+    expect(parseMacroAnswer(answer({ ...TOTAL, porties: 4 }), recipe(), { basis: "abcdef01", now: NOW }).schatting.porties).toBeNull();
+  });
+
+  it("één getelde aanroep en bewaren; eigen waarden of de limiet: geen aanroep", async () => {
+    let calls = 0;
+    const saved = [];
+    const store = { recipe: async () => recipe(), saveMacros: async (id, macros) => { saved.push({ id, macros }); return { recipes: [] }; } };
+    const generate = async () => { calls += 1; return answer(TOTAL); };
+    const service = createAiService({ apiKey: "test", generate, usage: memoryUsage(setLimit([], 5).list), store, now: () => NOW });
+    const result = await service.estimateMacros({ receptId: RECEPT_ID });
+    expect(calls).toBe(1);
+    expect(saved[0]).toMatchObject({ id: RECEPT_ID, macros: { perPortie: { kcal: { waarde: 600 } } } });
+    expect(result.gebruik.gebruikt).toBe(1);
+
+    const own = { ...store, recipe: async () => recipe({ macros: { perPortie: { kcal: { waarde: 400, herkomst: "handmatig" } } } }) };
+    await expect(createAiService({ apiKey: "test", generate, usage: memoryUsage(), store: own, now: () => NOW }).estimateMacros({ receptId: RECEPT_ID })).rejects.toMatchObject({ code: "ai_own_values" });
+    await expect(createAiService({ apiKey: "test", generate, usage: memoryUsage(setLimit([], 0).list), store, now: () => NOW }).estimateMacros({ receptId: RECEPT_ID })).rejects.toMatchObject({ code: "ai_limit" });
+    await expect(service.estimateMacros({ receptId: "niet-geldig" })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toBe(1);
   });
 });
