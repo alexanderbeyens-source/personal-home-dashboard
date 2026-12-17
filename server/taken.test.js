@@ -39,6 +39,14 @@ describe("task operations", () => {
     expect(apply(tasks, [add]).message).toBeNull();
   });
 
+  it("accepts the order a browser gives a new task (Date.now())", () => {
+    const add = { type: "add", taak: { id: id(1), titel: "Nieuw", volgorde: Date.parse("2026-12-17T14:00:00.000Z") } };
+    expect(apply([], [add]).tasks[0].volgorde).toBe(Date.parse("2026-12-17T14:00:00.000Z"));
+    const moved = { type: "update", id: id(1), wijzigingen: { volgorde: Date.parse("2030-01-01T00:00:00.000Z") + 0.5 }, tijdstip: NOW };
+    expect(apply(apply([], [add]).tasks, [moved]).message).not.toBeNull();
+    expect(() => apply([], [{ type: "add", taak: { id: id(2), titel: "x", volgorde: 1e16 } }])).toThrow("Ongeldige volgorde.");
+  });
+
   it("keeps subtasks one level deep (BR-TAAK-02)", () => {
     const tasks = [task(1), task(2, { ouderId: id(1) })];
     expect(() => apply(tasks, [{ type: "add", taak: { id: id(3), titel: "x", ouderId: id(2) } }])).toThrow("Een subtaak kan zelf geen subtaken hebben.");

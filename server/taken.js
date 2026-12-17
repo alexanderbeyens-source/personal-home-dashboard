@@ -89,8 +89,10 @@ function cleanLabels(value) {
   return [...new Set(labels)];
 }
 
+// The browser starts a new task's order at Date.now() (milliseconds, about 1.8e12 in 2026), so the
+// limit must stay far above that; 1e15 is still exact for halves when dragging between neighbours.
 function cleanOrder(value) {
-  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e12) throw badRequest("Ongeldige volgorde.");
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e15) throw badRequest("Ongeldige volgorde.");
   return value;
 }
 
