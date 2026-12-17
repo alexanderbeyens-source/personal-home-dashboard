@@ -119,7 +119,8 @@ export function Panel({
       </div>
       {moreHref && (
         <footer className="panel-footer">
-          <a className="more-link" href={moreHref}>{moreLabel} <Icon name="arrow" size={15} /></a>
+          {/* A link to another site keeps the diagonal arrow; a page of Northstar gets a straight one. */}
+          <a className="more-link" href={moreHref}>{moreLabel} <Icon name={/^https?:\/\//.test(moreHref) ? "arrow" : "next"} size={15} /></a>
         </footer>
       )}
     </Tag>

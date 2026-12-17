@@ -9,7 +9,7 @@ export function TasksPage(props: PageProps) {
   const resource = useLiveResource<TasksData>(TASKS_URL, 5 * 60 * 1000, `${TASKS_URL}?refresh=1`);
   const { data, toggle, pending, error, replace } = useTaskToggle(resource, props.csrfToken);
   return (
-    <AppShell {...props} title="Taken" intro={<p>Toevoegen en afvinken gebeurt meteen in je takenbestand op GitHub. Taken wijzigen of verwijderen doe je in dat bestand, of door het aan Claude te vragen.</p>}>
+    <AppShell {...props} title="Taken" intro={<p>Nieuwe taken en afgevinkte taken worden meteen bewaard. Een taak wijzigen of verwijderen kan hier niet: vraag het aan Claude, of doe het rechtstreeks op GitHub.</p>}>
       {error && <div className="notice-list" role="alert"><p>{error}</p></div>}
       <div className="page-grid">
         {data && (
@@ -28,7 +28,7 @@ export function TasksPage(props: PageProps) {
             {resource.notConfigured ? (
               <p className="empty-state">Er is nog geen takenbestand gekoppeld. Zie de README voor de stappen.</p>
             ) : (
-              <ResourceState loading={resource.loading} empty="Het takenbestand bevat nog geen taken." />
+              <ResourceState loading={resource.loading} empty="Je hebt nog geen taken." />
             )}
           </Panel>
         )}

@@ -35,7 +35,7 @@ export function TasksPanel({ csrfToken }: { csrfToken: string }) {
       ) : resource.notConfigured ? (
         <p className="empty-state">Koppel een takenbestand uit een privé GitHub-repository om je taken hier te zien en af te vinken.</p>
       ) : (
-        <ResourceState loading={resource.loading} reserve="tasks" empty="Het takenbestand bevat nog geen taken." />
+        <ResourceState loading={resource.loading} reserve="tasks" empty="Je hebt nog geen taken." />
       )}
       {data && (
         <details className="task-add-toggle">

@@ -575,7 +575,7 @@ export function BooksPage(props: PageProps) {
   }
 
   return (
-    <AppShell {...props} title="Boeken" intro={<p>Je leeslijst staat in je privé data-repository op GitHub; elke wijziging is een commit.</p>}>
+    <AppShell {...props} title="Boeken" intro={<p>Je leeslijst wordt bewaard in je eigen, privé opslag op GitHub.</p>}>
       {failed.length > 0 && (
         <div className="notice-list book-pending" role="alert">
           <p><strong>Niet opgeslagen:</strong> {failed.map((change) => change.label).join(" · ")}</p>
