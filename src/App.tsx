@@ -3,6 +3,7 @@ import { Brand, currentPath, isRecipesOnly, isRecipesPath, type AuthUser, type P
 import { Icon } from "./components/Icon";
 import { Page as RoutedPage } from "./routes";
 import { DEVICE_KEYS, OFFLINE_USER_KEY, offlineStart, rememberOfflineUser } from "./offline";
+import { signInHref, wasSignedIn } from "./signin";
 
 type AccessState =
   | { status: "loading" }
@@ -181,7 +182,7 @@ function App() {
   const offline = access.status === "authenticated" ? null : offlineStart(currentPath());
   if (offline) {
     const banner = access.status === "unauthenticated"
-      ? <p className="offline-banner" role="status">Je bent afgemeld. Je wijzigingen blijven op dit toestel tot je <a href="/api/auth/signin">opnieuw aanmeldt</a>.</p>
+      ? <p className="offline-banner" role="status">Je bent afgemeld. Je wijzigingen blijven op dit toestel tot je <a href={signInHref(currentPath(), window.location.search)}>opnieuw aanmeldt</a>.</p>
       : access.status === "error"
         ? <p className="offline-banner" role="status">Geen verbinding met de server: je ziet wat op dit toestel staat. Je wijzigingen worden bewaard zodra de server weer antwoordt.</p>
         : null;
@@ -217,7 +218,17 @@ function App() {
   }
 
   if (access.status === "unauthenticated") {
+    // Signed in on this device before: the session ran out (8 hours, or 30 days for Recepten).
+    const expired = wasSignedIn();
+    const elsewhere = currentPath() !== "/";
     return (
+      <AuthCard title={expired ? "Sessie verlopen" : "Privédashboard"}>
+        <p className="auth-description">
+          {expired
+            ? `Je sessie is verlopen. Meld je opnieuw aan${elsewhere ? "; je komt terug op deze pagina" : ""}.`
+            : "Meld je aan met GitHub of Google."}
+        </p>
+        <a className="button-primary" href={signInHref(currentPath(), window.location.search)}>Aanmelden <Icon name="arrow" size={16} /></a>
       <AuthCard title="Privédashboard">
         <p className="auth-description">Meld je aan met GitHub of Google.</p>
         <a className="button-primary" href="/api/auth/signin">Aanmelden <Icon name="next" size={16} /></a>
