@@ -1313,7 +1313,8 @@ body.has-drawer { overflow: hidden; }
 
 .book-cover { flex-shrink: 0; width: 40px; height: 60px; border-radius: var(--radius-xs); object-fit: cover; background: var(--raised); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
 .book-cover.is-large { width: 64px; height: 96px; }
-.book-cover.is-empty { display: grid; place-items: center; border: 1px solid var(--border); font-size: var(--text-lg); font-weight: var(--weight-bold); color: var(--muted); }
+/* No cover: a calm book icon on a soft tint instead of a big letter (audit #24). */
+.book-cover.is-empty { display: grid; place-items: center; border: 1px solid var(--border); background: var(--raised); background: color-mix(in srgb, var(--accent) 6%, var(--raised)); color: var(--accent); box-shadow: none; }
 .book-main { display: grid; gap: 1px; min-width: 0; flex: 1; }
 .book-main strong { font-size: var(--text-base); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .book-main span { font-size: var(--text-sm); color: var(--text-soft); overflow-wrap: anywhere; }
@@ -1799,8 +1800,9 @@ body.has-drawer { overflow: hidden; }
 .recipe-photo.is-card { width: 72px; height: 72px; }
 .recipe-photo.is-thumb { width: 96px; height: 96px; flex-shrink: 0; }
 .recipe-photo.is-hero { width: 100%; aspect-ratio: 4 / 3; max-height: 360px; }
-.recipe-photo.is-empty { display: grid; place-items: center; border: 1px solid var(--border); color: var(--muted); font-size: var(--text-2xl); font-weight: var(--weight-bold); }
-.recipe-photo.is-hero.is-empty { font-size: var(--text-display-md); aspect-ratio: 16 / 7; }
+/* No photo: the same tile, with a small pot icon on a soft tint instead of a big letter (audit #24). */
+.recipe-photo.is-empty { display: grid; place-items: center; border: 1px solid var(--border); background: var(--raised); background: color-mix(in srgb, var(--accent) 6%, var(--raised)); color: var(--accent); }
+.recipe-photo.is-hero.is-empty { aspect-ratio: 16 / 7; }
 
 @media (min-width: 700px) {
   .recipe-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-4); }
