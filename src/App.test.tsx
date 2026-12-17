@@ -1174,6 +1174,7 @@ describe("Appearance", () => {
     mockApi();
     render(<App />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /Weergave/ }));
     const light = await screen.findByRole("radio", { name: /Licht/ });
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("gloed"));
     fireEvent.click(light);
@@ -1185,6 +1186,23 @@ describe("Appearance", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Orchidee/ }));
     expect(document.documentElement.dataset.theme).toBe("orchidee");
     expect(JSON.parse(window.localStorage.getItem("northstar.theme") ?? "{}")).toEqual({ mode: "dark", dark: "orchidee", light: "porselein" });
+  });
+
+  it("keeps the appearance options collapsed until opened and remembers that", async () => {
+    mockApi();
+    render(<App />);
+
+    const toggle = await screen.findByRole("button", { name: /Weergave/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("radio", { name: /Licht/ })).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("radio", { name: /Licht/ })).toBeTruthy();
+    expect(window.localStorage.getItem("northstar.weergave-open")).toBe("1");
+    cleanup();
+
+    render(<App />);
+    expect((await screen.findByRole("button", { name: /Weergave/ })).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("lists every section in the navigation, grouped", async () => {
