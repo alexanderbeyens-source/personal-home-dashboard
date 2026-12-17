@@ -20,7 +20,7 @@ import { createSportsService } from "./sports.js";
 import { createFplService, fplConfigFromEnv } from "./fpl.js";
 import { buildConnectUrl, createConnectState, createSmartcarService, createStateVerifier, smartcarConfigFromEnv } from "./smartcar.js";
 import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
-import { createTasksService, newTaskLine, tasksConfigFromEnv } from "./tasks.js";
+import { createTakenService, createTaskStream, takenConfigFromEnv } from "./taken.js";
 import { booksConfigFromEnv, createBookLookup, createBookSearch, createBooksService } from "./books.js";
 import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.js";
 import { MAX_BULK_CONCEPTS, createRecipesService, recipesConfigFromEnv } from "./recipes.js";
@@ -408,36 +408,23 @@ const newsService = createNewsService({
   onSourceError: (source, error) => logFetchFailure("News source", source.id, error),
 });
 
-// GitHub Contents API for the configured task file. The token is only sent to api.github.com
-// and never logged or returned.
-async function githubTasksRequest(method, body) {
-  const config = tasksConfigFromEnv(process.env);
-  if (!config) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
-  const path = config.path.split("/").map(encodeURIComponent).join("/");
-  const response = await fetch(`https://api.github.com/repos/${config.repo}/contents/${path}`, {
-    method,
-    signal: AbortSignal.timeout(12000),
-    redirect: "error",
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${config.token}`,
-      "x-github-api-version": "2022-11-28",
-      "user-agent": "NorthstarHomeDashboard/0.1",
-      ...(body ? { "content-type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await readLimitedBody(response, 1024 * 1024);
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    json = null;
-  }
-  return { status: response.status, json };
+// Tab Taken (docs/taken.md): taken/taken.json in the data repository (northstar-data), with the
+// same token rules as books.json: the token only goes to api.github.com and is never logged.
+function requireTakenConfig() {
+  const config = takenConfigFromEnv(process.env);
+  if (!config) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
+  return config;
 }
 
-const tasksService = createTasksService({ github: githubTasksRequest });
+// Open tabs get the new list after every write (server-sent events, /api/taken/stream).
+const taskStream = createTaskStream();
+const takenService = createTakenService({
+  github: (method, body) => {
+    const config = requireTakenConfig();
+    return githubDataApi(config, method, `contents/${config.path.split("/").map(encodeURIComponent).join("/")}`, body, 4 * 1024 * 1024);
+  },
+  onChange: (value) => taskStream.broadcast(value),
+});
 
 // GitHub Contents API for books.json in the separate data repository (northstar-data). Same
 // rules as the task file: the token only goes to api.github.com and is never logged or returned.
@@ -1027,9 +1014,9 @@ async function routeApiUncached(url) {
     return recipesService.getConcepts({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
-  if (url.pathname === "/api/tasks") {
-    if (!tasksConfigFromEnv(process.env)) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
-    return tasksService.get({ refresh: url.searchParams.get("refresh") === "1" });
+  if (url.pathname === "/api/taken") {
+    requireTakenConfig();
+    return takenService.get({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
   if (url.pathname === "/api/calendar") {
@@ -1167,7 +1154,7 @@ function sendApiError(response, pathname, error) {
   return sendJson(response, status, { error: error.message || "Invalid request." });
 }
 
-// The only state-changing API routes (task toggle and add, reading list and recipe changes). Each requires, in this
+// The only state-changing API routes (tasks, reading list and recipe changes). Each requires, in this
 // order: POST, a configured server, rate limit, same Origin as AUTH_URL, JSON content
 // type, a small body, a valid allow-listed session and Auth.js's double-submit CSRF token.
 // Returns the parsed body, or null after it has already sent the rejection.
@@ -1235,19 +1222,45 @@ async function readProtectedWrite(request, response, maxBytes = MAX_WRITE_BODY_B
   return body;
 }
 
-async function handleTaskToggle(request, response, url) {
-  const body = await readProtectedWrite(request, response);
+// Tasks (taken.json): { operations: [...] }, at most 50, one commit (docs/taken.md).
+async function handleTakenWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
   if (!body) return;
-  if (typeof body.id !== "string" || !/^[a-f0-9]{16}$/.test(body.id) || typeof body.done !== "boolean") {
-    return sendJson(response, 400, { error: "Ongeldige taak." });
-  }
-
+  if (!Array.isArray(body.operations)) return sendJson(response, 400, { error: "Geen wijzigingen ontvangen." });
   try {
-    if (!tasksConfigFromEnv(process.env)) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
-    return sendJson(response, 200, await tasksService.toggle({ id: body.id, done: body.done }));
+    requireTakenConfig();
+    return sendJson(response, 200, await takenService.apply(body.operations));
   } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
+}
+
+// The live line for the tab Taken: the same checks as every other GET route, then an open
+// event stream that starts with the current list (BR-TAAK-13, BR-TAAK-14).
+async function handleTakenStream(request, response, url) {
+  if (request.method !== "GET") {
+    response.setHeader("allow", "GET");
+    return sendJson(response, 405, { error: "Method not allowed." });
+  }
+  if (!authConfig) return sendJson(response, 503, { error: "Aanmelden is niet geconfigureerd op deze server." });
+  if (isRateLimited(request, "api", 120, 60_000)) return sendRateLimitResponse(response);
+  let user;
+  try {
+    user = await getAuthenticatedUser(request);
+  } catch (error) {
+    console.error("Session validation failed:", error.name);
+    return sendJson(response, 503, { error: "Authenticatie is tijdelijk niet beschikbaar." });
+  }
+  if (!user) return sendJson(response, 401, { error: "Aanmelden vereist." });
+  if (!mayUse(user.rol, request.method, url.pathname)) return sendJson(response, 403, { error: "Geen toegang." });
+  let initial;
+  try {
+    requireTakenConfig();
+    initial = takenService.current() ?? (await takenService.get());
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+  taskStream.open(response, initial);
 }
 
 const BOOK_OPERATIONS = { "/api/books/add": "add", "/api/books/update": "update", "/api/books/start": "start", "/api/books/finish": "finish", "/api/books/delete": "delete" };
@@ -1525,20 +1538,6 @@ async function handleRecipePhoto(request, response, url) {
   }
 }
 
-async function handleTaskAdd(request, response, url) {
-  const body = await readProtectedWrite(request, response);
-  if (!body) return;
-
-  try {
-    const input = { section: body.section, text: body.text, due: body.due ?? null };
-    newTaskLine(input); // 400 for invalid input before checking the configuration
-    if (!tasksConfigFromEnv(process.env)) requireConfig(["GITHUB_TASKS_TOKEN", "GITHUB_TASKS_REPO"]);
-    return sendJson(response, 200, await tasksService.add(input));
-  } catch (error) {
-    return sendApiError(response, url.pathname, error);
-  }
-}
-
 function redirect(response, location) {
   response.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" });
   response.end();
@@ -1634,12 +1633,12 @@ async function handleRequest(request, response) {
     return handleSmartcarCallback(request, response, url);
   }
 
-  if (url.pathname === "/api/tasks/toggle") {
-    return handleTaskToggle(request, response, url);
+  if (url.pathname === "/api/taken/ops") {
+    return handleTakenWrite(request, response, url);
   }
 
-  if (url.pathname === "/api/tasks/add") {
-    return handleTaskAdd(request, response, url);
+  if (url.pathname === "/api/taken/stream") {
+    return handleTakenStream(request, response, url);
   }
 
   if (Object.hasOwn(BOOK_OPERATIONS, url.pathname)) {

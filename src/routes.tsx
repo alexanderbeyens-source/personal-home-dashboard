@@ -60,7 +60,7 @@ type PageKey = keyof typeof PAGES | keyof typeof EAGER;
 export function pageKey(path: string): PageKey {
   if (path === "/nieuwsbrief" || path === "/briefing") return "newsletter";
   if (path === "/gezondheid") return "health";
-  if (path === "/taken") return "tasks";
+  if (path === "/taken" || path.startsWith("/taken/")) return "tasks";
   if (path === "/agenda") return "agenda";
   if (path === "/news" || path === "/nieuws") return "news";
   if (path === "/sport" || path.startsWith("/sport/")) return "sport";
