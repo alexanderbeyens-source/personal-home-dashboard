@@ -311,6 +311,23 @@ describe("Overview reading order", () => {
     const order = [...document.querySelectorAll("main section.panel h2")].map((heading) => heading.textContent);
     expect(order.slice(0, 4)).toEqual(["Weer", "Agenda", "Taken", "Dagelijkse nieuwsbrief"]);
   });
+
+  it("uses two columns from 1024 px (iPad landscape), with the newsletter first in the left column", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    mockApi();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Weer" });
+    const columns = document.querySelectorAll(".dashboard-columns > .dash-column");
+    expect(columns.length).toBe(2);
+    expect(columns[0].querySelector("h2")?.textContent).toBe("Dagelijkse nieuwsbrief");
+    expect(columns[1].querySelector("h2")?.textContent).toBe("Weer");
+  });
 });
 
 describe("Loading placeholders", () => {
