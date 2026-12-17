@@ -22,7 +22,7 @@ export function FplPanel() {
       moreLabel="Naar FPL"
     >
       {data ? (
-        <a className="fpl-widget-link" href="/fpl" aria-label="FPL-tab openen">
+        <a className="fpl-widget-link" href="/fpl">
           <FplOverview data={data} now={now} />
         </a>
       ) : resource.error ? (

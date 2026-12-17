@@ -1054,7 +1054,8 @@ describe("FPL", () => {
     expect(within(panel).getByText("812 pt")).toBeTruthy();
     expect(within(panel).getByText("PL moatjes")).toBeTruthy();
     expect(within(panel).getByText(/Saka \(twijfelachtig, 75%\)/)).toBeTruthy();
-    expect(within(panel).getByRole("link", { name: "FPL-tab openen" }).getAttribute("href")).toBe("/fpl");
+    // The link's name is its visible content (no separate label), so speech matches the screen.
+    expect(within(panel).getByRole("link", { name: /Deadline GW 14/ }).getAttribute("href")).toBe("/fpl");
   });
 
   it("toont 'Deadline voorbij' en 'Geen speelronde gepland'", async () => {
