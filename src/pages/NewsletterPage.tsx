@@ -4,6 +4,7 @@ import { Panel, ResourceState } from "../components/Panel";
 import { formatPublishedDate } from "../format";
 import { useLiveResource } from "../hooks/useLiveResource";
 import type { NewsletterResponse } from "../types";
+import { NewsletterTasks } from "../tasks/NewsletterTasks";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -54,6 +55,9 @@ export function NewsletterPage(props: PageProps) {
               <DocLink url={newsletter.docUrl}>Open in Claude</DocLink>
             </nav>
           </Panel>
+
+          {/* Your tasks for today and the next days, read live (docs/taken.md, BR-TAAK-19). */}
+          {!date && <NewsletterTasks csrfToken={props.csrfToken} />}
 
           {newsletter.sections.map((section, index) => (
             <Panel key={`${section.title}-${index}`} title={section.title} icon="news" className="span-12" resource={resource} refreshable={false}>

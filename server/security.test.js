@@ -98,6 +98,8 @@ describe("protected API routes", () => {
       "/api/recepten/foto/00000000-0000-4000-8000-000000000001",
       "/api/fpl",
       "/api/fpl/details",
+      "/api/taken",
+      "/api/taken/stream",
       "/api/smartcar/connect",
       "/api/smartcar/callback?state=x&user_id=y",
     ]) {
@@ -118,8 +120,6 @@ describe("protected API routes", () => {
   it("reports unconfigured integrations explicitly without exposing variable names", async () => {
     const server = await startServer({
       CALENDAR_ICS_URL: "",
-      GITHUB_TASKS_TOKEN: "",
-      GITHUB_TASKS_REPO: "",
       CALENDAR_ICS_URLS: "",
       HOME_ASSISTANT_URL: "",
       INTERVALS_ATHLETE_ID: "",
@@ -142,7 +142,7 @@ describe("protected API routes", () => {
     });
     const headers = { cookie: `${sessionCookieName}=${sessionToken}` };
 
-    for (const route of ["/api/calendar", "/api/home-assistant", "/api/tasks", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
+    for (const route of ["/api/calendar", "/api/home-assistant", "/api/taken", "/api/taken/stream", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
       const response = await fetch(`${server.baseUrl}${route}`, { headers });
       expect(response.status).toBe(503);
       const body = await response.json();
@@ -150,7 +150,7 @@ describe("protected API routes", () => {
         error: "Deze koppeling is niet geconfigureerd op de server.",
         code: "not_configured",
       });
-      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_TASKS|GITHUB_DATA|INTERVALS|DUOLINGO|SMARTCAR|FPL_/);
+      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_DATA|INTERVALS|DUOLINGO|SMARTCAR|FPL_/);
     }
 
     const unknown = await fetch(`${server.baseUrl}/api/unknown-route`, { headers });
@@ -202,7 +202,7 @@ describe("protected API routes", () => {
   });
 
   it("protects the task write route with origin, session, CSRF token and size checks", async () => {
-    const server = await startServer({ GITHUB_TASKS_TOKEN: "", GITHUB_TASKS_REPO: "" });
+    const server = await startServer({ GITHUB_DATA_TOKEN: "", GITHUB_DATA_REPO: "" });
     child = server.child;
     const { baseUrl } = server;
     const sessionToken = await encode({
@@ -213,51 +213,34 @@ describe("protected API routes", () => {
     const csrfToken = "c".repeat(64);
     const csrfCookie = `authjs.csrf-token=${encodeURIComponent(`${csrfToken}|${createHash("sha256").update(`${csrfToken}${authSecret}`).digest("hex")}`)}`;
     const session = `${sessionCookieName}=${sessionToken}`;
-    const valid = { id: "0123456789abcdef", done: true, csrfToken };
-    const post = (body, headers = {}) => fetch(`${baseUrl}/api/tasks/toggle`, {
+    const valid = { operations: [{ type: "delete", id: "00000000-0000-4000-8000-000000000001" }], csrfToken };
+    const post = (body, headers = {}) => fetch(`${baseUrl}/api/taken/ops`, {
       method: "POST",
       headers: { origin: baseUrl, "content-type": "application/json", cookie: `${session}; ${csrfCookie}`, ...headers },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
 
-    expect((await fetch(`${baseUrl}/api/tasks/toggle`)).status).toBe(405);
-    expect((await fetch(`${baseUrl}/api/tasks`, { method: "POST" })).status).toBe(405);
+    expect((await fetch(`${baseUrl}/api/taken/ops`)).status).toBe(405);
+    expect((await fetch(`${baseUrl}/api/taken`, { method: "POST" })).status).toBe(405);
+    expect((await fetch(`${baseUrl}/api/taken/stream`, { method: "POST" })).status).toBe(405);
+    expect((await fetch(`${baseUrl}/api/taken`)).status).toBe(401);
+    // The old Markdown routes are gone.
     expect((await fetch(`${baseUrl}/api/tasks`)).status).toBe(401);
-
     expect((await post(valid, { cookie: csrfCookie })).status).toBe(401);
     expect((await post(valid, { origin: "https://evil.example" })).status).toBe(403);
     expect((await post(valid, { origin: "" })).status).toBe(403);
     expect((await post({ ...valid, csrfToken: "d".repeat(64) })).status).toBe(403);
     expect((await post(valid, { cookie: session })).status).toBe(403);
+    expect((await post("null")).status).toBe(403);
     expect((await post(valid, { "content-type": "text/plain" })).status).toBe(415);
-    expect((await post({ ...valid, padding: "x".repeat(3000) })).status).toBe(413);
-    expect((await post({ ...valid, id: "../../etc" })).status).toBe(400);
+    expect((await post({ ...valid, padding: "x".repeat(300 * 1024) })).status).toBe(413);
+    expect((await post({ csrfToken })).status).toBe(400);
 
     const accepted = await post(valid);
     expect(accepted.status).toBe(503);
     expect(await accepted.json()).toEqual({ error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" });
-
-    const newTask = { section: "once", text: "Tandarts bellen", due: "2026-12-01", csrfToken };
-    const add = (body, headers = {}) => fetch(`${baseUrl}/api/tasks/add`, {
-      method: "POST",
-      headers: { origin: baseUrl, "content-type": "application/json", cookie: `${session}; ${csrfCookie}`, ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    });
-    expect((await fetch(`${baseUrl}/api/tasks/add`)).status).toBe(405);
-    expect((await add(newTask, { cookie: csrfCookie })).status).toBe(401);
-    expect((await add(newTask, { origin: "https://evil.example" })).status).toBe(403);
-    expect((await add({ ...newTask, csrfToken: "d".repeat(64) })).status).toBe(403);
-    expect((await add(newTask, { cookie: session })).status).toBe(403);
-    expect((await add("null")).status).toBe(403);
-    expect((await add(newTask, { "content-type": "text/plain" })).status).toBe(415);
-    expect((await add({ ...newTask, text: "x".repeat(3000) })).status).toBe(413);
-    const invalid = await add({ ...newTask, section: "notes" });
-    expect(invalid.status).toBe(400);
-    expect(await invalid.json()).toEqual({ error: "Kies een geldige rubriek." });
-
-    const added = await add(newTask);
-    expect(added.status).toBe(503);
-    expect(await added.json()).toEqual({ error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" });
+    const gone = await fetch(`${baseUrl}/api/tasks`, { headers: { cookie: session } });
+    expect(gone.status).toBe(404);
   });
 
   it("protects the reading list write routes with origin, session, CSRF token and size checks", async () => {
@@ -506,10 +489,10 @@ describe("protected API routes", () => {
     expect(session.user).toEqual({ id: "recepten", rol: "recepten" });
     expect(JSON.stringify(session)).not.toContain(partner);
 
-    for (const route of ["/api/books", "/api/tasks", "/api/news", "/api/calendar", "/api/home-assistant", "/api/economy", "/api/vehicle", "/api/smartcar/connect"]) {
+    for (const route of ["/api/books", "/api/taken", "/api/taken/stream", "/api/news", "/api/calendar", "/api/home-assistant", "/api/economy", "/api/vehicle", "/api/smartcar/connect"]) {
       expect((await get(route)).status, route).toBe(403);
     }
-    expect((await post("/api/tasks/add", { text: "x" })).status).toBe(403);
+    expect((await post("/api/taken/ops", { operations: [] })).status).toBe(403);
     expect((await post("/api/books/add", { title: "x" })).status).toBe(403);
     expect((await post("/api/recepten/ai/limiet", { limiet: 10 })).status).toBe(403);
     // Recepten itself is allowed (503 here only because the data repo is not configured).

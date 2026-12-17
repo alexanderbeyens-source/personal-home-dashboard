@@ -1,48 +1,51 @@
-import { useLiveResource } from "../hooks/useLiveResource";
-import type { TasksData } from "../types";
+import { QuickAdd } from "../tasks/QuickAdd";
+import { TaskDetail } from "../tasks/TaskDetail";
+import { TaskList, useTaskActions } from "../tasks/TaskList";
+import { openOn, overdue, type Task } from "../tasks/model";
+import { useTaken } from "../tasks/useTaken";
 import { Icon } from "./Icon";
 import { Panel, ResourceState } from "./Panel";
-import { TaskAddForm, TaskGroup, dashboardOnceItems, useTaskToggle } from "./tasks";
+import { useState } from "react";
 
-export const TASKS_URL = "/api/tasks";
+const MAX_SHOWN = 8;
 
+/** Widget "Vandaag" on the home page: overdue first, then today, at most 8, tickable (docs/taken.md). */
 export function TasksPanel({ csrfToken }: { csrfToken: string }) {
-  const resource = useLiveResource<TasksData>(TASKS_URL, 5 * 60 * 1000, `${TASKS_URL}?refresh=1`);
-  const { data, toggle, pending, error, replace } = useTaskToggle(resource, csrfToken);
-  const once = data?.sections.find((section) => section.id === "once");
-  const deadlines = data ? dashboardOnceItems(once, data.today) : [];
+  const state = useTaken(csrfToken);
+  const actions = useTaskActions(state);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const tasks = state.tasks ?? [];
+  const list = [...overdue(tasks, state.today), ...openOn(tasks, state.today)];
+  const shown = list.slice(0, MAX_SHOWN);
+  const late = list.length - openOn(tasks, state.today).length;
   return (
     <Panel
       title="Taken"
-      eyebrow={data ? `${data.open} open${data.overdue ? ` · ${data.overdue} verlopen` : ""}` : "Takenlijst"}
+      eyebrow={state.tasks ? `Vandaag · ${list.length} open${late ? ` · ${late} achterstallig` : ""}` : "Vandaag"}
       icon="check"
       className="tasks-panel"
-      resource={resource}
-      stale={data?.stale}
-      moreHref={data ? "/taken" : undefined}
-      moreLabel="Alle taken"
-     refreshable={false}>
-      {error && <p className="task-error" role="alert">{error}</p>}
-      {data && data.total > 0 ? (
-        <div className="task-groups">
-          {data.sections.filter((section) => section.id !== "once" && section.items.length).map((section) => (
-            <TaskGroup key={section.id} section={section} today={data.today} pending={pending} onToggle={toggle} />
-          ))}
-          {once && deadlines.length > 0 && (
-            <TaskGroup section={once} items={deadlines} title="Deadlines" today={data.today} pending={pending} onToggle={toggle} />
-          )}
-        </div>
-      ) : resource.notConfigured ? (
-        <p className="empty-state">Koppel een takenbestand uit een privé GitHub-repository om je taken hier te zien en af te vinken.</p>
+      resource={state.resource}
+      moreHref="/taken"
+      moreLabel={list.length > MAX_SHOWN ? `+ ${list.length - MAX_SHOWN} meer` : "Alle taken"}
+      refreshable={false}
+      keepContentOnError={Boolean(state.tasks)}
+    >
+      {state.error && <p className="task-error" role="alert">{state.error}</p>}
+      {state.tasks ? (
+        <TaskList tasks={shown} state={state} actions={actions} onOpen={(task: Task) => setOpenId(task.id)} showDate empty="Niets gepland voor vandaag." />
+      ) : state.resource.notConfigured ? (
+        <p className="empty-state">Koppel de data-repository om je taken hier te zien en af te vinken.</p>
       ) : (
-        <ResourceState loading={resource.loading} reserve="tasks" empty="Je hebt nog geen taken." />
+        <ResourceState loading={state.resource.loading} reserve="tasks" empty="De taken zijn momenteel niet beschikbaar." />
       )}
-      {data && (
+      {state.tasks && (
         <details className="task-add-toggle">
           <summary><Icon name="plus" size={16} /> Taak toevoegen</summary>
-          <TaskAddForm csrfToken={csrfToken} onAdded={replace} compact />
+          <QuickAdd state={state} defaultDate={state.today} compact />
         </details>
       )}
+      <TaskDetail taskId={openId} state={state} actions={actions} onClose={() => setOpenId(null)} onOpen={(task) => setOpenId(task.id)} />
+      {actions.dialog}
     </Panel>
   );
 }

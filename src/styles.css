@@ -1231,21 +1231,120 @@ body.has-drawer { overflow: hidden; }
 }
 
 /* ---------- Tasks ---------- */
-.task-groups { display: grid; gap: var(--space-4); }
-.task-group-title { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-bold); letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); }
-.task-group-title span { font-weight: var(--weight-medium); letter-spacing: 0; text-transform: none; color: var(--muted); }
-.task-list { list-style: none; margin: 0; padding: 0; }
-.task-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border); }
-.task-row:last-child { border-bottom: 0; }
-.task-row label { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; min-height: var(--control-h); padding: var(--space-2) 0; cursor: pointer; font-size: var(--text-md); }
-.task-row input { flex-shrink: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.task-row input:disabled { cursor: progress; }
-.task-text { overflow-wrap: anywhere; }
-.task-row.is-done .task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); }
-.task-due { flex-shrink: 0; font-size: var(--text-xs); color: var(--muted); }
-.task-due.is-overdue { color: var(--accent-strong); font-weight: var(--weight-semibold); }
-.task-empty { font-size: var(--text-sm); color: var(--muted); padding: var(--space-2) 0; }
 .task-error { margin-bottom: var(--space-3); font-size: var(--text-sm); color: var(--warning); }
+/* Tab Taken (docs/taken.md): lists, swipe and drag, quick add, detail sheet, calendar. */
+.taak-tabs { margin-bottom: var(--space-4); }
+.taak-list { list-style: none; margin: 0 0 var(--space-2); padding: 0; border-radius: var(--radius-sm); }
+.taak-list.is-drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.taak-empty { padding: var(--space-2) 0; font-size: var(--text-sm); color: var(--muted); }
+.taak-row { border-bottom: 1px solid var(--border); }
+.taak-slide { position: relative; overflow: hidden; }
+.taak-row:last-child { border-bottom: 0; }
+.taak-row.is-drop-before { box-shadow: inset 0 3px 0 var(--accent); }
+.taak-swipe { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-4); background: var(--raised); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.taak-swipe span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.taak-swipe-done { color: var(--accent-strong); }
+.taak-swipe-move { color: var(--text-soft); }
+.taak-line { position: relative; display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-h); background: var(--panel); touch-action: pan-y; transition: transform 0.15s ease; }
+.taak-line[draggable="true"] { cursor: grab; }
+.taak-check { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; cursor: pointer; }
+.taak-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.taak-open { display: grid; gap: 2px; flex: 1; min-width: 0; min-height: var(--control-h); padding: var(--space-2) 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.taak-title { font-size: var(--text-md); overflow-wrap: anywhere; }
+.taak-row.is-done .taak-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); }
+.taak-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-xs); color: var(--muted); }
+.taak-meta:empty { display: none; }
+.taak-badge { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-strong); font-weight: var(--weight-semibold); }
+.taak-row.is-busy .taak-line { box-shadow: inset 3px 0 0 var(--accent); }
+.taak-late { color: var(--accent-strong); font-weight: var(--weight-semibold); }
+.taak-label { color: var(--text-soft); }
+.taak-move-button { flex-shrink: 0; border-color: transparent; }
+.taak-row:hover .taak-move-button, .taak-move-button:focus-visible { border-color: var(--border); }
+.taak-movebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) 0 var(--space-3) 44px; background: var(--panel); }
+.taak-movebar-date { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-soft); }
+.taak-movebar-date input { min-width: 0; }
+.taak-day { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); margin: var(--space-3) 0 0; border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: var(--weight-bold); letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); }
+.taak-day.is-drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.taak-day-count { font-family: var(--mono); font-weight: var(--weight-medium); letter-spacing: 0; color: var(--muted); }
+.taak-day-add { margin-left: auto; min-height: var(--control-h); letter-spacing: 0; text-transform: none; }
+.taak-upcoming-day + .taak-upcoming-day { border-top: 1px solid var(--border); }
+.taak-add { display: grid; gap: var(--space-2); margin-bottom: var(--space-2); }
+.taak-add-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.taak-add-row input { flex: 1 1 180px; min-width: 0; }
+.taak-add-row .button-primary { flex-shrink: 0; }
+.taak-add-parsed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 1.5em; font-size: var(--text-sm); color: var(--text-soft); }
+.taak-add-preview { overflow-wrap: anywhere; }
+.taak-add-help { font-size: var(--text-xs); color: var(--muted); }
+.taak-part { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-strong); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold); cursor: pointer; }
+.taak-part-kind { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--text-soft); }
+.taak-label-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
+.taak-search { display: block; margin-bottom: var(--space-2); }
+.taak-search input { width: 100%; }
+.taak-more { margin-top: var(--space-3); }
+.taak-link { padding: 0; border: 0; background: transparent; color: var(--accent-strong); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; min-height: var(--control-h); }
+/* Detail: a sheet from the bottom on the phone, a side panel from tablet width (like the recipe filters). */
+.taak-detail { position: fixed; inset: auto 0 0 0; margin: 0; padding: 0; width: 100%; max-width: 100%; max-height: 90vh; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.taak-detail::backdrop { background: var(--overlay); }
+.taak-detail-inner { display: grid; gap: var(--space-4); max-height: 90vh; overflow-y: auto; padding: 0 var(--space-4) max(var(--space-6), env(safe-area-inset-bottom)); }
+.taak-detail-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) 0 var(--space-2); background: var(--panel); }
+.taak-detail-head h2 { margin: 0; font-size: var(--text-xl); }
+.taak-detail-parent { margin: 0; font-size: var(--text-sm); color: var(--text-soft); }
+.taak-field { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--text-xs); color: var(--muted); }
+.taak-field input, .taak-field textarea { width: 100%; min-width: 0; }
+.taak-field small { font-size: var(--text-xs); color: var(--muted); }
+.taak-field .taak-field-error { color: var(--danger); }
+.taak-field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); }
+.taak-subtasks h3 { display: flex; gap: var(--space-2); margin: 0 0 var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-bold); letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); }
+.taak-subtasks h3 span { font-family: var(--mono); font-weight: var(--weight-medium); letter-spacing: 0; color: var(--muted); }
+.taak-subtasks ul { list-style: none; margin: 0 0 var(--space-2); padding: 0; }
+.taak-subtasks li { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-h); border-bottom: 1px solid var(--border); }
+.taak-subtasks li input { width: 20px; height: 20px; margin: 12px; accent-color: var(--accent); }
+.taak-subtasks li .taak-link { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.taak-subtasks li.is-done .taak-link { color: var(--muted); text-decoration: line-through; }
+.taak-subtask-add { display: flex; gap: var(--space-2); }
+.taak-subtask-add input { flex: 1; min-width: 0; }
+.taak-detail-foot { display: flex; justify-content: flex-end; padding-top: var(--space-2); border-top: 1px solid var(--border); }
+@media (min-width: 760px) {
+  .taak-detail { inset: 0 0 0 auto; width: 440px; height: 100%; max-height: 100%; border: 0; border-left: 1px solid var(--border); border-radius: 0; }
+  .taak-detail-inner { max-height: 100%; height: 100%; }
+}
+/* Calendar */
+.taak-calendar-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+.taak-calendar-nav { display: flex; gap: var(--space-1); }
+.taak-calendar-nav .button-ghost { min-width: 44px; }
+.taak-calendar-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.taak-calendar-title::first-letter { text-transform: uppercase; }
+.taak-calendar-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.taak-calendar-weekdays { display: none; }
+.taak-cal-day { min-width: 0; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+.taak-cal-day.is-today { border-color: var(--accent); }
+.taak-cal-day.is-outside { opacity: 0.6; }
+.taak-cal-day.is-drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.taak-cal-date { display: block; font-size: var(--text-xs); font-weight: var(--weight-bold); color: var(--text-soft); text-transform: capitalize; }
+.taak-cal-day.is-today .taak-cal-date { color: var(--accent-strong); }
+.taak-cal-day ul { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.taak-cal-day ul > li { min-width: 0; }
+.taak-cal-task { width: 100%; min-height: var(--control-h); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-xs); background: var(--raised); color: var(--text); font: inherit; font-size: var(--text-sm); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.taak-cal-task:hover { background: var(--raised-hover); }
+.taak-cal-task.is-busy { box-shadow: inset 3px 0 0 var(--accent); }
+.taak-cal-time { font-family: var(--mono); font-size: var(--text-xs); color: var(--text-soft); }
+.taak-cal-more { font-size: var(--text-xs); color: var(--muted); padding: 0 var(--space-2); }
+.taak-calendar-help { margin: var(--space-3) 0 0; font-size: var(--text-xs); color: var(--muted); }
+@media (min-width: 760px) {
+  .taak-calendar.is-week .taak-calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .taak-calendar.is-week .taak-cal-day { min-height: 180px; }
+  .taak-calendar.is-maand .taak-calendar-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); margin-bottom: var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-bold); color: var(--text-soft); text-align: center; }
+  .taak-calendar.is-maand .taak-calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .taak-calendar.is-maand .taak-cal-day { min-height: 110px; }
+  .taak-calendar.is-maand .taak-cal-task { min-height: 0; font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+/* On the phone the month view lists only the days with tasks, so nothing gets too small to tap. */
+@media (max-width: 759px) {
+  .taak-calendar.is-maand .taak-cal-day:not(:has(.taak-cal-task)) { display: none; }
+  .taak-calendar.is-maand .taak-cal-day.is-today { display: block; }
+}
+.taak-newsletter { display: grid; gap: var(--space-2); }
+.taak-newsletter .taak-day { min-height: 0; margin-top: var(--space-2); }
 
 /* ---------- Vehicle ---------- */
 .vehicle-notice { margin-bottom: var(--space-3); font-size: var(--text-sm); color: var(--text-soft); }
@@ -1275,13 +1374,6 @@ body.has-drawer { overflow: hidden; }
 .activity-body small { font-size: var(--text-xs); color: var(--muted); }
 
 /* ---------- Task add form ---------- */
-.task-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
-.tasks-panel .task-add { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
-.task-add label { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
-.task-add-text { flex: 1 1 260px; }
-.task-add .task-error, .task-add .task-added { flex-basis: 100%; margin: 0; }
-.task-added { font-size: var(--text-sm); color: var(--text-soft); }
-.task-add.is-compact .task-add-text { flex-basis: 100%; }
 .task-add-toggle { margin-top: var(--space-4); padding-top: var(--space-1); border-top: 1px solid var(--border); }
 .task-add-toggle > summary {
   display: inline-flex; align-items: center; gap: var(--space-2);
@@ -1292,7 +1384,7 @@ body.has-drawer { overflow: hidden; }
 .task-add-toggle > summary:hover { color: var(--accent-strong); }
 .task-add-toggle[open] > summary svg { transform: rotate(45deg); }
 .task-add-toggle > summary svg { transition: transform 0.15s ease; }
-.tasks-panel .task-add-toggle .task-add { margin-top: var(--space-2); padding-top: 0; border-top: 0; }
+.task-add-toggle .taak-add { margin-top: var(--space-2); }
 
 /* ---------- Boeken ---------- */
 .book-form { display: grid; gap: var(--space-3); }

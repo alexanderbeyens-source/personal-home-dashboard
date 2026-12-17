@@ -436,117 +436,130 @@ describe("IMIE chart", () => {
 });
 
 describe("Tasks widget", () => {
-  beforeEach(() => window.history.replaceState(null, "", "/"));
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+    window.localStorage.clear();
+    // jsdom has no modal dialogs: open and close are enough here.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    };
+  });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    window.localStorage.clear();
   });
 
-  const tasks = (readingDone: boolean) => ({
-    today: "2026-11-24",
-    sections: [
-      { id: "daily", title: "Dagelijks", period: "Vandaag", items: [
-        { id: "aaaaaaaaaaaaaaaa", text: "Lezen", done: readingDone, doneDate: readingDone ? "2026-11-24" : null, due: null, overdue: false },
-      ] },
-      { id: "weekly", title: "Wekelijks", period: "Deze week", items: [] },
-      { id: "monthly", title: "Maandelijks", period: "Deze maand", items: [] },
-      { id: "once", title: "Eenmalig", period: "Eenmalig", items: [
-        { id: "bbbbbbbbbbbbbbbb", text: "Banden wisselen", done: false, doneDate: null, due: "2026-11-20", overdue: true },
-      ] },
-    ],
-    overdue: 1,
-    open: readingDone ? 1 : 2,
-    total: 2,
-    stale: false,
-    updatedAt: "2026-11-24T10:00:00Z",
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const task = (n: number, extra: Record<string, unknown> = {}) => ({
+    id: id(n), ouderId: null, titel: `Taak ${n}`, beschrijving: "", status: "te-doen", datum: null, tijd: null, herhaling: null,
+    labels: [], volgorde: n, voltooid: null, verwijderd: null, opvolgerId: null, subtakenMee: [], aangemaakt: null, gewijzigd: null, tijdstippen: {},
+    ...extra,
   });
+  const data = (taken: unknown[]) => ({ taken, today: "2026-11-24", stale: false, updatedAt: "2026-11-24T10:00:00.000Z" });
+  const base = () => data([
+    task(1, { titel: "Lezen", datum: "2026-11-24", tijd: "21:00" }),
+    task(2, { titel: "Banden wisselen", datum: "2026-11-20", labels: ["auto"] }),
+    task(3, { titel: "Later", datum: "2026-11-30" }),
+  ]);
 
-  function stub(toggleResponse: () => Response, addResponse: () => Response = () => jsonResponse({ error: "niet gebruikt" }, 500)) {
-    const posts: unknown[] = [];
+  function stub(opsResponse: () => Response, initial = base()) {
+    const posts: { operations: Record<string, unknown>[]; csrfToken: string }[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input), "http://localhost").pathname;
       if (path === "/api/auth/session") return jsonResponse({ user: { id: "1" } });
       if (path === "/api/auth/csrf") return jsonResponse({ csrfToken: "csrf-token-from-auth" });
-      if (path === "/api/tasks") return jsonResponse(tasks(false));
-      if (path === "/api/tasks/toggle") {
-        posts.push({ method: init?.method, body: JSON.parse(String(init?.body)) });
-        return toggleResponse();
-      }
-      if (path === "/api/tasks/add") {
-        posts.push({ method: init?.method, path, body: JSON.parse(String(init?.body)) });
-        return addResponse();
+      if (path === "/api/taken") return jsonResponse(initial);
+      if (path === "/api/taken/ops") {
+        posts.push(JSON.parse(String(init?.body)));
+        return opsResponse();
       }
       return jsonResponse({ error: "Live gegevens zijn tijdelijk niet beschikbaar." }, 503);
     }));
     return posts;
   }
 
-  it("ticks a task with the CSRF token and shows overdue deadlines", async () => {
-    const posts = stub(() => jsonResponse(tasks(true)));
+  it("shows overdue first, then today, and ticks a task off with the CSRF token", async () => {
+    const done = base();
+    done.taken[0] = { ...(done.taken[0] as object), status: "klaar", voltooid: "2026-11-24T10:00:01.000Z" };
+    const posts = stub(() => jsonResponse({ ...done, updatedAt: "2026-11-24T10:00:01.000Z" }));
     render(<App />);
-    const checkbox = await screen.findByRole("checkbox", { name: "Lezen" }) as HTMLInputElement;
-    expect(screen.getByText(/verlopen sinds 20 nov/)).toBeTruthy();
+    const panel = (await screen.findByRole("heading", { name: "Taken" })).closest("section") as HTMLElement;
+    const checkbox = await within(panel).findByRole("checkbox", { name: "Lezen afvinken" }) as HTMLInputElement;
+    const titles = within(panel).getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"));
+    expect(titles).toEqual(["Banden wisselen afvinken", "Lezen afvinken"]);
+    expect(within(panel).getByText("4 dagen te laat")).toBeTruthy();
+    expect(within(panel).queryByText("Later")).toBeNull();
+    expect(within(panel).getByText(/Vandaag · 2 open · 1 achterstallig/)).toBeTruthy();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
-    await waitFor(() => expect(posts).toEqual([{ method: "POST", body: { id: "aaaaaaaaaaaaaaaa", done: true, csrfToken: "csrf-token-from-auth" } }]));
-    await waitFor(() => expect(screen.getByText("1/1 gedaan")).toBeTruthy());
+    expect(await screen.findByText("Taak afgewerkt")).toBeTruthy();
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].csrfToken).toBe("csrf-token-from-auth");
+    expect(posts[0].operations).toEqual([{ type: "complete", id: id(1), subtaken: false, tijdstip: expect.any(String) }]);
   });
 
-  it("adds a task with a deadline from the dashboard and shows the updated list", async () => {
-    const base = tasks(false);
-    const added = { id: "cccccccccccccccc", text: "Tandarts bellen", done: false, doneDate: null, due: "2026-11-26", overdue: false };
-    const withNew = { ...base, sections: base.sections.map((section) => (section.id === "once" ? { ...section, items: [...section.items, added] } : section)) };
-    const posts = stub(() => jsonResponse(tasks(true)), () => jsonResponse(withNew));
+  it("adds a task from the dashboard in plain Dutch", async () => {
+    const posts = stub(() => jsonResponse(base()));
     render(<App />);
-    const input = await screen.findByLabelText("Nieuwe taak");
-    fireEvent.change(input, { target: { value: "Tandarts bellen" } });
-    fireEvent.change(screen.getByLabelText("Deadline (optioneel)"), { target: { value: "2026-11-26" } });
+    fireEvent.click(await screen.findByText("Taak toevoegen"));
+    fireEvent.change(screen.getByLabelText("Nieuwe taak"), { target: { value: "Tandarts bellen morgen 9u @telefoon" } });
+    expect(screen.getByRole("button", { name: /Datum morgen/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tijd 9u/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Toevoegen" }));
-    await waitFor(() => expect(posts).toEqual([{ method: "POST", path: "/api/tasks/add", body: { section: "once", text: "Tandarts bellen", due: "2026-11-26", csrfToken: "csrf-token-from-auth" } }]));
-    expect(await screen.findByRole("checkbox", { name: "Tandarts bellen" })).toBeTruthy();
-    expect(screen.getByText("Toegevoegd aan Eenmalig.").getAttribute("role")).toBe("status");
     expect((screen.getByLabelText("Nieuwe taak") as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].operations[0]).toMatchObject({ type: "add", taak: { titel: "Tandarts bellen", datum: "2026-11-25", tijd: "09:00", labels: ["telefoon"] } });
   });
 
-  it("adds a weekly task from the tasks page and shows it in its section", async () => {
-    window.history.replaceState(null, "", "/taken");
-    const base = tasks(false);
-    const added = { id: "dddddddddddddddd", text: "Planten water geven", done: false, doneDate: null, due: null, overdue: false };
-    const withNew = { ...base, open: base.open + 1, total: base.total + 1, sections: base.sections.map((section) => (section.id === "weekly" ? { ...section, items: [added] } : section)) };
-    const posts = stub(() => jsonResponse(tasks(true)), () => jsonResponse(withNew));
+  it("asks before ticking off a task with open subtasks; cancel changes nothing", async () => {
+    const withChild = data([task(1, { titel: "Verhuis", datum: "2026-11-24" }), task(2, { titel: "Dozen", ouderId: id(1) })]);
+    const posts = stub(() => jsonResponse(withChild), withChild);
     render(<App />);
-    const input = await screen.findByLabelText("Nieuwe taak");
-    const weekly = (await screen.findByRole("heading", { name: "Wekelijks" })).closest("section") as HTMLElement;
-    expect(within(weekly).getByText("Geen taken.")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Rubriek"), { target: { value: "weekly" } });
-    fireEvent.change(input, { target: { value: "Planten water geven" } });
-    fireEvent.click(screen.getByRole("button", { name: "Toevoegen" }));
-    await waitFor(() => expect(posts).toEqual([{ method: "POST", path: "/api/tasks/add", body: { section: "weekly", text: "Planten water geven", due: null, csrfToken: "csrf-token-from-auth" } }]));
-    expect(await within(weekly).findByRole("checkbox", { name: "Planten water geven" })).toBeTruthy();
-    expect(screen.getByText("Toegevoegd aan Wekelijks.").getAttribute("role")).toBe("status");
-    expect((screen.getByLabelText("Nieuwe taak") as HTMLInputElement).value).toBe("");
+    const checkbox = await screen.findByRole("checkbox", { name: "Verhuis afvinken" }) as HTMLInputElement;
+    expect(screen.getByText("0/1")).toBeTruthy();
+    fireEvent.click(checkbox);
+    const dialog = await screen.findByRole("dialog", { name: "Ook de 1 open subtaak afvinken?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(posts).toHaveLength(0);
+    expect(checkbox.checked).toBe(false);
   });
 
-  it("keeps the typed task and explains when adding fails", async () => {
-    stub(() => jsonResponse(tasks(true)), () => jsonResponse({ error: "Een deadline kan alleen bij een eenmalige taak." }, 400));
-    render(<App />);
-    const input = await screen.findByLabelText("Nieuwe taak");
-    fireEvent.change(screen.getByLabelText("Rubriek"), { target: { value: "weekly" } });
-    expect(screen.queryByLabelText("Deadline (optioneel)")).toBeNull();
-    fireEvent.change(input, { target: { value: "Was doen" } });
-    fireEvent.click(screen.getByRole("button", { name: "Toevoegen" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Niet opgeslagen: Een deadline kan alleen");
-    expect((screen.getByLabelText("Nieuwe taak") as HTMLInputElement).value).toBe("Was doen");
-  });
-
-  it("restores the checkbox and explains when saving fails", async () => {
+  it("keeps a change on the device and says so when saving fails (BR-TAAK-15)", async () => {
     stub(() => jsonResponse({ error: "Live gegevens zijn tijdelijk niet beschikbaar." }, 502));
     render(<App />);
-    const checkbox = await screen.findByRole("checkbox", { name: "Lezen" }) as HTMLInputElement;
+    const checkbox = await screen.findByRole("checkbox", { name: "Lezen afvinken" }) as HTMLInputElement;
     fireEvent.click(checkbox);
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toContain("Niet opgeslagen");
-    expect((screen.getByRole("checkbox", { name: "Lezen" }) as HTMLInputElement).checked).toBe(false);
+    expect((await screen.findByRole("alert")).textContent).toContain("Live gegevens zijn tijdelijk niet beschikbaar.");
+    // Done tasks leave the list, also while the change still waits on this device.
+    expect(screen.queryByRole("checkbox", { name: /Lezen/ })).toBeNull();
+    expect(window.localStorage.getItem("northstar:taken-wachtend")).toContain(id(1));
+  });
+
+  it("shows the views of the tasks page, each with its own address", async () => {
+    window.history.replaceState(null, "", "/taken");
+    stub(() => jsonResponse(base()), data([...base().taken, task(4, { titel: "Ooit", labels: ["thuis"] }), task(5, { titel: "Oud werk", status: "klaar", voltooid: "2026-11-01T10:00:00.000Z" })]));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: /Achterstallig/ })).toBeTruthy();
+    expect(screen.queryByText("Ooit")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Binnenkort" }));
+    expect(window.location.pathname).toBe("/taken/binnenkort");
+    expect(await screen.findByRole("heading", { name: /Zonder datum/ })).toBeTruthy();
+    expect(screen.getByText("Ooit")).toBeTruthy();
+    expect(screen.getByText("Later")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Labels" }));
+    fireEvent.click(await screen.findByRole("button", { name: /@thuis/ }));
+    expect(window.location.pathname).toBe("/taken/labels/thuis");
+    expect(screen.getByText("Ooit")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Afgewerkt" }));
+    expect(await screen.findByText("Oud werk")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Zoeken in afgewerkte taken"), { target: { value: "niets" } });
+    expect(screen.getByText("Geen afgewerkte taken gevonden.")).toBeTruthy();
   });
 });
 
