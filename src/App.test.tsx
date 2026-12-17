@@ -279,6 +279,23 @@ describe("Refresh buttons only on live cards", () => {
   });
 });
 
+describe("Mascots", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("sit only in the menu, not in the top bar", async () => {
+    mockApi();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Weer" });
+    expect(document.querySelectorAll(".topbar .snuggle-buddy").length).toBe(0);
+    expect(document.querySelectorAll(".sidebar .snuggle-buddy").length).toBe(3);
+  });
+});
+
 describe("Overview reading order", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {
@@ -293,6 +310,23 @@ describe("Overview reading order", () => {
     await screen.findByRole("heading", { name: "Weer" });
     const order = [...document.querySelectorAll("main section.panel h2")].map((heading) => heading.textContent);
     expect(order.slice(0, 4)).toEqual(["Weer", "Agenda", "Taken", "Dagelijkse nieuwsbrief"]);
+  });
+
+  it("uses two columns from 1024 px (iPad landscape), with the newsletter first in the left column", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    mockApi();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Weer" });
+    const columns = document.querySelectorAll(".dashboard-columns > .dash-column");
+    expect(columns.length).toBe(2);
+    expect(columns[0].querySelector("h2")?.textContent).toBe("Dagelijkse nieuwsbrief");
+    expect(columns[1].querySelector("h2")?.textContent).toBe("Weer");
   });
 });
 
@@ -347,7 +381,7 @@ describe("Weather widget", () => {
     expect(within(panel).getByText("3°")).toBeTruthy();
     expect(within(panel).getAllByText("—").length).toBeGreaterThan(0);
     expect(within(panel).getByText("Morgen")).toBeTruthy();
-    expect(within(panel).getByRole("link", { name: /Weerdetails/ }).getAttribute("href")).toBe("/weer");
+    expect(within(panel).getByRole("link", { name: /Volledige voorspelling/ }).getAttribute("href")).toBe("/weer");
   });
 });
 
@@ -892,7 +926,7 @@ describe("Boeken", () => {
     const widget = (await screen.findByRole("heading", { name: "Nu aan het lezen" })).closest("section") as HTMLElement;
     expect(await within(widget).findByText("Recursion")).toBeTruthy();
     expect(within(widget).getByText("Al 14 dagen bezig")).toBeTruthy();
-    expect(within(widget).getByRole("link", { name: /Leeslijst/ }).getAttribute("href")).toBe("/boeken");
+    expect(within(widget).getByRole("link", { name: /Volledige leeslijst/ }).getAttribute("href")).toBe("/boeken");
     unmount();
 
     stubBooks({ "/api/books": () => jsonResponse(notConfigured, 503) });
@@ -1037,7 +1071,8 @@ describe("FPL", () => {
     expect(within(panel).getByText("812 pt")).toBeTruthy();
     expect(within(panel).getByText("PL moatjes")).toBeTruthy();
     expect(within(panel).getByText(/Saka \(twijfelachtig, 75%\)/)).toBeTruthy();
-    expect(within(panel).getByRole("link", { name: "FPL-tab openen" }).getAttribute("href")).toBe("/fpl");
+    // The link's name is its visible content (no separate label), so speech matches the screen.
+    expect(within(panel).getByRole("link", { name: /Deadline GW 14/ }).getAttribute("href")).toBe("/fpl");
   });
 
   it("toont 'Deadline voorbij' en 'Geen speelronde gepland'", async () => {

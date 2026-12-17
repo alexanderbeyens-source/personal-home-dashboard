@@ -1,6 +1,6 @@
 import { useLiveResource } from "../hooks/useLiveResource";
 import { daysBetween } from "../books/books";
-import { BOOKS_URL } from "../pages/BooksPage";
+import { BOOKS_URL, Cover } from "../pages/BooksPage";
 import type { BooksData } from "../types";
 import { Panel, ResourceState } from "./Panel";
 
@@ -13,7 +13,7 @@ export function ReadingNowPanel() {
   const reading = data ? data.books.filter((book) => book.status === "bezig").sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? "")) : [];
 
   return (
-    <Panel title="Nu aan het lezen" icon="book" className="reading-panel" resource={resource} refreshable={false} stale={data?.stale} moreHref="/boeken" moreLabel="Leeslijst">
+    <Panel title="Nu aan het lezen" icon="book" className="reading-panel" resource={resource} refreshable={false} stale={data?.stale} moreHref="/boeken" moreLabel="Volledige leeslijst">
       {data ? (
         reading.length ? (
           <ul className="reading-now">
@@ -21,7 +21,7 @@ export function ReadingNowPanel() {
               const days = book.startDate ? daysBetween(book.startDate, data.today) : null;
               return (
                 <li key={book.id}>
-                  {book.coverUrl ? <img className="book-cover is-large" src={book.coverUrl} alt="" loading="lazy" /> : <span className="book-cover is-large is-empty" aria-hidden="true">{book.title.slice(0, 1).toUpperCase()}</span>}
+                  <Cover book={book} size="large" />
                   <div className="book-main">
                     <strong>{book.title}</strong>
                     <span>{book.author}</span>

@@ -1,12 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RETRY_ALL_EVENT, UNREACHABLE_MESSAGE, reportServerReachable } from "../connection";
 import type { LiveResource } from "../types";
 
 class ResourceError extends Error {
   notConfigured: boolean;
+  unreachable: boolean;
 
-  constructor(message: string, notConfigured: boolean) {
+  constructor(message: string, notConfigured: boolean, unreachable = false) {
     super(message);
     this.notConfigured = notConfigured;
+    this.unreachable = unreachable;
+  }
+}
+
+/** Reads the JSON answer. No JSON with an error status means a proxy page: Northstar itself did not answer. */
+async function readPayload(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    if (response.status >= 500) throw new ResourceError(UNREACHABLE_MESSAGE, false, true);
+    throw new ResourceError("Onverwacht antwoord van de server.", false);
   }
 }
 
@@ -37,6 +50,7 @@ export function useLiveResource<T>(
       refreshing: false,
       error: null,
       notConfigured: false,
+      unreachable: false,
       updatedAt: null,
     });
 
@@ -51,12 +65,21 @@ export function useLiveResource<T>(
         refreshing: current.data !== null,
         error: null,
         notConfigured: false,
+        unreachable: false,
       }));
 
       const request = (async () => {
         try {
-          const response = await fetch(requestUrl, { signal: requestController.signal });
-          const payload: unknown = await response.json();
+          let response: Response;
+          try {
+            response = await fetch(requestUrl, { signal: requestController.signal });
+          } catch (error) {
+            if (requestController.signal.aborted) throw error;
+            // The request never reached the server: offline, or a server that is restarting.
+            throw new ResourceError(UNREACHABLE_MESSAGE, false, true);
+          }
+          const payload = await readPayload(response);
+          if (active) reportServerReachable(true);
           if (!response.ok) {
             if (response.status === 401 && active) {
               window.dispatchEvent(new Event("northstar:session-expired"));
@@ -67,7 +90,7 @@ export function useLiveResource<T>(
               "error" in payload &&
               typeof payload.error === "string"
                 ? payload.error
-                : `Request failed (${response.status})`;
+                : `De server gaf fout ${response.status}.`;
             const notConfigured =
               typeof payload === "object" &&
               payload !== null &&
@@ -82,17 +105,21 @@ export function useLiveResource<T>(
               refreshing: false,
               error: null,
               notConfigured: false,
+              unreachable: false,
               updatedAt: new Date(),
             });
           }
         } catch (error) {
-          if (active) {
+          if (active && !requestController.signal.aborted) {
+            const unreachable = error instanceof ResourceError && error.unreachable;
+            if (unreachable) reportServerReachable(false);
             setResource((current) => ({
               ...current,
               loading: false,
               refreshing: false,
-              error: error instanceof Error ? error.message : "Unable to load data.",
+              error: error instanceof ResourceError ? error.message : "Laden mislukt.",
               notConfigured: error instanceof ResourceError && error.notConfigured,
+              unreachable,
             }));
           }
         }
@@ -110,11 +137,14 @@ export function useLiveResource<T>(
     };
 
     refreshRef.current = () => load(refreshUrl);
+    const retry = () => void load(url);
     void load(url);
-    const timer = window.setInterval(() => void load(url), refreshInterval);
+    const timer = window.setInterval(retry, refreshInterval);
+    window.addEventListener(RETRY_ALL_EVENT, retry);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener(RETRY_ALL_EVENT, retry);
       controller?.abort();
       if (refreshRef.current === load) refreshRef.current = async () => {};
     };

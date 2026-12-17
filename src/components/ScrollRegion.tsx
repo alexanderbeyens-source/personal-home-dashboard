@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
  * Only while it actually scrolls does it become a labelled, focusable region, so keyboard
  * users can scroll it with the arrow keys; otherwise it adds no extra tab stop.
  */
-export function ScrollRegion({ label, children }: { label: string; children: ReactNode }) {
+export function ScrollRegion({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
 
@@ -23,7 +23,7 @@ export function ScrollRegion({ label, children }: { label: string; children: Rea
   return (
     <div
       ref={ref}
-      className="table-scroll"
+      className={`table-scroll${className ? ` ${className}` : ""}`}
       {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": `${label}, scrol opzij voor meer` } : {})}
     >
       {children}

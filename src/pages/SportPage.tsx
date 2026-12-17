@@ -50,6 +50,11 @@ export function SportPage(props: PageProps) {
                   <StandingsTable group={group} isNba={isNba} />
                 </section>
               ))}
+              <p className="standings-legend">
+                {isNba
+                  ? <>W-V = gewonnen-verloren · % = winstpercentage<span className="col-detail"> · Achter = wedstrijden achter de leider · Reeks = huidige reeks</span></>
+                  : <>Wed = gespeeld<span className="col-detail"> · W/G/V = winst, gelijk, verlies</span> · DS = doelsaldo · Ptn = punten</>}
+              </p>
               {data && <a className="source-link" href={data.league.standingsLink} target="_blank" rel="noopener noreferrer">Officiële stand <Icon name="arrow" size={13} className="inline-icon" /></a>}
             </div>
           ) : (

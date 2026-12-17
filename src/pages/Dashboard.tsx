@@ -90,7 +90,7 @@ function WeatherPanel() {
       className="weather-panel"
       resource={weather}
       moreHref="/weer"
-      moreLabel="Weerdetails"
+      moreLabel="Volledige voorspelling"
     >
       {data ? (
         <>
@@ -313,7 +313,7 @@ export function Dashboard(props: PageProps) {
     const text = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" }).format(now);
     return text.charAt(0).toUpperCase() + text.slice(1);
   }, [now]);
-  const twoColumns = useMediaQuery("(min-width: 1180px)");
+  const twoColumns = useMediaQuery("(min-width: 1024px)");
   const weather = <WeatherPanel />;
   const agenda = <AgendaPanel />;
   const tasks = <TasksPanel csrfToken={props.csrfToken} />;
