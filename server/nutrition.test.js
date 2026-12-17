@@ -200,6 +200,11 @@ describe("ingredient library", () => {
 
   it("bewaart een koppeling met bron, waarden per 100 g en het gewicht per stuk", () => {
     expect(validateLibraryEntry(entry())).toMatchObject({ key: "ui", bron: { type: "nevo", code: "1" }, stukgewicht: 150, dichtheid: null });
+    // BR-REC-19a: "ai" is kept only with a weight; anything else counts as your own weight.
+    expect(validateLibraryEntry(entry()).stukgewichtBron).toBeUndefined();
+    expect(validateLibraryEntry(entry({ stukgewichtBron: "ai" })).stukgewichtBron).toBe("ai");
+    expect(validateLibraryEntry(entry({ stukgewicht: null, stukgewichtBron: "ai" })).stukgewichtBron).toBeUndefined();
+    expect(validateLibraryEntry(entry({ stukgewichtBron: "gok" })).stukgewichtBron).toBeUndefined();
     expect(validateLibraryEntry(entry({ groep: "Groenten" })).groep).toBe("Groenten");
     expect(validateLibraryEntry(entry()).groep).toBeNull();
     expect(() => validateLibraryEntry(entry({ key: "Ui!" }))).toThrow();

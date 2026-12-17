@@ -235,6 +235,8 @@ Zolang er geen NEVO-bestand is, werkt zoeken via Open Food Facts gewoon, en zegt
 ### Business rules
 
 - **BR-REC-19 – Gewicht van een ingrediënt:** gram en kg uit het recept tellen zoals ze staan. Een volume wordt gram via de dichtheid (vaste tabel, of die van het ingrediënt; een onbekende vloeistof telt als water) en krijgt "omgerekend". Stuks gebruiken jouw stukgewicht ("geschat · hoog") of een typisch gewicht ("geschat · midden"; "rode paprika" weegt als "paprika"). Een snufje of scheutje telt niet mee. Bij een bereik ("2–3") telt het midden. Zonder bruikbaar gewicht telt het ingrediënt niet mee, en de app zegt dat.
+- **BR-REC-19a – Stukgewicht van AI.** Staat een ingrediënt in stuks zonder gewicht (geen eigen stukgewicht, niet in de vaste tabel), dan toont het paneel Voedingswaarden "Gewicht per stuk laten schatten": één getelde AI-aanroep (`POST /api/recepten/ai/stukgewichten`, hoogstens 20 ingrediënten) voor alle zulke ingrediënten samen. De volledige regel gaat mee, zodat "16 gepelde scampi's" het gewicht van één gepelde scampi geeft. AI geeft alleen het gewicht van één stuk (0,5–5000 g, anders weggelaten), nooit totalen of macro's. Je ziet het voorstel, past aan wat niet klopt en neemt het in één tik over. Een gekoppeld ingrediënt krijgt het gewicht meteen in de bibliotheek; bij een niet-gekoppeld ingrediënt staat het ingevuld in het koppelvenster en wordt het met de koppeling bewaard. Een ongewijzigd AI-gewicht krijgt `stukgewichtBron: "ai"` en telt als "geschat · midden" ("± 15 g per stuk (AI-schatting)"); pas je het aan, dan is het jouw gewicht ("geschat · hoog"). In het koppelvenster kan het ook voor één ingrediënt ("Schat met AI"). Zonder AI of boven de limiet geef je het gewicht zelf in.
+- **BR-REC-19b – Eén ingrediënt, één koppeling.** Opvul- en stukwoorden in een naam ("ontdarmd", "en", "een", "sneetjes", "klont", "el" …) horen niet bij de sleutel: "scampi ontdarmd en" gebruikt de koppeling (en het stukgewicht) van "scampi". Een koppeling onder een oude sleutel met zulke woorden blijft gevonden. Is alleen het hoofdwoord gekoppeld ("witte ui" → "ui"), dan wordt die koppeling gebruikt, gelabeld als automatisch gekoppeld zodat je ze kunt controleren.
 - **BR-REC-20 – Dekking:** de dekking is het gekoppelde gewicht gedeeld door het totale bekende gewicht. Ze staat altijd bij de macro's. Onder 95 % is de betrouwbaarheid hoogstens "midden", onder 80 % "laag". Is niets gekoppeld, dan zijn er geen macro's (nooit nullen).
 - **BR-REC-21 – Herkomst van de macro's:** berekende macro's zijn "geschat", met de laagste betrouwbaarheid van alle onderdelen (gewichten, automatische koppelingen, dekking). Alleen als elk gewicht exact is en de dekking 100 % is, zijn ze "omgerekend".
 - **BR-REC-22 – Eigen waarden winnen:** een macro die je zelf invult ("handmatig") vervangt het berekende getal voor dat veld. Per 100 g en dekking vervallen dan, omdat ze de berekening beschrijven.
@@ -391,7 +393,7 @@ Zonder sleutel werkt alles zoals in fase 2: de knop "Lezen met AI" verschijnt da
   - Een mislukte aanroep telt niet mee voor de limiet (Google rekent fouten niet aan), maar wordt apart getoond.
   - Na een geslaagde aanroep worden de tokens bijgehouden, ter informatie.
 - **BR-REC-34 – Terugval naar handmatig.** Bij elk AI-probleem (geen sleutel, limiet bereikt, gratis quota van Google op, fout of onbruikbaar antwoord, geen recept herkend) opent de app het reviewscherm met wat de regelparser zelf kon lezen, en een melding waarom. Er gaat geen invoer verloren, en de rest van de app werkt gewoon verder.
-- **BR-REC-35 – Wat AI niet doet.** AI rekent geen eenheden om en berekent geen macro's. De keukensuggestie wordt voorgesteld ("Als tag toevoegen"), niet automatisch toegevoegd.
+- **BR-REC-35 – Wat AI niet doet.** AI rekent geen eenheden om en berekent geen macro's. Eén uitzondering: op jouw vraag stelt AI het gewicht van één stuk voor (BR-REC-19a); de app rekent daarmee, en jij bevestigt het. De keukensuggestie wordt voorgesteld ("Als tag toevoegen"), niet automatisch toegevoegd.
 - De sleutel staat alleen op de server. Alle AI-routes (`GET /api/recepten/ai`, `POST /api/recepten/ai/import`, `POST /api/recepten/ai/limiet`) vragen een sessie, en de POST-routes ook een CSRF-token.
 
 ### Acceptatiecriteria – fase 5
@@ -899,6 +901,7 @@ Op vraag van de eigenaar: van een recept een gezondere versie zien, met minder k
 
 **Routes** (sessie, origin en CSRF-token zoals elke schrijfactie; `server/healthier.js`, `server/ai.js`):
 - `POST /api/recepten/ai/gezonder { receptId, opnieuw? }` → `{ variant, gebruik, nieuw }`. Een bewaard voorstel komt terug zonder AI-aanroep; zonder voorstel of met `opnieuw` volgt één getelde aanroep.
+- `POST /api/recepten/ai/stukgewichten { ingredienten: [{ id, naam, regel }] }` → `{ gewichten: [{ id, gram, toelichting }], gebruik }`. Eén getelde aanroep (BR-REC-19a); 422 `ai_no_weight` als er geen bruikbaar gewicht is.
 - `GET /api/recepten/varianten` en `POST /api/recepten/varianten/ops`: `toggle { variantId, ruilingId | "portie", aan }`, `delete { receptId }`.
 - `POST /api/recepten/instellingen/ops` kent ook `setForbidden { regels }` en `setThreshold { kcal }`.
 

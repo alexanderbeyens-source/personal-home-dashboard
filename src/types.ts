@@ -812,6 +812,8 @@ export interface LibraryEntry {
   per100g: Record<MacroKey, number | null>;
   /** Grams per piece ("1 ui"), entered or confirmed by you. */
   stukgewicht: number | null;
+  /** "ai": the piece weight is an AI estimate you accepted (BR-REC-19a); missing: your own weight. */
+  stukgewichtBron?: "ai";
   /** g per ml, for volumes. */
   dichtheid: number | null;
   gewijzigd: string | null;

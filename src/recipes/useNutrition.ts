@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveResource } from "../hooks/useLiveResource";
-import type { FoodSearchResult, FoodSuggestions, IngredientLibraryData, LibraryEntry, NevoStatus } from "../types";
+import type { FoodSearchResult, FoodSuggestions, IngredientLibraryData, LibraryEntry, NevoStatus, RecipeIngredient } from "../types";
 import { RECIPES_URL } from "./recipes";
+import { aiPieceWeights, type PieceEstimate } from "./useAi";
 
 export const LIBRARY_URL = `${RECIPES_URL}/ingredienten`;
 
@@ -26,6 +27,8 @@ export interface NutritionState {
   link: (entries: LibraryEntry[]) => Promise<void>;
   /** Asks NEVO for proposals for names that are not linked yet. */
   propose: (names: string[]) => void;
+  /** One AI call: a proposed weight of one piece per ingredient (BR-REC-19a). Throws AiError. */
+  estimatePieces: (ingredients: RecipeIngredient[]) => Promise<PieceEstimate[]>;
 }
 
 /** The ingredient library (recepten/ingredienten.json) and automatic NEVO proposals. */
@@ -92,6 +95,11 @@ export function useNutrition(csrfToken: string): NutritionState {
     return () => window.clearTimeout(timer);
   }, [wanted]);
 
+  const estimatePieces = useCallback(async (ingredients: RecipeIngredient[]) => {
+    const list = ingredients.slice(0, 20).map((ingredient) => ({ id: ingredient.id, naam: ingredient.naam.waarde, regel: ingredient.tekstOrigineel || ingredient.naam.waarde }));
+    return (await aiPieceWeights(list, csrfToken)).gewichten;
+  }, [csrfToken]);
+
   return {
     library,
     proposals,
@@ -100,5 +108,6 @@ export function useNutrition(csrfToken: string): NutritionState {
     error: resource.error && !base ? "De ingrediëntenbibliotheek kon niet geladen worden." : null,
     link,
     propose,
+    estimatePieces,
   };
 }

@@ -1,9 +1,26 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { Food, FoodSearchResult, LibraryEntry, MacroKey, RecipeIngredient } from "../types";
 import { formatNumber } from "./scale";
 import { MACRO_KEYS, entryFromFood, entryFromManual, incompleteNotes, manualSummary, preferredKey, sourceName, type IngredientStatus, type MacroResult, type ManualInput } from "./nutrition";
 import { herkomstLabel } from "./recipes";
+import { AiError, aiAvailability, useAiStatus, type PieceEstimate } from "./useAi";
 import { searchFoods, type NutritionState } from "./useNutrition";
+
+/** Counted in pieces: no unit, "stuk" or "teentje" (the units a weight per piece applies to). */
+export const isPieceUnit = (ingredient: RecipeIngredient) => !ingredient.eenheid || ["stuk", "teentje"].includes(ingredient.eenheid.waarde);
+
+/** A piece weight as typed ("15,5") → grams, null when empty, false when it is not a weight. */
+function parsePiece(value: string): number | null | false {
+  if (!value.trim()) return null;
+  const number = Number(value.trim().replace(",", "."));
+  return Number.isFinite(number) && number > 0 && number <= 10000 ? number : false;
+}
+
+/** The entry with this piece weight; "ai" only when it is the AI value, unchanged (BR-REC-19a). */
+export function withPiece(entry: LibraryEntry, stukgewicht: number | null, fromAi: boolean): LibraryEntry {
+  const { stukgewichtBron: _old, ...rest } = entry;
+  return fromAi && stukgewicht !== null ? { ...rest, stukgewicht, stukgewichtBron: "ai" } : { ...rest, stukgewicht };
+}
 
 const MACRO_LABELS = { kcal: "kcal", eiwit: "eiwit", koolhydraten: "koolh.", vet: "vet" } as const;
 
@@ -103,16 +120,28 @@ function ManualForm({ current, pieceUnit, piece, onPiece, busy, onSave, onCancel
 }
 
 /** Search NEVO and Open Food Facts for one ingredient and link the chosen food, or enter own values. */
-export function Linker({ ingredient, status, nutrition, onDone }: { ingredient: RecipeIngredient; status: IngredientStatus; nutrition: NutritionState; onDone: () => void }) {
+export function Linker({ ingredient, status, nutrition, onDone, suggestion = null }: {
+  ingredient: RecipeIngredient;
+  status: IngredientStatus;
+  nutrition: NutritionState;
+  onDone: () => void;
+  /** A weight per piece AI proposed for this ingredient, filled in until you change it. */
+  suggestion?: PieceEstimate | null;
+}) {
   // A new link is stored under the Dutch name; an existing one keeps its key.
   const key = status.state === "gekoppeld" || status.state === "gewicht-onbekend" ? status.key : preferredKey(ingredient.naam.waarde) ?? ("key" in status ? status.key : "");
   const [query, setQuery] = useState(key || ingredient.naam.waarde);
   const [result, setResult] = useState<FoodSearchResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pieceUnit = !ingredient.eenheid || ["stuk", "teentje"].includes(ingredient.eenheid.waarde);
+  const pieceUnit = isPieceUnit(ingredient);
   const current = "entry" in status ? status.entry : null;
-  const [piece, setPiece] = useState(current?.stukgewicht ? String(current.stukgewicht).replace(".", ",") : "");
+  // The AI value the field holds, if any: kept as "AI-schatting" only while it is not changed.
+  const [aiPiece, setAiPiece] = useState<PieceEstimate | null>(current?.stukgewicht ? (current.stukgewichtBron === "ai" ? { id: ingredient.id, gram: current.stukgewicht, toelichting: null } : null) : suggestion?.eigen ? null : suggestion);
+  const [piece, setPiece] = useState(current?.stukgewicht ? String(current.stukgewicht).replace(".", ",") : suggestion ? String(suggestion.gram).replace(".", ",") : "");
+  const [estimating, setEstimating] = useState(false);
+  const ai = useAiStatus();
+  const availability = aiAvailability(ai.data);
   const pieceId = useId();
   const [manual, setManual] = useState(current?.bron.type === "handmatig");
 
@@ -136,13 +165,28 @@ export function Linker({ ingredient, status, nutrition, onDone }: { ingredient: 
   }, []);
 
   function pieceWeight(): number | null | false {
-    if (!piece.trim()) return null;
-    const value = Number(piece.trim().replace(",", "."));
-    if (!Number.isFinite(value) || value <= 0 || value > 10000) {
-      setError("Gewicht per stuk: geef een getal in gram.");
-      return false;
-    }
+    const value = parsePiece(piece);
+    if (value === false) setError("Gewicht per stuk: geef een getal in gram.");
     return value;
+  }
+
+  /** Whether the weight in the field is still the AI value. */
+  const pieceFromAi = (weight: number | null) => weight !== null && aiPiece !== null && weight === aiPiece.gram;
+
+  async function estimate() {
+    setEstimating(true);
+    setError(null);
+    try {
+      const [found] = await nutrition.estimatePieces([ingredient]);
+      if (!found) throw new AiError("AI kon geen gewicht per stuk schatten. Geef het zelf in.", "ai_no_weight");
+      setAiPiece(found);
+      setPiece(String(found.gram).replace(".", ","));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "AI is nu niet beschikbaar.");
+    } finally {
+      setEstimating(false);
+      void ai.refresh();
+    }
   }
 
   async function save(entry: LibraryEntry) {
@@ -161,14 +205,15 @@ export function Linker({ ingredient, status, nutrition, onDone }: { ingredient: 
   function saveManual(invoer: ManualInput, pieceIsPortion: boolean): string | null {
     const weight = pieceIsPortion ? invoer.portieGram : pieceUnit ? pieceWeight() : current?.stukgewicht ?? null;
     if (weight === false) return null;
-    void save(entryFromManual(key || query.trim().toLowerCase(), invoer, weight));
+    const fromAi = pieceIsPortion ? false : pieceUnit ? pieceFromAi(weight) : current?.stukgewichtBron === "ai";
+    void save(withPiece(entryFromManual(key || query.trim().toLowerCase(), invoer, weight), weight, fromAi));
     return null;
   }
 
   function choose(food: Food) {
     const weight = pieceWeight();
     if (weight === false) return;
-    void save(entryFromFood(key || query.trim().toLowerCase(), food, result?.nevo.versie ?? null, weight));
+    void save(withPiece(entryFromFood(key || query.trim().toLowerCase(), food, result?.nevo.versie ?? null, weight), weight, pieceFromAi(weight)));
   }
 
   const groups: { title: string; foods: Food[] | null; empty: string }[] = result ? [
@@ -198,13 +243,23 @@ export function Linker({ ingredient, status, nutrition, onDone }: { ingredient: 
         <button className="button-ghost recipe-linker-own" type="button" onClick={() => setManual(true)}>Niet gevonden? Zelf waarden ingeven</button>
       )}
       {pieceUnit && !manual && (
-        <label className="recipe-linker-piece" htmlFor={pieceId}>
-          Gewicht per stuk (g)
-          <input id={pieceId} inputMode="decimal" value={piece} maxLength={6} placeholder="bv. 150" onChange={(event) => setPiece(event.target.value)} />
-        </label>
+        <div className="recipe-linker-piece-row">
+          <label className="recipe-linker-piece" htmlFor={pieceId}>
+            Gewicht per stuk (g)
+            <input id={pieceId} inputMode="decimal" value={piece} maxLength={6} placeholder="bv. 150" onChange={(event) => setPiece(event.target.value)} />
+          </label>
+          {ai.data?.beschikbaar && (
+            <button className="button-ghost" type="button" onClick={() => void estimate()} disabled={busy || estimating || !availability.ok} title={availability.reden ?? undefined}>
+              {estimating ? "Schatten…" : "Schat met AI"}
+            </button>
+          )}
+        </div>
+      )}
+      {pieceUnit && !manual && aiPiece && pieceFromAi(parsePiece(piece) || null) && (
+        <p className="recipe-help">AI-schatting{aiPiece.toelichting ? ` (${aiPiece.toelichting})` : ""}. {current ? "Bewaar het gewicht of kies een ander voedingsmiddel." : "Kies hieronder een voedingsmiddel om het te bewaren."} Pas het gewicht aan als het niet klopt.</p>
       )}
       {current && pieceUnit && !manual && (
-        <button className="button-ghost" type="button" disabled={busy} onClick={() => { const weight = pieceWeight(); if (weight !== false) void save({ ...current, stukgewicht: weight }); }}>
+        <button className="button-ghost" type="button" disabled={busy} onClick={() => { const weight = pieceWeight(); if (weight !== false) void save(withPiece(current, weight, pieceFromAi(weight))); }}>
           Alleen het gewicht per stuk bewaren
         </button>
       )}
@@ -255,8 +310,117 @@ function statusText(status: IngredientStatus | undefined) {
  * Below the ingredients in the editor: per ingredient what it is linked to and how much it
  * weighs, the coverage, and the calculated macros per portion. Linking happens here.
  */
+/**
+ * "Gewicht per stuk laten schatten" (BR-REC-19a): one AI call for every ingredient in pieces
+ * without a weight; the proposal is shown, can be changed and is accepted in one tap. Linked
+ * ingredients get the weight in the library at once; unlinked ones get it filled in in the linker.
+ */
+function PieceEstimates({ ingredients, result, nutrition, suggestions, onSuggest }: {
+  ingredients: RecipeIngredient[];
+  result: MacroResult;
+  nutrition: NutritionState;
+  suggestions: Map<string, PieceEstimate>;
+  onSuggest: (estimates: PieceEstimate[]) => void;
+}) {
+  const ai = useAiStatus();
+  const availability = aiAvailability(ai.data);
+  const [proposal, setProposal] = useState<{ estimate: PieceEstimate; value: string }[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const missing = useMemo(() => ingredients.filter((ingredient) => {
+    const status = result.status.get(ingredient.id);
+    if (!status || !isPieceUnit(ingredient) || suggestions.has(ingredient.id)) return false;
+    return status.state === "gewicht-onbekend" || (status.state === "niet-gekoppeld" && !status.weight);
+  }), [ingredients, result, suggestions]);
+  const byId = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]));
+  if (!ai.data?.beschikbaar || (!missing.length && !proposal)) return null;
+  const left = Math.max(0, ai.data.limiet - ai.data.gebruikt);
+
+  async function estimate() {
+    setBusy(true);
+    setError(null);
+    try {
+      const found = await nutrition.estimatePieces(missing);
+      if (!found.length) throw new AiError("AI kon geen gewicht per stuk schatten. Geef het zelf in bij Koppelen.", "ai_no_weight");
+      setProposal(found.map((estimate) => ({ estimate, value: String(estimate.gram).replace(".", ",") })));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "AI is nu niet beschikbaar.");
+    } finally {
+      setBusy(false);
+      void ai.refresh();
+    }
+  }
+
+  async function accept() {
+    if (!proposal) return;
+    const rows = proposal.map(({ estimate, value }) => ({ estimate, gram: parsePiece(value) }));
+    const wrong = rows.find((row) => row.gram === false || row.gram === null);
+    if (wrong) return setError(`${byId.get(wrong.estimate.id)?.naam.waarde ?? "Gewicht"}: geef een gewicht in gram.`);
+    // Linked: into the library, in one commit. A weight you changed counts as your own.
+    const entries = new Map<string, LibraryEntry>();
+    const unlinked: PieceEstimate[] = [];
+    for (const { estimate, gram } of rows as { estimate: PieceEstimate; gram: number }[]) {
+      const status = result.status.get(estimate.id);
+      if (status?.state === "gewicht-onbekend" && !entries.has(status.key)) entries.set(status.key, withPiece(status.entry, gram, gram === estimate.gram));
+      else if (status?.state === "niet-gekoppeld") unlinked.push({ ...estimate, gram, eigen: gram !== estimate.gram });
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (entries.size) await nutrition.link([...entries.values()]);
+      onSuggest(unlinked);
+      setProposal(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Bewaren is mislukt.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="recipe-pieces">
+      {proposal ? (
+        <>
+          <p className="recipe-help">Voorstel van AI, per stuk. Pas aan wat niet klopt; daarna telt het in elk recept met dit ingrediënt.</p>
+          <ul className="recipe-pieces-list">
+            {proposal.map((row, index) => (
+              <li key={row.estimate.id}>
+                <label htmlFor={`${id}-${index}`}>
+                  <strong>{byId.get(row.estimate.id)?.naam.waarde}</strong>
+                  {row.estimate.toelichting && <small> {row.estimate.toelichting}</small>}
+                </label>
+                <span className="recipe-pieces-input">
+                  <input id={`${id}-${index}`} inputMode="decimal" maxLength={6} value={row.value} onChange={(event) => { setProposal(proposal.map((other, at) => (at === index ? { ...other, value: event.target.value } : other))); setError(null); }} />
+                  <span aria-hidden="true">g</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="recipe-linker-actions">
+            <button className="button-primary" type="button" onClick={() => void accept()} disabled={busy}>{busy ? "Bewaren…" : "Overnemen"}</button>
+            <button className="button-ghost" type="button" onClick={() => setProposal(null)} disabled={busy}>Niet overnemen</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <button className="button-ghost" type="button" onClick={() => void estimate()} disabled={busy || !availability.ok}>
+            {busy ? "Schatten…" : `Gewicht per stuk laten schatten (${missing.length})`}
+          </button>
+          <p className="recipe-help">
+            {availability.ok ? `${missing.map((ingredient) => ingredient.naam.waarde).slice(0, 4).join(", ")}${missing.length > 4 ? " …" : ""} · 1 AI-aanroep, nog ${left} deze maand.` : availability.reden}
+          </p>
+        </>
+      )}
+      {error && <p className="book-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 export function NutritionPanel({ ingredients, result, portions, nutrition }: { ingredients: RecipeIngredient[]; result: MacroResult; portions: number | null; nutrition: NutritionState }) {
   const [open, setOpen] = useState<string | null>(null);
+  // AI weights for ingredients that are not linked yet: filled in when you link them.
+  const [suggestions, setSuggestions] = useState<Map<string, PieceEstimate>>(new Map());
   if (!ingredients.length) return null;
   const totals = result.totaal;
   // Ingredients whose weight is unknown are left out of the coverage too: say so.
@@ -272,10 +436,17 @@ export function NutritionPanel({ ingredients, result, portions, nutrition }: { i
         {nutrition.nevo && !nutrition.nevo.beschikbaar && " De NEVO-tabel staat nog niet in je data-repository; zoeken kan wel in Open Food Facts."}
       </p>
       {nutrition.error && <p className="book-error">{nutrition.error}</p>}
+      <PieceEstimates ingredients={ingredients} result={result} nutrition={nutrition} suggestions={suggestions} onSuggest={(estimates) => {
+        if (!estimates.length) return;
+        setSuggestions(new Map([...suggestions, ...estimates.map((estimate) => [estimate.id, estimate] as const)]));
+        // The first one opens, so you can link it right away.
+        setOpen(estimates[0].id);
+      }} />
       <ul className="recipe-nutrition-list">
         {ingredients.map((ingredient) => {
           const status = result.status.get(ingredient.id);
-          const { tone, text } = statusText(status);
+          const suggestion = status?.state === "niet-gekoppeld" ? suggestions.get(ingredient.id) ?? null : null;
+          const { tone, text } = suggestion ? { tone: "is-open", text: `niet gekoppeld · ${formatNumber(suggestion.gram)} g per stuk${suggestion.eigen ? "" : " (AI)"}, koppel om te bewaren` } : statusText(status);
           const canLink = status && status.state !== "zonder-hoeveelheid";
           return (
             <li key={ingredient.id} className={tone}>
@@ -287,7 +458,7 @@ export function NutritionPanel({ ingredients, result, portions, nutrition }: { i
                   </button>
                 )}
               </div>
-              {open === ingredient.id && status && <Linker ingredient={ingredient} status={status} nutrition={nutrition} onDone={() => setOpen(null)} />}
+              {open === ingredient.id && status && <Linker ingredient={ingredient} status={status} nutrition={nutrition} suggestion={suggestion} onDone={() => setOpen(null)} />}
             </li>
           );
         })}
