@@ -374,8 +374,6 @@ button { font: inherit; color: inherit; }
     border-bottom: 1px solid var(--border);
   }
   .topbar-menu { width: 44px; height: var(--control-h); border: 0; color: var(--text); }
-  .topbar-end { margin-left: auto; }
-  .sidebar-squad { display: none; }
   .sidebar-account { justify-content: stretch; }
   .sidebar-signout { flex: 1; }
 
@@ -1570,11 +1568,6 @@ body.has-drawer { overflow: hidden; }
 }
 
 /* Snuggle squad sits at the right edge of the mobile top bar: open its tooltip leftwards. */
-.topbar-end .snuggle-tooltip { left: auto; right: 0; transform: translate(0, -4px) scale(0.6); transform-origin: 100% 0; }
-.topbar-end .snuggle-tooltip::before { left: auto; right: 12px; margin-left: 0; }
-.topbar-end .snuggle-buddy:hover .snuggle-tooltip,
-.topbar-end .snuggle-buddy:focus-visible .snuggle-tooltip,
-.topbar-end .snuggle-buddy.is-snuggling .snuggle-tooltip { transform: translate(0, 0) scale(1); }
 
 /* ---------- Recepten ---------- */
 /* Mobile-first: one column on the iPhone, a card grid and two columns from tablet width. */
@@ -2285,7 +2278,6 @@ button.recipe-origin:focus-visible { outline: 2px solid var(--accent); outline-o
 .recipe-filter-head, .recipe-sheet-head { flex-wrap: wrap; }
 @media (max-width: 359px) {
   .page { padding-left: var(--space-3); padding-right: var(--space-3); }
-  .topbar-end { display: none; }
   .book-tabs button { padding: 0 var(--space-2); }
   /* Tighter standings cells, so a sport table still fits in its card. */
   .standings th, .standings td { padding-left: var(--space-1); padding-right: var(--space-1); }
