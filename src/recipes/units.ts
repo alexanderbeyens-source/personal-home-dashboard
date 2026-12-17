@@ -99,19 +99,20 @@ export function cupsToGrams(cups: number, name: string): number | null {
 const LIQUID = /\b(water|melk|milk|room|cream|sap|juice|wijn|wine|bouillon|broth|stock|olie|oil|azijn|vinegar|bier|beer|siroop|syrup)\b/i;
 
 const FRACTIONS: Record<string, number> = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125 };
-const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d*[½¼¾⅓⅔⅛]|\d+(?:[.,]\d+)?)`;
+// "1 ½" (with a space) too: recipes often write it that way.
+const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+\s+[½¼¾⅓⅔⅛]|\d*[½¼¾⅓⅔⅛]|\d+(?:[.,]\d+)?)`;
 const QUANTITY = new RegExp(String.raw`^(${NUMBER})(?:\s*(?:-|–|tot|to)\s*(${NUMBER}))?`, "i");
 const UNIT_KEYS = [...Object.keys(IMPERIAL), ...Object.keys(METRIC)].sort((a, b) => b.length - a.length);
 const UNIT = new RegExp(String.raw`^(${UNIT_KEYS.map((key) => key.replace(/[.]/g, "\\.")).join("|")})\.?(?=\s|$|[,(])`, "i");
 
-/** "1 1/2" → 1.5, "½" → 0.5, "2,5" → 2.5. */
+/** "1 1/2" → 1.5, "1 ½" → 1.5, "½" → 0.5, "2,5" → 2.5. */
 export function parseNumber(value: string): number | null {
   const text = value.trim();
   const mixed = /^(\d+)\s+(\d+)\/(\d+)$/.exec(text);
   if (mixed) return Number(mixed[3]) ? Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]) : null;
   const fraction = /^(\d+)\/(\d+)$/.exec(text);
   if (fraction) return Number(fraction[2]) ? Number(fraction[1]) / Number(fraction[2]) : null;
-  const unicode = /^(\d*)([½¼¾⅓⅔⅛])$/.exec(text);
+  const unicode = /^(\d*)\s*([½¼¾⅓⅔⅛])$/.exec(text);
   if (unicode) return Number(unicode[1] || 0) + FRACTIONS[unicode[2]];
   const decimal = Number(text.replace(",", "."));
   return Number.isFinite(decimal) ? decimal : null;

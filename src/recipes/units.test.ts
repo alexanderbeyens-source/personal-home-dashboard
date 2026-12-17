@@ -22,6 +22,12 @@ const ingredient = (line: string, herkomst: "handmatig" | "bron" = "handmatig") 
 };
 
 describe("parseNumber", () => {
+  it("leest '1 ½ el' met spatie als anderhalve eetlepel", () => {
+    expect(ingredient("1 ½ el (plantaardige) bakboter + wat extra")).toMatchObject({ hoeveelheid: { waarde: 1.5 }, eenheid: { waarde: "el" } });
+    expect(ingredient("1 ½ el (plantaardige) bakboter + wat extra").naam.waarde).not.toMatch(/^½|^el\b/);
+    expect(ingredient("16 scampi's").hoeveelheid?.waarde).toBe(16);
+  });
+
   it("leest gehele getallen, kommagetallen, breuken en unicode-breuken", () => {
     expect(parseNumber("2")).toBe(2);
     expect(parseNumber("2,5")).toBe(2.5);
@@ -30,6 +36,7 @@ describe("parseNumber", () => {
     expect(parseNumber("1 1/2")).toBe(1.5);
     expect(parseNumber("½")).toBe(0.5);
     expect(parseNumber("1¾")).toBe(1.75);
+    expect(parseNumber("1 ½")).toBe(1.5);
     expect(parseNumber("1/0")).toBeNull();
   });
 });

@@ -9,7 +9,40 @@ import { formatMinutes, parseScoreInput, sourceLabel, statusLabel } from "./reci
 import { categoryOf, tagLabel } from "./tags";
 import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor, scaledName } from "./scale";
 import type { PhotoStatus } from "./useRecipes";
-import { incompleteNotes, missingMacros } from "./nutrition";
+import { incompleteNotes, missingMacros, suspiciousLink } from "./nutrition";
+
+/**
+ * "Waar komen de kcal vandaan?": per linked ingredient its stored weight × the kcal of its food,
+ * per portion, biggest first, with a reason to check a doubtful link (BR-REC-61a).
+ */
+function KcalBreakdown({ recipe, library, portions }: { recipe: Recipe; library: Map<string, LibraryEntry>; portions: number | null }) {
+  const rows = recipe.ingredienten.flatMap((ingredient) => {
+    const gram = ingredient.gramEquivalent?.waarde;
+    const entry = ingredient.ingredientKey ? library.get(ingredient.ingredientKey) : undefined;
+    if (!entry || !gram || entry.per100g.kcal === null) return [];
+    const kcal = (entry.per100g.kcal * gram) / 100 / (portions ?? 1);
+    return kcal >= 1 ? [{ ingredient, gram, kcal, check: suspiciousLink(ingredient.naam.waarde, ingredient.ingredientKey!, entry) }] : [];
+  }).sort((a, b) => b.kcal - a.kcal);
+  if (rows.length < 2) return null;
+  const shown = rows.filter((row, index) => index < 5 || row.check);
+  const rest = rows.filter((row) => !shown.includes(row)).reduce((sum, row) => sum + row.kcal, 0);
+  const checks = rows.filter((row) => row.check).length;
+  return (
+    <details className="recipe-kcal-breakdown" open={checks > 0}>
+      <summary>Waar komen de kcal vandaan?{checks > 0 ? ` · ${checks} om te controleren` : ""}</summary>
+      <ul>
+        {shown.map((row) => (
+          <li key={row.ingredient.id}>
+            <span>{row.ingredient.naam.waarde} <small>{formatNumber(Math.round(row.gram / (portions ?? 1)))} g</small>{row.check && <small className="recipe-kcal-check">Controleer: {row.check}</small>}</span>
+            <strong>{formatNumber(Math.round(row.kcal))} kcal</strong>
+          </li>
+        ))}
+        {rest >= 1 && <li><span>Rest ({rows.length - shown.length})</span><strong>{formatNumber(Math.round(rest))} kcal</strong></li>}
+      </ul>
+      <p className="recipe-macro-note">{portions ? `Per portie (het recept is voor ${formatNumber(portions)} ${portions === 1 ? "portie" : "porties"}).` : "Voor het hele recept."} Rauw gewicht van wat in het recept staat; pas een koppeling of gewicht aan via Bewerken.</p>
+    </details>
+  );
+}
 
 const MACROS: { key: MacroKey; label: string; unit: string }[] = [
   { key: "kcal", label: "Energie", unit: "kcal" },
@@ -326,6 +359,7 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
                 <button type="button" className="recipe-link-button" onClick={recalculate.onApply}>Macro's bijwerken</button>
               </p>
             )}
+            {calculated && library && !MACROS.some((macro) => perPortion?.[macro.key]?.herkomst === "handmatig") && <KcalBreakdown recipe={recipe} library={library} portions={base} />}
             {calculated && (
               <p className="recipe-macro-note">
                 {recipe.macros.dekking !== null && <>Berekend op {Math.round(recipe.macros.dekking * 100)} % van het gewicht van de ingrediënten{recipe.macros.dekking < 1 ? "; de rest is niet gekoppeld en telt niet mee" : ""}. </>}
