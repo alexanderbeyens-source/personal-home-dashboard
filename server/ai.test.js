@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRequest, createAiService, monthOf, parseAnswer, recordCall, reserveCall, setLimit, usageSummary, validateAiInput, validateUsageEntry } from "./ai.js";
+import { buildPieceRequest, buildRequest, createAiService, parsePieceAnswer, validatePieceInput, monthOf, parseAnswer, recordCall, reserveCall, setLimit, usageSummary, validateAiInput, validateUsageEntry } from "./ai.js";
 import { upstreamError } from "./fetch-errors.js";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -132,5 +132,52 @@ describe("AI-verzoek en antwoord", () => {
   it("geen recept of geen JSON: een duidelijke fout", () => {
     expect(() => parseAnswer(answer({ ...RECIPE, isRecept: false }))).toThrow(/geen recept/);
     expect(() => parseAnswer({ candidates: [{ content: { parts: [{ text: "Sorry" }] } }] })).toThrow();
+  });
+});
+
+describe("Stukgewichten (BR-REC-19a)", () => {
+  const LIST = [{ id: "a", naam: "scampi", regel: "16 gepelde scampi's" }, { id: "b", naam: "sjalot", regel: "2 sjalotten" }];
+
+  it("controleert de invoer", () => {
+    expect(() => validatePieceInput({ ingredienten: [] })).toThrow(/Geen ingrediënten/);
+    expect(() => validatePieceInput({ ingredienten: Array.from({ length: 21 }, (_, index) => ({ id: `i${index}`, naam: "ui" })) })).toThrow(/Hoogstens 20/);
+    expect(() => validatePieceInput({ ingredienten: [{ id: "a", naam: "ui" }, { id: "a", naam: "ui" }] })).toThrow(/ongeldig/);
+    expect(validatePieceInput({ ingredienten: [{ id: "a", naam: "ui" }] })).toEqual([{ id: "a", naam: "ui", regel: "ui" }]);
+  });
+
+  it("stuurt de volledige regel mee, zodat 'gepeld' meetelt", () => {
+    const text = buildPieceRequest(LIST).contents[0].parts.map((part) => part.text).join("\n");
+    expect(text).toContain("16 gepelde scampi's");
+    expect(text).toContain("Geen totalen, geen voedingswaarden");
+  });
+
+  it("houdt alleen bekende id's en gewichten tussen 0,5 en 5000 g, één per id", () => {
+    const json = answer({ gewichten: [
+      { id: "a", gram: 14.96, toelichting: "gepeld, middelgroot" },
+      { id: "a", gram: 99, toelichting: "dubbel" },
+      { id: "b", gram: 0.1, toelichting: "te licht" },
+      { id: "x", gram: 50, toelichting: "onbekend" },
+    ] });
+    expect(parsePieceAnswer(json, LIST)).toEqual([{ id: "a", gram: 15, toelichting: "gepeld, middelgroot" }]);
+  });
+
+  it("één getelde aanroep voor alle ingrediënten; zonder bruikbaar gewicht een duidelijke fout", async () => {
+    const usage = memoryUsage(setLimit([], 5).list);
+    let calls = 0;
+    const service = createAiService({ apiKey: "test", generate: async () => { calls += 1; return answer({ gewichten: [{ id: "a", gram: 15, toelichting: "" }, { id: "b", gram: 30, toelichting: "" }] }); }, usage, now: () => NOW });
+    const result = await service.pieceWeights({ ingredienten: LIST });
+    expect(calls).toBe(1);
+    expect(result.gewichten).toEqual([{ id: "a", gram: 15, toelichting: null }, { id: "b", gram: 30, toelichting: null }]);
+    expect(result.gebruik.gebruikt).toBe(1);
+    const none = createAiService({ apiKey: "test", generate: async () => answer({ gewichten: [{ id: "a", gram: null, toelichting: "" }] }), usage, now: () => NOW });
+    await expect(none.pieceWeights({ ingredienten: LIST })).rejects.toMatchObject({ status: 422, code: "ai_no_weight" });
+  });
+
+  it("zonder sleutel of boven de limiet: geen aanroep", async () => {
+    let calls = 0;
+    const generate = async () => { calls += 1; return answer({ gewichten: [] }); };
+    await expect(createAiService({ apiKey: "", generate, usage: memoryUsage() }).pieceWeights({ ingredienten: LIST })).rejects.toMatchObject({ code: "ai_not_configured" });
+    await expect(createAiService({ apiKey: "test", generate, usage: memoryUsage(setLimit([], 0).list), now: () => NOW }).pieceWeights({ ingredienten: LIST })).rejects.toMatchObject({ code: "ai_limit" });
+    expect(calls).toBe(0);
   });
 });

@@ -2024,6 +2024,20 @@ h2 .recipe-origin { font-size: var(--text-xs); vertical-align: middle; }
 
 /* Own nutrition values in the linker (docs/recepten.md §13). */
 .recipe-linker-own { justify-self: start; }
+.recipe-linker-piece-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
+/* Narrow screens: the fields shrink and the buttons wrap instead of pushing the linker wider. */
+.recipe-linker-search { flex-wrap: wrap; }
+.recipe-linker-search label, .recipe-linker-piece { min-width: 0; flex-basis: 9rem; }
+.recipe-linker-search input, .recipe-linker-piece input { width: 100%; min-width: 0; box-sizing: border-box; }
+.recipe-pieces { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-3); border-radius: var(--radius-sm); background: var(--raised); }
+.recipe-pieces > .button-ghost { justify-self: start; }
+.recipe-pieces p { margin: 0; }
+.recipe-pieces-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.recipe-pieces-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.recipe-pieces-list label { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.recipe-pieces-list small { font-size: var(--text-xs); color: var(--muted); }
+.recipe-pieces-input { display: inline-flex; align-items: center; gap: var(--space-1); }
+.recipe-pieces-input input { width: 5.5rem; }
 .recipe-linker-manual { display: grid; gap: var(--space-3); margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
 .recipe-linker-manual legend { padding: 0 var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text); }
 .recipe-linker-manual .recipe-segmented { max-width: 320px; }

@@ -505,6 +505,8 @@ export function validateLibraryEntry(input) {
     stukgewicht: amount(input.stukgewicht, "Gewicht per stuk", 10000),
     dichtheid: empty(input.dichtheid) ? null : number(input.dichtheid, "Dichtheid", { min: 0.1, max: 3 }),
     gewijzigd: isoOrNull(input.gewijzigd),
+    // A piece weight that AI proposed and you accepted (BR-REC-19a); without it, it is your own.
+    ...(input.stukgewichtBron === "ai" && !empty(input.stukgewicht) ? { stukgewichtBron: "ai" } : {}),
     ...(invoer ? { invoer } : {}),
   };
 }

@@ -41,6 +41,19 @@ export interface HealthierResult {
 /** POST /api/recepten/ai/gezonder: the stored proposal, or (opnieuw / none yet) one counted AI call. */
 export const aiHealthier = (receptId: string, opnieuw: boolean, csrfToken: string) => post<HealthierResult>(`${AI_URL}/gezonder`, { receptId, opnieuw }, csrfToken);
 
+/** One piece weight AI proposed (BR-REC-19a): `id` is the ingredient id that was sent. */
+export interface PieceEstimate {
+  id: string;
+  gram: number;
+  toelichting: string | null;
+  /** Set in the browser: you changed the AI weight, so it counts as your own. */
+  eigen?: boolean;
+}
+
+/** POST /api/recepten/ai/stukgewichten: one counted call for up to 20 ingredients. */
+export const aiPieceWeights = (ingredienten: { id: string; naam: string; regel: string }[], csrfToken: string) =>
+  post<{ gewichten: PieceEstimate[]; gebruik: AiImportResult["gebruik"] }>(`${AI_URL}/stukgewichten`, { ingredienten }, csrfToken);
+
 /** POST /api/recepten/ai/limiet */
 export const setAiLimit = (limiet: number, csrfToken: string) => post<AiStatus>(`${AI_URL}/limiet`, { limiet }, csrfToken);
 

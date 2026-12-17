@@ -174,3 +174,38 @@ describe("eigen waarden (BR-REC-56..62)", () => {
     expect(computeMacros(ingredients("100 g ui"), libraryResolver(library)).totaal?.kcal).toBe(40);
   });
 });
+
+describe("stukgewicht van AI en minder dubbele sleutels (BR-REC-19a)", () => {
+  it("laat opvulwoorden weg uit nieuwe sleutels, maar vindt een oude sleutel nog", () => {
+    expect(ingredientKey("scampi ontdarmd en")).toBe("scampi");
+    expect(ingredientKey("een klont boter")).toBe("boter");
+    expect(ingredientKey("sneetjes comté")).toBe("comte");
+    expect(ingredientKey("extra")).toBe("extra");
+    expect(keyCandidates("sneetjes comté")).toContain("sneetjes comte");
+    const old = new Map([["sneetjes comte", entry("sneetjes comte", 400, 27, 0, 33)]]);
+    expect(libraryResolver(old)(ingredients("2 sneetjes comté")[0])).toMatchObject({ key: "sneetjes comte", automatisch: false });
+  });
+
+  it("Scenario: 16 gepelde scampi's wegen 240 g met een AI-stukgewicht, geschat · midden", () => {
+    const library = new Map([["scampi", entry("scampi", 90, 19, 0, 1, { stukgewicht: 15, stukgewichtBron: "ai" })]]);
+    const [scampi] = ingredients("16 gepelde scampi's");
+    const result = computeMacros([scampi], libraryResolver(library));
+    expect(result.status.get(scampi.id)).toMatchObject({ state: "gekoppeld", weight: { grams: 240, herkomst: "geschat", betrouwbaarheid: "midden", uitleg: "± 15 g per stuk (AI-schatting)" } });
+  });
+
+  it("een eigen stukgewicht blijft geschat · hoog", () => {
+    const [ui] = ingredients("2 uien");
+    expect(weightOf(ui, "ui", entry("ui", 24, 1, 5, 0, { stukgewicht: 140 }))).toMatchObject({ grams: 280, betrouwbaarheid: "hoog" });
+  });
+
+  it("'scampi ontdarmd en' gebruikt de koppeling van scampi met haar gewicht", () => {
+    const library = new Map([["scampi", entry("scampi", 90, 19, 0, 1, { stukgewicht: 15 })]]);
+    const [line] = ingredients("10 scampi ontdarmd en");
+    expect(computeMacros([line], libraryResolver(library)).status.get(line.id)).toMatchObject({ state: "gekoppeld", key: "scampi", weight: { grams: 150 } });
+  });
+
+  it("valt terug op het hoofdwoord in de bibliotheek, gelabeld als automatisch", () => {
+    const [line] = ingredients("1 witte ui");
+    expect(libraryResolver(LIBRARY)(line)).toMatchObject({ key: "ui", automatisch: true });
+  });
+});

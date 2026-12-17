@@ -24,8 +24,23 @@ const NOISE = new Set([
   "chopped", "diced", "minced", "sliced", "fresh", "large", "small", "medium", "grated", "finely", "roughly", "peeled", "to", "taste",
 ]);
 
+// Filler and piece words that ended up in names ("scampi ontdarmd en", "een klont boter",
+// "sneetjes comté"): left out of new keys, so one ingredient is linked (and weighed) once. Old
+// keys that still hold them are found through legacyKey.
+const FILLER = new Set([
+  "ontdarmd", "ontdarmde", "en", "een", "enkele", "wat", "extra", "halve", "sneetje", "sneetjes", "klont", "klontje", "el", "tl", "schijfjes",
+]);
+
 /** The normalised name an ingredient is linked by: "2 fijngehakte Rode uien" → "rode uien". */
 export function ingredientKey(name: string) {
+  const key = legacyKey(name);
+  const words = key.split(" ").filter((word) => word && !FILLER.has(word));
+  // A name of only filler words keeps them: "extra" alone is still a name.
+  return words.length ? words.join(" ") : key;
+}
+
+/** The key as it was made before FILLER, so links stored under it keep working. */
+function legacyKey(name: string) {
   const words = normalize(name)
     .replace(/\([^)]*\)/g, " ")
     // "paprika's" is the plural of "paprika".
@@ -69,6 +84,8 @@ export function keyCandidates(name: string): string[] {
     const synonym = synonymOf(candidate);
     if (synonym) candidates.push(synonym);
   }
+  // Last: the key as it was made before the filler words were left out.
+  candidates.push(legacyKey(name));
   return [...new Set(candidates.filter(Boolean))];
 }
 
@@ -134,6 +151,14 @@ function tableValue(table: Record<string, number>, key: string | null) {
   return [last, ...singularForms(last)].map((form) => table[form]).find((value) => value !== undefined);
 }
 
+/** Pieces × the library's piece weight: yours is "hoog", an accepted AI estimate "midden" (BR-REC-19a). */
+function pieceWeight(amount: number, entry: LibraryEntry): Weight {
+  const grams = String(entry.stukgewicht).replace(".", ",");
+  return entry.stukgewichtBron === "ai"
+    ? { grams: round(amount * entry.stukgewicht!), herkomst: "geschat", betrouwbaarheid: "midden", uitleg: `± ${grams} g per stuk (AI-schatting)` }
+    : { grams: round(amount * entry.stukgewicht!), herkomst: "geschat", betrouwbaarheid: "hoog", uitleg: `${grams} g per stuk (jouw gewicht)` };
+}
+
 /** The weight of an ingredient in grams, or null when it cannot be known. */
 export function weightOf(ingredient: RecipeIngredient, key: string | null, entry: LibraryEntry | null): Weight | null {
   const amount = amountOf(ingredient);
@@ -151,12 +176,13 @@ export function weightOf(ingredient: RecipeIngredient, key: string | null, entry
   }
   if (unit === "snufje" || unit === "scheutje") return { grams: 0, herkomst: "geschat", betrouwbaarheid: "hoog", uitleg: "telt niet mee" };
   if (!unit || unit === "stuk") {
-    if (entry?.stukgewicht) return { grams: round(amount * entry.stukgewicht), herkomst: "geschat", betrouwbaarheid: "hoog", uitleg: `${String(entry.stukgewicht).replace(".", ",")} g per stuk (jouw gewicht)` };
+    if (entry?.stukgewicht) return pieceWeight(amount, entry);
     const typical = tableValue(PIECE_WEIGHTS, key);
     if (typical) return { grams: round(amount * typical), herkomst: "geschat", betrouwbaarheid: "midden", uitleg: `± ${typical} g per stuk` };
     return null;
   }
-  const perUnit = unit === "teentje" ? entry?.stukgewicht ?? UNIT_PIECES.teentje : UNIT_PIECES[unit];
+  if (unit === "teentje" && entry?.stukgewicht) return pieceWeight(amount, entry);
+  const perUnit = UNIT_PIECES[unit];
   if (perUnit) return { grams: round(amount * perUnit), herkomst: "geschat", betrouwbaarheid: unit === "teentje" || unit === "blik" ? "midden" : "laag", uitleg: `± ${perUnit} g per ${unit}` };
   return null;
 }
@@ -201,6 +227,15 @@ export function libraryResolver(library: Map<string, LibraryEntry>, proposals: M
     for (const key of candidates) {
       const entry = proposals.get(key);
       if (entry) return { key, entry, automatisch: true };
+    }
+    // "rode paprika" when only "paprika" is linked: that link, labelled automatic so you can check it.
+    const words = candidates[0]?.split(" ") ?? [];
+    if (words.length > 1) {
+      const last = words.at(-1)!;
+      for (const key of [last, ...singularForms(last)]) {
+        const entry = library.get(key);
+        if (entry) return { key, entry, automatisch: true };
+      }
     }
     // Not linked: the name that the weight tables know, so a weight can still be shown.
     const known = candidates.find((key) => PIECE_WEIGHTS[key] !== undefined || DENSITIES[key] !== undefined);

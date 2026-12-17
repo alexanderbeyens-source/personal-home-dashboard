@@ -1,7 +1,8 @@
 // AI import for the Recepten tab (phase 5, docs/recepten.md §9): Gemini structures a pasted
 // text or screenshots into a draft recipe. Optional: without a key, at the monthly limit or when
 // Gemini fails, the app goes on by hand. The AI never converts units or calculates macros; the
-// app does that deterministically.
+// app does that deterministically. The one estimate it may give is the weight of one piece
+// ("Stukgewichten"), as a proposal you accept or change.
 //
 // The monthly counter lives in the data repo (recepten/ai-gebruik.json), so a restart of Render
 // does not reset it. Every call is reserved (counted and committed) BEFORE it is made, so the
@@ -229,6 +230,78 @@ function dutchNames(value, ingredienten) {
   return names;
 }
 
+// ---------- Piece weights ----------
+
+export const MAX_PIECES = 20;
+export const PIECE_GRAMS = { min: 0.5, max: 5000 };
+
+/** Checks what the browser sends: { ingredienten: [{ id, naam, regel? }] }, at most MAX_PIECES. */
+export function validatePieceInput(body) {
+  const list = Array.isArray(body?.ingredienten) ? body.ingredienten : [];
+  if (!list.length) throw clientError(400, "Geen ingrediënten om te wegen.");
+  if (list.length > MAX_PIECES) throw clientError(400, `Hoogstens ${MAX_PIECES} ingrediënten per keer.`);
+  const seen = new Set();
+  return list.map((item) => {
+    const id = cleanLine(item?.id, 80);
+    const naam = cleanLine(item?.naam, 150);
+    if (!id || !naam || seen.has(id)) throw clientError(400, "Een ingrediënt is ongeldig.");
+    seen.add(id);
+    return { id, naam, regel: cleanLine(item?.regel, 300) || naam };
+  });
+}
+
+export const PIECE_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    gewichten: {
+      type: "array",
+      items: { type: "object", properties: { id: { type: "string" }, gram: nullable("number"), toelichting: { type: "string" } }, required: ["id", "gram", "toelichting"] },
+    },
+  },
+  required: ["gewichten"],
+};
+
+export const PIECE_INSTRUCTIONS = [
+  "Je schat het typische gewicht van ÉÉN stuk van elk ingrediënt hieronder, in gram.",
+  "Regels:",
+  "- Gebruik de volledige regel: \"16 gepelde scampi's\" is één gepelde scampi, zonder schaal; \"2 grote uien\" is één grote ui. Zonder maat: een gewone, middelgrote maat zoals in een Belgische supermarkt.",
+  "- Het gewicht van het deel dat in het gerecht gaat (zonder schil, pit of schaal als de regel dat zegt), rauw.",
+  "- Reken niets anders uit: alleen het gewicht van één stuk. Geen totalen, geen voedingswaarden.",
+  "- \"toelichting\": hoogstens een paar woorden over de aangenomen maat (bv. \"gepeld, middelgroot\").",
+  "- Weet je het niet of is het geen stuk (bv. \"zout\"), zet gram op null.",
+  "- Geef voor elk id precies één antwoord.",
+].join("\n");
+
+export function buildPieceRequest(ingredienten) {
+  const lines = ingredienten.map((item) => JSON.stringify({ id: item.id, regel: item.regel, naam: item.naam })).join("\n");
+  return {
+    contents: [{ role: "user", parts: [{ text: PIECE_INSTRUCTIONS }, { text: `Ingrediënten:\n${lines}` }] }],
+    generationConfig: { responseMimeType: "application/json", responseJsonSchema: PIECE_RESPONSE_SCHEMA, maxOutputTokens: 2048, temperature: 0.1 },
+  };
+}
+
+/** Reads the weights: unknown ids, doubles and weights outside 0.5–5000 g are dropped. */
+export function parsePieceAnswer(json, ingredienten) {
+  const text = (json?.candidates?.[0]?.content?.parts ?? []).map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
+  let answer;
+  try {
+    answer = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+  } catch {
+    throw Object.assign(new Error("AI answer is not JSON."), { status: 502, kind: "invalid-response" });
+  }
+  const ids = new Set(ingredienten.map((item) => item.id));
+  const gewichten = [];
+  for (const entry of Array.isArray(answer?.gewichten) ? answer.gewichten : []) {
+    const id = typeof entry?.id === "string" ? entry.id : "";
+    if (!ids.has(id)) continue;
+    ids.delete(id);
+    const gram = inRange(entry.gram, PIECE_GRAMS.min, PIECE_GRAMS.max);
+    if (gram === null) continue;
+    gewichten.push({ id, gram: Math.round(gram * 10) / 10, toelichting: cleanLine(entry.toelichting, 80) || null });
+  }
+  return gewichten;
+}
+
 // ---------- Service ----------
 
 /**
@@ -311,10 +384,20 @@ export function createAiService({ apiKey, model = DEFAULT_MODEL, generate, usage
     return { variant, gebruik, nieuw: true, lijst: lijst ?? null };
   }
 
+  /** Piece weights (BR-REC-19a): one counted call for every piece ingredient without a weight. */
+  async function pieceWeights(input) {
+    const ingredienten = validatePieceInput(input);
+    requireKey();
+    const { json, gebruik } = await call(buildPieceRequest(ingredienten), "Stukgewichten");
+    const gewichten = parsePieceAnswer(json, ingredienten);
+    if (!gewichten.length) throw clientError(422, "AI kon geen gewicht per stuk schatten. Geef het zelf in.", "ai_no_weight");
+    return { gewichten, gebruik };
+  }
+
   async function changeLimit(waarde) {
     const entries = await usage.change((current) => setLimit(current, waarde));
     return { beschikbaar: Boolean(apiKey), model, ...usageSummary(entries, monthOf(now())) };
   }
 
-  return { status, structure, healthier, changeLimit };
+  return { status, structure, healthier, pieceWeights, changeLimit };
 }
