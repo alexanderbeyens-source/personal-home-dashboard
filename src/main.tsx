@@ -3,6 +3,11 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { currentPath } from "./components/AppShell";
 import { preloadPages } from "./routes";
+// The two fonts come from Northstar itself (open-source Fontsource packages, OFL-1.1) instead of
+// Google Fonts: no extra domains, nothing for Google to see, and the service worker keeps them.
+import "@fontsource-variable/dm-sans/opsz.css";
+import "@fontsource/dm-mono/400.css";
+import "@fontsource/dm-mono/500.css";
 import "./styles.css";
 
 // The app opens without network (the shopping list in the shop): see public/sw.js. Only in the
