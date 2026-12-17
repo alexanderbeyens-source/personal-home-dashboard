@@ -185,7 +185,7 @@ function App() {
       : access.status === "error"
         ? <p className="offline-banner" role="status">Geen verbinding met de server: je ziet wat op dit toestel staat. Je wijzigingen worden bewaard zodra de server weer antwoordt.</p>
         : null;
-    return <>{banner}<Page user={offline} csrfToken="" signOutError={signOutError} onSignOut={signOut} /></>;
+    return <>{banner}<Page user={offline} csrfToken="" signOutError={signOutError} onSignOut={signOut} deviceCopy /></>;
   }
 
   if (access.status === "loading") {

@@ -18,7 +18,11 @@ export function resourceStatus(resource: LiveResource<unknown>, stale: boolean, 
   if (resource.loading && resource.data === null) return { tone: "busy", chip: "Laden…", detail: loadingText };
   if (resource.refreshing) return { tone: "busy", chip: "Vernieuwen…", detail: "Vernieuwen…" };
   if (resource.notConfigured) return { tone: "muted", chip: "Niet geconfigureerd", detail: "Niet geconfigureerd op de server" };
-  if (resource.error && resource.data === null) return { tone: "error", chip: "Fout", detail: `Laden mislukt: ${resource.error}` };
+  // The server itself is unreachable: the page explains that once (ConnectionBanner), the card only says what it misses.
+  if (resource.error && resource.data === null) return { tone: "error", chip: "Fout", detail: resource.unreachable ? "Niet geladen." : `Laden mislukt: ${resource.error}` };
+  if (resource.error && resource.unreachable) {
+    return { tone: "warning", chip: "Verouderd", detail: resource.updatedAt ? `Verouderd: je ziet de gegevens van ${formatTime(resource.updatedAt)}.` : "Verouderd: je ziet de laatste gegevens die wel lukten." };
+  }
   if (resource.error) {
     const since = resource.updatedAt ? ` Je ziet de gegevens van ${formatTime(resource.updatedAt)}.` : " Je ziet de laatste gegevens die wel lukten.";
     return { tone: "warning", chip: "Vernieuwen mislukt", detail: `Vernieuwen mislukt: ${resource.error}${since}` };
@@ -73,7 +77,8 @@ export function Panel({
   // Loading failed and there is nothing to show: one error block with a retry button instead of
   // the widget's own content, so an empty text ("Geen afspraken…") never reads as a real answer.
   const failed = status.tone === "error" && !keepContentOnError;
-  const showRefresh = refreshable || status.tone === "warning" || (status.tone === "error" && keepContentOnError);
+  // While the server is unreachable, the page's one "Opnieuw proberen" retries every card.
+  const showRefresh = !resource.unreachable && (refreshable || status.tone === "warning" || (status.tone === "error" && keepContentOnError));
 
   return (
     <Tag className={`panel ${className}`} aria-labelledby={headingId}>
@@ -114,7 +119,9 @@ export function Panel({
         : null}
       <div className="panel-body" id={bodyId} role={bodyRole}>
         {failed
-          ? <ErrorState message={resource.error ?? ""} onRetry={() => void resource.refresh()} busy={resource.loading || resource.refreshing} />
+          ? resource.unreachable
+            ? <EmptyState message="Niet geladen." />
+            : <ErrorState message={resource.error ?? ""} onRetry={() => void resource.refresh()} busy={resource.loading || resource.refreshing} />
           : children}
       </div>
       {moreHref && (

@@ -5,6 +5,8 @@ export interface LiveResource<T> {
   error: string | null;
   notConfigured: boolean;
   updatedAt: Date | null;
+  /** The last failure never reached Northstar's server (offline, restarting): the page shows one message for it. */
+  unreachable?: boolean;
   refresh: () => Promise<void>;
 }
 
