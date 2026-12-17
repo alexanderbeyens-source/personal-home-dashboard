@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import type { Food, FoodSearchResult, LibraryEntry, MacroKey, RecipeIngredient } from "../types";
 import { formatNumber } from "./scale";
-import { MACRO_KEYS, entryFromFood, entryFromManual, incompleteNotes, manualSummary, preferredKey, sourceName, type IngredientStatus, type MacroResult, type ManualInput } from "./nutrition";
+import { MACRO_KEYS, kcalBreakdown, entryFromFood, entryFromManual, incompleteNotes, manualSummary, preferredKey, sourceName, type IngredientStatus, type MacroResult, type ManualInput } from "./nutrition";
 import { herkomstLabel } from "./recipes";
 import { AiError, aiAvailability, useAiStatus, type PieceEstimate } from "./useAi";
 import { searchFoods, type NutritionState } from "./useNutrition";
@@ -292,6 +292,12 @@ export function Linker({ ingredient, status, nutrition, onDone, suggestion = nul
   );
 }
 
+/** "≈ 229 kcal per portie" (or "in totaal" without portions) for a linked ingredient. */
+function kcalShare(status: IngredientStatus | undefined, divide: number | null) {
+  if (status?.state !== "gekoppeld" || status.kcal === null || status.weight.grams === 0) return null;
+  return `≈ ${formatNumber(Math.round(status.kcal / (divide ?? 1)))} kcal ${divide ? "per portie" : "in totaal"}`;
+}
+
 function statusText(status: IngredientStatus | undefined) {
   if (!status || status.state === "zonder-hoeveelheid") return { tone: "is-muted", text: "zonder hoeveelheid, telt niet mee" };
   if (status.state === "niet-gekoppeld") return { tone: "is-open", text: "niet gekoppeld" };
@@ -426,6 +432,8 @@ export function NutritionPanel({ ingredients, result, portions, nutrition }: { i
   // Ingredients whose weight is unknown are left out of the coverage too: say so.
   const unweighed = [...result.status.values()].filter((status) => status.state === "gewicht-onbekend" || (status.state === "niet-gekoppeld" && !status.weight)).length;
   const divide = portions && portions > 0 ? portions : null;
+  // The ingredient that adds the most kcal, so a high total can be explained at a glance.
+  const biggest = kcalBreakdown(ingredients, result)[0]?.ingredient.id ?? null;
   // BR-REC-61: a total that misses an ingredient's value says so, and which one.
   const incomplete = incompleteNotes(result.ontbrekend, result.zonderWaarde);
   return (
@@ -448,13 +456,19 @@ export function NutritionPanel({ ingredients, result, portions, nutrition }: { i
           const suggestion = status?.state === "niet-gekoppeld" ? suggestions.get(ingredient.id) ?? null : null;
           const { tone, text } = suggestion ? { tone: "is-open", text: `niet gekoppeld · ${formatNumber(suggestion.gram)} g per stuk${suggestion.eigen ? "" : " (AI)"}, koppel om te bewaren` } : statusText(status);
           const canLink = status && status.state !== "zonder-hoeveelheid";
+          const share = kcalShare(status, divide);
+          const check = status?.state === "gekoppeld" ? status.controleer : null;
           return (
-            <li key={ingredient.id} className={tone}>
+            <li key={ingredient.id} className={check ? "is-open" : tone}>
               <div className="recipe-nutrition-row">
-                <span><strong>{ingredient.naam.waarde}</strong> <small>{text}</small></span>
+                <span>
+                  <strong>{ingredient.naam.waarde}</strong> <small>{text}</small>
+                  {share && <small className={`recipe-kcal-share${ingredient.id === biggest ? " is-biggest" : ""}`}>{share}{ingredient.id === biggest ? " · grootste bijdrage" : ""}</small>}
+                  {check && <small className="recipe-kcal-check">Controleer: {check}</small>}
+                </span>
                 {canLink && (
                   <button type="button" className="button-ghost" aria-expanded={open === ingredient.id} onClick={() => setOpen(open === ingredient.id ? null : ingredient.id)}>
-                    {status.state === "gekoppeld" && !status.automatisch ? "Wijzig" : status.state === "gekoppeld" ? "Controleer" : "Koppelen"}
+                    {check || (status.state === "gekoppeld" && status.automatisch) ? "Controleer" : status.state === "gekoppeld" ? "Wijzig" : "Koppelen"}
                   </button>
                 )}
               </div>

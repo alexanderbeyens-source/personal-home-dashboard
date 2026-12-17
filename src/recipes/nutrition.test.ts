@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryEntry } from "../types";
-import { computeMacros, entryFromFood, entryFromManual, incompleteNotes, ingredientKey, manualSummary, missingMacros, keyCandidates, libraryResolver, preferredKey, recipeMacros, weightOf, withLinks } from "./nutrition";
+import { computeMacros, kcalBreakdown, suspiciousLink, entryFromFood, entryFromManual, incompleteNotes, ingredientKey, manualSummary, missingMacros, keyCandidates, libraryResolver, preferredKey, recipeMacros, weightOf, withLinks } from "./nutrition";
 import { parseIngredients } from "./units";
 
 // Test values per 100 g (not NEVO data).
@@ -207,5 +207,39 @@ describe("stukgewicht van AI en minder dubbele sleutels (BR-REC-19a)", () => {
   it("valt terug op het hoofdwoord in de bibliotheek, gelabeld als automatisch", () => {
     const [line] = ingredients("1 witte ui");
     expect(libraryResolver(LIBRARY)(line)).toMatchObject({ key: "ui", automatisch: true });
+  });
+});
+
+describe("opbouw per ingrediënt en controle (BR-REC-61a)", () => {
+  // Test values per 100 g (not NEVO or Open Food Facts data).
+  const library = new Map([
+    ["orzo", entry("orzo", 344, 13, 65, 2)],
+    ["feta", entry("feta", 274, 17, 1, 23)],
+    ["dille", entry("dille", 320, 3.5, 7, 1)],
+    ["broccoli", entry("broccoli", 27, 3, 1, 1, { stukgewicht: 500 })],
+  ]);
+
+  it("Scenario: een recept voor 2 porties toont per portie de helft van de som van de ingrediënten", () => {
+    const list = ingredients("160 g orzo\n100 g feta\n1 broccoli");
+    const result = computeMacros(list, libraryResolver(library));
+    const parts = kcalBreakdown(list, result);
+    expect(parts.map((part) => part.ingredient.naam.waarde)).toEqual(["orzo", "feta", "broccoli"]);
+    const sum = parts.reduce((total, part) => total + part.kcal, 0);
+    expect(sum).toBeCloseTo(result.totaal!.kcal, 5);
+    expect(sum).toBeCloseTo(550.4 + 274 + 135, 5);
+    expect(recipeMacros(result, 2).perPortie!.kcal!.waarde).toBe(Math.round(sum / 2));
+  });
+
+  it("waarschuwt bij vers kruid gekoppeld aan iets met meer dan 100 kcal per 100 g", () => {
+    const [fresh] = ingredients("1 handvol verse dille");
+    expect(computeMacros([fresh], libraryResolver(library)).status.get(fresh.id)).toMatchObject({ state: "gekoppeld", controleer: expect.stringContaining("lijkt gedroogd") });
+    expect(suspiciousLink("½ tl gedroogde dille", "dille", library.get("dille")!)).toBeNull();
+    expect(suspiciousLink("dille", "dille", entry("dille", 43, 3.5, 7, 1))).toBeNull();
+    expect(suspiciousLink("feta", "feta", library.get("feta")!)).toBeNull();
+  });
+
+  it("weegt '1 ½ el bakboter' met de dichtheid van boter", () => {
+    const [line] = ingredients("1 ½ el (plantaardige) bakboter + wat extra");
+    expect(weightOf(line, "bakboter", null)).toMatchObject({ grams: 20.5, herkomst: "omgerekend" });
   });
 });

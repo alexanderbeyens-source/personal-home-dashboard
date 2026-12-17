@@ -117,7 +117,7 @@ const UNIT_PIECES: Record<string, number> = { teentje: 5, blik: 400, pak: 500, z
 export const DENSITIES: Record<string, number> = {
   water: 1, melk: 1.03, room: 1, "zure room": 1, yoghurt: 1.04, "griekse yoghurt": 1.05, bouillon: 1, olie: 0.92, olijfolie: 0.92, zonnebloemolie: 0.92,
   boter: 0.91, bloem: 0.53, suiker: 0.85, "bruine suiker": 0.8, poedersuiker: 0.56, honing: 1.42, siroop: 1.33, rijst: 0.85, havermout: 0.4,
-  cacao: 0.5, bakpoeder: 0.9, zout: 1.2, sojasaus: 1.15, azijn: 1.01, wijn: 0.99, bier: 1.01, ketchup: 1.1, mayonaise: 0.91, pesto: 1, tomatenpuree: 1.1,
+  cacao: 0.5, bakpoeder: 0.9, bakboter: 0.91, "vloeibare bakboter": 0.91, zout: 1.2, sojasaus: 1.15, azijn: 1.01, wijn: 0.99, bier: 1.01, ketchup: 1.1, mayonaise: 0.91, pesto: 1, tomatenpuree: 1.1,
 };
 
 const VOLUME_ML: Record<string, number> = { ml: 1, cl: 10, dl: 100, l: 1000, el: 15, tl: 5, kl: 2.5, kopje: 150 };
@@ -187,13 +187,47 @@ export function weightOf(ingredient: RecipeIngredient, key: string | null, entry
   return null;
 }
 
+// ---------- Checks ----------
+
+/** Fresh herbs: a handful weighs little and has few kcal, unless the link is to the dried product. */
+const FRESH_HERBS = new Set(["dille", "peterselie", "krulpeterselie", "basilicum", "bieslook", "koriander", "munt", "tijm", "rozemarijn", "dragon", "kervel", "salie", "oregano"]);
+
+/**
+ * A reason to check a link (BR-REC-61a), or null: fresh herbs linked to a food with more than
+ * 100 kcal per 100 g are probably linked to the dried herb (fresh dill: ±40 kcal, dried: 250+).
+ */
+export function suspiciousLink(name: string, key: string, entry: LibraryEntry): string | null {
+  const kcal = entry.per100g.kcal;
+  if (kcal === null || kcal <= 100) return null;
+  if (/gedroogd|droog|dried|gemalen/i.test(name)) return null;
+  const words = key.split(" ");
+  if (!words.some((word) => FRESH_HERBS.has(word))) return null;
+  return `lijkt gedroogd (${formatGrams(kcal)} kcal per 100 g); kies een vers kruid`;
+}
+
+const formatGrams = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
+
+/** The linked ingredients that add the most kcal, biggest first (for "Waar komen de kcal vandaan?"). */
+export function kcalBreakdown(ingredients: RecipeIngredient[], result: MacroResult): { ingredient: RecipeIngredient; kcal: number; gram: number }[] {
+  return ingredients.flatMap((ingredient) => {
+    const status = result.status.get(ingredient.id);
+    return status?.state === "gekoppeld" && status.kcal !== null && status.kcal > 0 ? [{ ingredient, kcal: status.kcal, gram: status.weight.grams }] : [];
+  }).sort((a, b) => b.kcal - a.kcal);
+}
+
 // ---------- Macros ----------
 
 export type IngredientStatus =
   | { state: "zonder-hoeveelheid" }
   | { state: "niet-gekoppeld"; key: string; weight: Weight | null }
   | { state: "gewicht-onbekend"; key: string; entry: LibraryEntry }
-  | { state: "gekoppeld"; key: string; entry: LibraryEntry; weight: Weight; automatisch: boolean };
+  | {
+      state: "gekoppeld"; key: string; entry: LibraryEntry; weight: Weight; automatisch: boolean;
+      /** What this ingredient adds to the recipe total, in kcal; null when its food has no kcal. */
+      kcal: number | null;
+      /** A reason to check the link, e.g. fresh herbs linked to a dried product. */
+      controleer: string | null;
+    };
 
 export interface MacroResult {
   /** Per ingredient id. */
@@ -278,7 +312,8 @@ export function computeMacros(ingredients: RecipeIngredient[], resolve: Resolver
       unknownWeights += 1;
       continue;
     }
-    status.set(ingredient.id, { state: "gekoppeld", key, entry, weight, automatisch: found!.automatisch });
+    const kcal = entry.per100g.kcal === null ? null : (entry.per100g.kcal * weight.grams) / 100;
+    status.set(ingredient.id, { state: "gekoppeld", key, entry, weight, automatisch: found!.automatisch, kcal, controleer: suspiciousLink(ingredient.naam.waarde, key, entry) });
     if (weight.grams === 0) continue;
     linkedGrams += weight.grams;
     if (weight.herkomst === "geschat") {
