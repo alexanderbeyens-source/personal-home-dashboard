@@ -5,11 +5,12 @@ import type { Betrouwbaarheid, LibraryEntry, MacroKey, Macros, Recipe, RecipeIng
 import { formatScore } from "../books/books";
 import { HerkomstLabel, HerkomstLabels, RecipePhoto } from "./parts";
 import { compressPhoto } from "./photo";
-import { formatQuantity } from "./scale";
+import { formatNumber, formatQuantity } from "./scale";
 import { belgianToday, newId, parseScoreInput, shortId, sourceTypeFromUrl } from "./recipes";
 import { ingredientsToText, parseIngredients, parseSteps, stepsToText } from "./units";
 import { computeMacros, libraryResolver, preferredKey, recipeMacros, withLinks } from "./nutrition";
 import { NutritionPanel } from "./NutritionPanel";
+import { estimateStale, macrosFromEstimate } from "./estimate";
 import { autoTags, categoryOf, tagLabel } from "./tags";
 import { translateName } from "./translate";
 import type { NutritionState } from "./useNutrition";
@@ -65,6 +66,21 @@ interface FormState {
   aantal: string;
   score: string;
   favoriet: boolean;
+}
+
+/** One line about the macros: the AI estimate per portion, or what happens when you save (BR-REC-63). */
+function EstimateSummary({ recipe, ingredients, portions, calculating }: { recipe: Recipe | null; ingredients: RecipeIngredient[]; portions: number | null; calculating: boolean }) {
+  if (calculating) return <p className="book-wide recipe-help">Voedingswaarden: berekend uit de gekoppelde ingrediënten hieronder.</p>;
+  const estimate = recipe?.macros.schatting ?? null;
+  if (!estimate) return <p className="book-wide recipe-help">Voedingswaarden: AI schat ze na het bewaren (1 AI-aanroep). Eigen waarden hieronder gaan altijd voor.</p>;
+  const kcal = macrosFromEstimate(estimate, portions).perPortie?.kcal?.waarde ?? null;
+  const changed = estimateStale({ macros: recipe!.macros, ingredienten: ingredients });
+  return (
+    <p className="book-wide recipe-help">
+      Voedingswaarden: AI-schatting{kcal !== null ? `, ≈ ${formatNumber(kcal)} kcal ${portions || estimate.porties ? "per portie" : "in totaal"}` : ""}.
+      {changed ? " De ingrediënten zijn gewijzigd: na het bewaren schat AI opnieuw (1 AI-aanroep)." : ""}
+    </p>
+  );
 }
 
 function initialForm(recipe: Recipe | null, askStatus: boolean): FormState {
@@ -143,6 +159,10 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
   const initial = useMemo(() => initialForm(recipe, askStatus), [recipe, askStatus]);
   const [tagInput, setTagInput] = useState("");
   const [form, setForm] = useState<FormState>(initial);
+  // "Nauwkeuriger berekenen" (linking per ingredient): open by itself only for a recipe that
+  // already has such a calculation and no AI estimate (BR-REC-63).
+  const hadCalculation = Boolean(recipe && !recipe.macros.schatting && recipe.macros.dekking !== null);
+  const [calculate, setCalculate] = useState(false);
   const [photo, setPhoto] = useState<PhotoChoice | undefined>(undefined);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [laterBusy, setLaterBusy] = useState(false);
@@ -315,7 +335,14 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     if (gemaakt.laatst && gemaakt.aantal === 0) gemaakt.aantal = 1;
 
     const previousMacros = recipe?.macros.perPortie ?? null;
-    const calculated = recipeMacros(macroResult, porties.value);
+    // BR-REC-63: the AI estimate is the default. Linking counts only when you opened "Nauwkeuriger
+    // berekenen" or the recipe already had such a calculation; otherwise the estimate stays
+    // (divided by the portions as they are now) or the macros stay empty until AI estimates them.
+    const useCalculation = calculate || hadCalculation;
+    const estimate = recipe?.macros.schatting ?? null;
+    const calculated = useCalculation
+      ? recipeMacros(macroResult, porties.value)
+      : estimate ? macrosFromEstimate(estimate, porties.value) : { perPortie: null, per100g: null, dekking: null };
     const macros = {} as Macros;
     let ownMacros = false;
     for (const field of MACRO_FIELDS) {
@@ -346,7 +373,12 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
       ingredienten: withLinks(ingredients, macroResult),
       stappen: steps,
       // Per 100 g and the coverage only describe the calculation, so they go when you type your own values.
-      macros: { perPortie: hasMacros ? macros : null, per100g: ownMacros ? null : calculated.per100g, dekking: ownMacros ? null : calculated.dekking },
+      macros: {
+        perPortie: hasMacros ? macros : null,
+        per100g: ownMacros ? null : calculated.per100g,
+        dekking: ownMacros ? null : calculated.dekking,
+        ...(!ownMacros && !useCalculation && estimate && hasMacros ? { schatting: estimate } : {}),
+      },
       tags,
       // An automatic tag you removed does not come back, unless you type it yourself (BR-REC-28).
       verwijderdeAutoTags: removedAuto.filter((naam) => !ownTagNames.includes(naam) && !typed.includes(naam)).slice(0, 50),
@@ -496,10 +528,15 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
       </EditorBlock>
 
       <EditorBlock id="voeding" title="Voedingswaarden" open={isOpen("voeding")} onToggle={toggleBlock}>
-      <NutritionPanel ingredients={ingredients} result={macroResult} portions={portionsValue} nutrition={nutrition} />
+      <EstimateSummary recipe={recipe} ingredients={ingredients} portions={portionsValue} calculating={calculate || hadCalculation} />
+      <details className="book-wide recipe-calculate" open={calculate || hadCalculation} onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) setCalculate(true); }}>
+        <summary>Nauwkeuriger berekenen (ingrediënten koppelen)</summary>
+        <p className="recipe-help">Optioneel. Koppel je ingrediënten en bewaar je, dan vervangt die berekening de AI-schatting.</p>
+        <NutritionPanel ingredients={ingredients} result={macroResult} portions={portionsValue} nutrition={nutrition} />
+      </details>
 
       <fieldset className="book-wide recipe-macro-fields">
-        <legend>Eigen macro's per portie <span className="recipe-muted">(optioneel; een ingevuld veld vervangt de berekening)</span></legend>
+        <legend>Eigen macro's per portie <span className="recipe-muted">(optioneel; een ingevuld veld vervangt de AI-schatting of de berekening)</span></legend>
         {MACRO_FIELDS.map((field) => (
           <label key={field.key}>
             {field.label} ({field.unit})

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { serializeUsage, validateUsageEntry } from "./ai.js";
 import { localDate, parseScore } from "./books.js";
 import { applyPlanOperations, serializePlan, validatePlanItem } from "./planning.js";
-import { applyVariantOperations, serializeVariants, setVariant, validateVariant } from "./healthier.js";
+import { applyVariantOperations, ingredientsHash, serializeVariants, setVariant, validateVariant } from "./healthier.js";
 import { applySettingsOperations, applyShoppingOperations, serializeSettings, serializeShopping, validateSetting, validateShoppingItem } from "./shopping.js";
 
 // Recipes (tab Recepten) stored in the private data repository (northstar-data), next to
@@ -175,6 +175,30 @@ function validateMacros(input, label) {
   return any ? result : null;
 }
 
+const ESTIMATE_RELIABILITY = ["hoog", "midden", "laag"];
+
+/**
+ * The AI estimate behind macros.perPortie (BR-REC-63): which ingredients it was made for (basis =
+ * ingredientsHash), the total for the whole recipe, the portions AI assumed when the recipe had
+ * none, when, how reliable, and a short note. Missing: not an AI estimate.
+ */
+function validateEstimate(input) {
+  if (empty(input)) return null;
+  if (!isRecord(input) || typeof input.basis !== "string" || !/^[0-9a-f]{8}$/.test(input.basis)) throw badRequest("Ongeldige AI-schatting van de voedingswaarden.");
+  const totaal = isRecord(input.totaal) ? input.totaal : {};
+  const totals = Object.fromEntries(MACRO_KEYS.map((macro) => [macro, empty(totaal[macro]) ? null : number(totaal[macro], `Geschat totaal ${macro}`, { min: 0, max: macro === "kcal" ? 30000 : 3000 })]));
+  if (totals.kcal === null) throw badRequest("Een AI-schatting heeft kcal nodig.");
+  return {
+    basis: input.basis,
+    // For the whole recipe: per portion is this ÷ the portions, so changing portions needs no new call.
+    totaal: totals,
+    porties: empty(input.porties) ? null : number(input.porties, "Porties van de schatting", { min: 0.5, max: 100 }),
+    gemaakt: isoOrNull(input.gemaakt),
+    betrouwbaarheid: ESTIMATE_RELIABILITY.includes(input.betrouwbaarheid) ? input.betrouwbaarheid : "midden",
+    toelichting: text(input.toelichting, "Toelichting bij de schatting", 200),
+  };
+}
+
 function validateTags(input) {
   const seen = new Set();
   const tags = [];
@@ -249,6 +273,7 @@ export function validateRecipe(input) {
       perPortie: validateMacros(macros.perPortie, "Macro's per portie"),
       per100g: validateMacros(macros.per100g, "Macro's per 100 g"),
       dekking,
+      ...(isRecord(macros.schatting) ? { schatting: validateEstimate(macros.schatting) } : {}),
     },
     tags: validateTags(input.tags),
     verwijderdeAutoTags: [...new Set(list(input.verwijderdeAutoTags, "Verwijderde tags", 50).map((tag) => text(tag, "Tag", 40, { required: true }).toLowerCase()))],
@@ -321,6 +346,18 @@ export function applyOperation(recipes, operation, nowIso) {
       const next = validateRecipe({ ...current, ...patch });
       if (JSON.stringify(next) === JSON.stringify(current)) return { recipes, message: null };
       return { recipes: replace({ ...next, gewijzigd: nowIso }), message: `Recept gewijzigd via Northstar: ${next.titel.waarde}` };
+    }
+    case "macros": {
+      // Internal only: the AI estimate (BR-REC-63). Skipped when the ingredients changed since the
+      // estimate was asked, or when you typed your own values per portion.
+      if (!current) throw notFound();
+      const estimate = isRecord(operation.macros) ? operation.macros : {};
+      if (ingredientsHash(current.ingredienten) !== estimate.schatting?.basis) return { recipes, message: null, skipped: "verouderd" };
+      if (Object.values(current.macros.perPortie ?? {}).some((value) => value?.herkomst === "handmatig")) return { recipes, message: null, skipped: "eigen" };
+      const porties = current.porties ?? (estimate.schatting?.porties ? { waarde: estimate.schatting.porties, herkomst: "geschat", betrouwbaarheid: "midden" } : null);
+      const next = validateRecipe({ ...current, porties, macros: estimate });
+      if (JSON.stringify(next) === JSON.stringify(current)) return { recipes, message: null };
+      return { recipes: replace({ ...next, gewijzigd: nowIso }), message: `Voedingswaarden geschat via Northstar: ${next.titel.waarde}` };
     }
     case "made": {
       // BR-REC-51: "made today" counts once per day, marks the recipe as eaten, and may carry a score.

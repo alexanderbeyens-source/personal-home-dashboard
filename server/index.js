@@ -591,6 +591,10 @@ const aiService = createAiService({
       requireRecipesConfig();
       return recipesService.saveVariant(variant);
     },
+    saveMacros: (id, macros) => {
+      requireRecipesConfig();
+      return recipesService.apply({ type: "macros", id, macros });
+    },
   },
   onError: (error) => logFetchFailure("Recipe AI", "usage", error),
 });
@@ -1372,8 +1376,9 @@ async function handleLibraryWrite(request, response, url) {
 
 // AI import: { tekst?, afbeeldingen? } → { draft, gebruik }. Every failure says to go on by hand.
 // "Gezonder maken": { receptId, opnieuw? } → { variant, gebruik, nieuw }.
+// "Voedingswaarden": { receptId } → { macros, gebruik, lijst } (BR-REC-63).
 // "Stukgewichten": { ingredienten: [{ id, naam, regel }] } → { gewichten: [{ id, gram, toelichting }], gebruik }.
-const AI_ACTIONS = { "/api/recepten/ai/import": "structure", "/api/recepten/ai/gezonder": "healthier", "/api/recepten/ai/stukgewichten": "pieceWeights" };
+const AI_ACTIONS = { "/api/recepten/ai/import": "structure", "/api/recepten/ai/gezonder": "healthier", "/api/recepten/ai/stukgewichten": "pieceWeights", "/api/recepten/ai/macros": "macros" };
 
 async function handleRecipeAi(request, response, url) {
   const body = await readProtectedWrite(request, response, url.pathname === "/api/recepten/ai/import" ? MAX_AI_WRITE_BODY_BYTES : MAX_RECIPE_WRITE_BODY_BYTES);
@@ -1383,6 +1388,7 @@ async function handleRecipeAi(request, response, url) {
     const action = AI_ACTIONS[url.pathname];
     if (action === "healthier") return sendJson(response, 200, await aiService.healthier({ receptId: body.receptId, opnieuw: body.opnieuw === true }));
     if (action === "pieceWeights") return sendJson(response, 200, await aiService.pieceWeights(body));
+    if (action === "macros") return sendJson(response, 200, await aiService.estimateMacros({ receptId: body.receptId }));
     return sendJson(response, 200, await aiService.structure(body));
   } catch (error) {
     if ((error.status ?? 502) < 500 || error.code === "ai_not_configured") return sendJson(response, error.status, { error: error.message, ...(error.code ? { code: error.code } : {}) });

@@ -3,7 +3,7 @@ import { showToast } from "../components/Toast";
 import { copyStoredPhoto } from "../recipes/photo";
 import { RecipeSettings } from "../recipes/Settings";
 import { Sheet } from "../recipes/Sheet";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell, isRecipesOnly, type PageProps } from "../components/AppShell";
 import { Icon } from "../components/Icon";
 import { Panel, ResourceState } from "../components/Panel";
@@ -25,6 +25,7 @@ import {
   formatMinutes,
   hasFilters,
   newId,
+  operationId,
   sortRecipes,
   sourceLabel,
   statusCounts,
@@ -48,6 +49,8 @@ import { ownRecipeFrom } from "../recipes/healthier";
 import { computeMacros, libraryResolver, recipeMacros, withLinks } from "../recipes/nutrition";
 import { MOMENTS, mondayOf, mondayOfWeekKey, planLabel, weekKey, type Moment } from "../recipes/planning";
 import { useRecipes } from "../recipes/useRecipes";
+import { AiError, aiMacros, useAiStatus } from "../recipes/useAi";
+import { needsEstimate, toEstimate } from "../recipes/estimate";
 import type { Recipe, RecipeTag } from "../types";
 
 const PAGE_SIZE = 24;
@@ -152,7 +155,7 @@ export function RecipesPage(props: PageProps) {
   const recipesOnly = isRecipesOnly(props.user);
   const { ask, dialog: confirmDialog } = useConfirm();
   const state = useRecipes(props.csrfToken, (message) => ask({ title: "Al in je recepten", message, confirm: "Toch toevoegen", cancel: "Niet toevoegen" }));
-  const { resource, recipes, pending, unsavedIds, photos, photoStatus, mutate, setPhoto, retryPhoto, retryAll, discard, stale } = state;
+  const { resource, recipes, pending, unsavedIds, photos, photoStatus, mutate, setPhoto, retryPhoto, retryAll, discard, stale, accept } = state;
   const { route, navigate } = useRecipeRoute();
   const [filters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
   const [sort, setSort] = useState<RecipeSort>("nieuwste");
@@ -195,10 +198,70 @@ export function RecipesPage(props: PageProps) {
   // Your own tags plus the automatic ones, recalculated with the current ingredient library.
   const tagsById = useMemo(() => new Map(all.map((recipe) => [recipe.id, effectiveTags(recipe, nutrition.library)])), [all, nutrition.library]);
   const tagsOf = useCallback((recipe: Recipe) => tagsById.get(recipe.id) ?? effectiveTags(recipe, nutrition.library), [tagsById, nutrition.library]);
+  // ---------- AI estimate of the macros (BR-REC-63) ----------
+  const aiStatus = useAiStatus();
+  const [estimating, setEstimating] = useState<Set<string>>(new Set());
+  const estimatingRef = useRef<Set<string>>(new Set());
+  // Recipes saved in this session that may need an estimate once the save is confirmed.
+  const wantEstimate = useRef<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<{ done: number; total: number; stopped: string | null } | null>(null);
+
+  /** One counted AI call; the server stores the estimate in the recipe. Returns an error code or null. */
+  const runEstimate = useCallback(async (recipe: Recipe, quiet = false): Promise<string | null> => {
+    if (!props.csrfToken || estimatingRef.current.has(recipe.id)) return null;
+    estimatingRef.current.add(recipe.id);
+    setEstimating(new Set(estimatingRef.current));
+    try {
+      const result = await aiMacros(recipe.id, props.csrfToken);
+      if (result.lijst) accept(result.lijst);
+      const kcal = result.macros.perPortie?.kcal?.waarde ?? result.macros.schatting?.totaal.kcal ?? null;
+      if (!quiet) showToast({ message: `Voedingswaarden geschat${kcal !== null ? `: ≈ ${Math.round(kcal)} kcal${result.macros.perPortie ? " per portie" : ""}` : ""}` });
+      return null;
+    } catch (caught) {
+      const error = caught instanceof AiError ? caught : new AiError("AI is nu niet beschikbaar.", null);
+      if (!quiet) showToast({ message: `Voedingswaarden niet geschat: ${error.message}` });
+      return error.code ?? "ai_failed";
+    } finally {
+      estimatingRef.current.delete(recipe.id);
+      setEstimating(new Set(estimatingRef.current));
+      void aiStatus.refresh();
+    }
+  }, [props.csrfToken, accept, aiStatus]);
+
+  // After a save is confirmed (the change left the queue), estimate when needed: once per save.
+  useEffect(() => {
+    for (const id of [...wantEstimate.current]) {
+      const recipe = all.find((entry) => entry.id === id);
+      if (!recipe) {
+        wantEstimate.current.delete(id);
+        continue;
+      }
+      if (unsavedIds.has(id) || pending.some((change) => operationId(change.operation) === id)) continue;
+      wantEstimate.current.delete(id);
+      if (needsEstimate(recipe) && aiStatus.data?.beschikbaar !== false) void runEstimate(recipe);
+    }
+  }, [all, pending, unsavedIds, runEstimate, aiStatus.data]);
+
+  /** "Schat alle recepten": one at a time, stops at the monthly limit. */
+  async function estimateAll() {
+    const list = toEstimate(all);
+    setBulk({ done: 0, total: list.length, stopped: null });
+    for (const [index, recipe] of list.entries()) {
+      const code = await runEstimate(recipe, true);
+      if (code === "ai_limit" || code === "ai_quota" || code === "ai_not_configured") {
+        setBulk({ done: index, total: list.length, stopped: code === "ai_not_configured" ? "AI is niet ingesteld op de server." : "De AI-limiet is bereikt." });
+        return;
+      }
+      setBulk({ done: index + 1, total: list.length, stopped: null });
+    }
+    showToast({ message: "Voedingswaarden geschat voor alle recepten" });
+  }
+
   // Stored macros are computed when a recipe is saved. When the library (or a synonym) now links
   // more of its ingredients, the detail offers to update them; own values are never replaced.
   const recalculate = (recipe: Recipe) => {
-    if (!recipe.ingredienten.length || unsavedIds.has(recipe.id)) return null;
+    // An AI estimate is replaced only on request ("Opnieuw schatten" or linking in the editor).
+    if (!recipe.ingredienten.length || unsavedIds.has(recipe.id) || recipe.macros.schatting) return null;
     const own = Object.values(recipe.macros.perPortie ?? {}).some((value) => value?.herkomst === "handmatig");
     if (own) return null;
     const fresh = computeMacros(recipe.ingredienten, libraryResolver(nutrition.library, nutrition.proposals));
@@ -258,6 +321,7 @@ export function RecipesPage(props: PageProps) {
       showToast({ message: "Recept bewaard" });
     }
     if (photo) setPhoto(recipe.id, photo.data, photo.preview, photo.herkomst ?? "eigen");
+    if (needsEstimate(recipe)) wantEstimate.current.add(recipe.id);
     navigate({ view: "detail", id: recipe.id }, { replace: true });
   }
 
@@ -291,6 +355,7 @@ export function RecipesPage(props: PageProps) {
           <button type="button" className="recipe-link-button" onClick={() => (window.history.length > 1 ? window.history.back() : navigate({ view: "lijst" }))}>← Terug</button>
         </p>
         <RecipeSettings
+          estimateAll={{ count: toEstimate(all).length, busy: bulk !== null && bulk.done < bulk.total && !bulk.stopped, progress: bulk, run: () => void estimateAll() }}
           recipes={all}
           libraryKeys={nutrition.library.keys()}
           pantry={pantry}
@@ -530,6 +595,7 @@ export function RecipesPage(props: PageProps) {
           basis={current.basis ? all.find((recipe) => recipe.id === current.basis) ?? null : null}
           onOpenRecipe={(id) => navigate({ view: "detail", id })}
           recalculate={recalculate(current)}
+          estimate={{ busy: estimating.has(current.id), available: aiStatus.data ? aiStatus.data.beschikbaar && aiStatus.data.gebruikt < aiStatus.data.limiet : false, onEstimate: () => void runEstimate(current) }}
         />
         {planFor?.id === current.id && (
           <PlanSheet

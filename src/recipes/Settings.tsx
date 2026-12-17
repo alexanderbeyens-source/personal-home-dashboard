@@ -12,7 +12,16 @@ import type { SettingsState } from "./useShopping";
 import { SyncStatus } from "./SyncStatus";
 import { IngredientPicker } from "./WhatCanIMake";
 
-export function RecipeSettings({ recipes, libraryKeys, pantry, settings, csrfToken, canSetLimit }: {
+/** "Schat voedingswaarden voor alle recepten" (BR-REC-63), run by the page one recipe at a time. */
+export interface EstimateAll {
+  count: number;
+  busy: boolean;
+  progress: { done: number; total: number; stopped: string | null } | null;
+  run: () => void;
+}
+
+export function RecipeSettings({ estimateAll, recipes, libraryKeys, pantry, settings, csrfToken, canSetLimit }: {
+  estimateAll?: EstimateAll;
   recipes: Recipe[];
   libraryKeys: Iterable<string>;
   pantry: string[];
@@ -44,12 +53,34 @@ export function RecipeSettings({ recipes, libraryKeys, pantry, settings, csrfTok
 
       <section className="recipe-settings-block" aria-labelledby="instellingen-ai">
         <h3 id="instellingen-ai">AI</h3>
+        {estimateAll && <EstimateAllBlock estimateAll={estimateAll} left={ai.data ? Math.max(0, ai.data.limiet - ai.data.gebruikt) : null} available={Boolean(ai.data?.beschikbaar)} />}
         {ai.data ? (
           <AiSettings status={ai.data} csrfToken={csrfToken} canSetLimit={canSetLimit} onChanged={() => void ai.refresh()} />
         ) : (
           <p className="recipe-help" role="status">{ai.error ? "De AI-status kon niet geladen worden." : "AI-status laden…"}</p>
         )}
       </section>
+    </div>
+  );
+}
+
+function EstimateAllBlock({ estimateAll, left, available }: { estimateAll: EstimateAll; left: number | null; available: boolean }) {
+  const { count, busy, progress, run } = estimateAll;
+  const tooMany = left !== null && count > left;
+  return (
+    <div className="recipe-estimate-all">
+      <p className="recipe-help">
+        Voedingswaarden: AI schat ze per recept bij het bewaren. Recepten zonder schatting (en zonder eigen waarden) kun je hier in één keer laten schatten; een berekening uit gekoppelde ingrediënten wordt daarbij vervangen.
+      </p>
+      {progress && (
+        <p className="recipe-help" role="status">
+          {progress.stopped ? `Gestopt na ${progress.done} van ${progress.total}: ${progress.stopped}` : progress.done < progress.total ? `Bezig: ${progress.done} van ${progress.total}…` : `Klaar: ${progress.total} ${progress.total === 1 ? "recept" : "recepten"} geschat.`}
+        </p>
+      )}
+      <button type="button" className="button-ghost" onClick={run} disabled={busy || count === 0 || !available}>
+        {count === 0 ? "Alle recepten hebben een schatting" : `Schat voedingswaarden voor ${count} ${count === 1 ? "recept" : "recepten"} (${count} AI-${count === 1 ? "aanroep" : "aanroepen"}${left !== null ? `, nog ${left} deze maand` : ""})`}
+      </button>
+      {tooMany && <p className="recipe-help">Dat is meer dan je deze maand nog over hebt: het stopt bij de limiet.</p>}
     </div>
   );
 }

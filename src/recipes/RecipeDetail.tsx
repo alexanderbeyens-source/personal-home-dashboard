@@ -10,6 +10,31 @@ import { categoryOf, tagLabel } from "./tags";
 import { basePortions, formatNumber, formatQuantity, macroTotals, nextPortions, scaleFactor, scaledName } from "./scale";
 import type { PhotoStatus } from "./useRecipes";
 import { incompleteNotes, missingMacros, suspiciousLink } from "./nutrition";
+import { estimateStale } from "./estimate";
+
+/** Where an AI estimate comes from, whether it is still up to date, and "Opnieuw schatten" (BR-REC-63). */
+function EstimateNote({ recipe, estimate, unsaved }: { recipe: Recipe; estimate?: { busy: boolean; available: boolean; onEstimate: () => void }; unsaved: boolean }) {
+  const schatting = recipe.macros.schatting!;
+  const stale = estimateStale(recipe);
+  return (
+    <div className="recipe-estimate-note">
+      <p className="recipe-macro-note">
+        <strong>≈ AI-schatting</strong> voor het hele recept{recipe.porties ? `, gedeeld door ${formatNumber(recipe.porties.waarde)} ${recipe.porties.waarde === 1 ? "portie" : "porties"}` : ""} · betrouwbaarheid {schatting.betrouwbaarheid}.
+        {schatting.toelichting && <> {schatting.toelichting}</>}
+        {recipe.porties?.herkomst === "geschat" && " Het aantal porties is ook geschat."}
+      </p>
+      {stale && <p className="recipe-macro-note" role="status">De ingrediënten zijn gewijzigd sinds deze schatting.</p>}
+      {estimate && (
+        <p className="recipe-macro-note">
+          <button type="button" className="recipe-link-button" disabled={estimate.busy || !estimate.available || unsaved} onClick={estimate.onEstimate}>
+            {estimate.busy ? "Schatten…" : "Opnieuw schatten (1 AI-aanroep)"}
+          </button>
+          {!estimate.available && !estimate.busy && " · AI is nu niet beschikbaar of de limiet is bereikt."}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * "Waar komen de kcal vandaan?": per linked ingredient its stored weight × the kcal of its food,
@@ -156,7 +181,7 @@ function TagSheet({ tags, onSave, onClose }: { tags: RecipeTag[]; onSave: (own: 
   );
 }
 
-export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onPlan, onShop, onHealthier, onToggleFavorite, onBack, onRetryPhoto, onMade, onScore, onTags, onDelete, basis, onOpenRecipe, recalculate }: {
+export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPreview, photoStatus, onEdit, onCook, onPlan, onShop, onHealthier, onToggleFavorite, onBack, onRetryPhoto, onMade, onScore, onTags, onDelete, basis, onOpenRecipe, recalculate, estimate }: {
   recipe: Recipe;
   today: string;
   onMade: (score: number | null) => void;
@@ -188,6 +213,8 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
   onOpenRecipe?: (id: string) => void;
   /** The library now links more of the ingredients than the stored macros (UX report UC08). */
   recalculate?: { dekking: number | null; onApply: () => void } | null;
+  /** The AI estimate of the macros (BR-REC-63): "Opnieuw schatten" / "Schat voedingswaarden". */
+  estimate?: { busy: boolean; available: boolean; onEstimate: () => void };
 }) {
   const [more, setMore] = useState(false);
   const [scoreSheet, setScoreSheet] = useState<"made" | "score" | null>(null);
@@ -353,6 +380,7 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
             {macroView === "totaal" && totals && base !== null && <p className="recipe-macro-note">Totaal voor {formatNumber(portions)} {portions === 1 ? "portie" : "porties"}.</p>}
             {sharedOrigin && (sharedOrigin.herkomst === "geschat" || sharedOrigin.herkomst === "omgerekend") && <p className="recipe-macro-note">Herkomst: <HerkomstLabel value={sharedOrigin} /></p>}
             {incomplete.length > 0 && <p className="recipe-macro-note">{incomplete.join(" ")}</p>}
+            {recipe.macros.schatting && <EstimateNote recipe={recipe} estimate={estimate} unsaved={unsaved} />}
             {recalculate && (
               <p className="recipe-macro-note recipe-recalculate" role="status">
                 Er zijn nu meer ingrediënten gekoppeld{recalculate.dekking !== null ? ` (${Math.round(recalculate.dekking * 100)} %)` : ""}.{" "}
@@ -369,7 +397,17 @@ export function RecipeDetail({ recipe, tags, today, library, unsaved, photoPrevi
               </p>
             )}
           </>
-        ) : <p className="empty-state">Nog geen macro's. Koppel bij Bewerken de ingrediënten aan een voedingsmiddel, of vul zelf waarden per portie in.</p>}
+        ) : (
+          <>
+            <p className="empty-state">{estimate?.busy ? "AI schat de voedingswaarden…" : "Nog geen macro's."}</p>
+            {estimate && recipe.ingredienten.length > 0 && !estimate.busy && (
+              <p className="recipe-macro-note">
+                <button type="button" className="button-ghost" disabled={!estimate.available || unsaved} onClick={estimate.onEstimate}>Schat voedingswaarden (1 AI-aanroep)</button>
+                {!estimate.available && " AI is nu niet beschikbaar of de limiet is bereikt. Je kunt bij Bewerken ook zelf waarden ingeven."}
+              </p>
+            )}
+          </>
+        )}
       </section>
 
       {recipe.notities && (
