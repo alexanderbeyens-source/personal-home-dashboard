@@ -582,6 +582,10 @@ body.has-drawer { overflow: hidden; }
 @media (min-width: 1024px) {
   .page, .page-alert { margin-left: 0; margin-right: 0; }
 }
+/* Large screens (27 inch): grid pages opt in with AppShell `wide` and may grow; reading pages stay narrow. */
+@media (min-width: 1600px) {
+  .page.is-wide, .page-alert.is-wide { max-width: 1920px; }
+}
 
 .page-grid {
   display: grid;
@@ -617,6 +621,10 @@ body.has-drawer { overflow: hidden; }
 /* iPad landscape (1024–1179): two columns with a little less difference in width. */
 @media (min-width: 1024px) and (max-width: 1179px) {
   .dashboard-columns { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+}
+/* Large screens: three columns (Dashboard.tsx renders .is-three only from 1600 px). */
+@media (min-width: 1600px) {
+  .dashboard-columns.is-three { grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr) minmax(340px, 1fr); }
 }
 @media (max-width: 1023px) {
   /* One column; Dashboard.tsx renders the widgets in reading order (today first). */

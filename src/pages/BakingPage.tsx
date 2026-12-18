@@ -388,7 +388,7 @@ export function BakingPage(props: PageProps) {
   const finished = plan !== null && plan.steps.every((step) => step.doneAt !== null);
 
   return (
-    <AppShell {...props} title="Bakken" intro={<p>Kies wanneer je brood of bagels klaar moeten zijn; de planner rekent elke stap terug. De lopende planning blijft bewaard in deze browser.</p>}>
+    <AppShell {...props} wide title="Bakken" intro={<p>Kies wanneer je brood of bagels klaar moeten zijn; de planner rekent elke stap terug. De lopende planning blijft bewaard in deze browser.</p>}>
       <div className="page-grid">
         <Section title={plan ? "Bakplanning" : "Planner"} icon="flame" className="span-7">
           {plan ? (

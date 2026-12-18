@@ -314,6 +314,7 @@ export function Dashboard(props: PageProps) {
     return text.charAt(0).toUpperCase() + text.slice(1);
   }, [now]);
   const twoColumns = useMediaQuery("(min-width: 1024px)");
+  const threeColumns = useMediaQuery("(min-width: 1600px)");
   const weather = <WeatherPanel />;
   const agenda = <AgendaPanel />;
   const tasks = <TasksPanel csrfToken={props.csrfToken} />;
@@ -327,11 +328,34 @@ export function Dashboard(props: PageProps) {
   const vehicle = <VehiclePanel />;
   const optional = <OptionalPanels />;
   return (
-    <AppShell {...props} title={`${greeting}.`} intro={<p>{date} · {formatTime(now)}</p>}>
+    <AppShell {...props} wide title={`${greeting}.`} intro={<p>{date} · {formatTime(now)}</p>}>
       {/* Wide screens: two independent columns, reading material on the left and today's
           glanceable items on the right. Narrower: one column in the order you check things
           (today first), rendered in that order so VoiceOver and Tab follow what you see. */}
-      {twoColumns ? (
+      {threeColumns ? (
+        /* Large screens (27 inch): reading material left, other follow-ups in the middle,
+           today's glanceable items right. */
+        <div className="dashboard-columns is-three">
+          <div className="dash-column dash-main">
+            {newsletter}
+            {sport}
+            {optional}
+          </div>
+          <div className="dash-column dash-mid">
+            {economy}
+            {health}
+            {fpl}
+            {reading}
+            {duolingo}
+            {vehicle}
+          </div>
+          <div className="dash-column dash-side">
+            {weather}
+            {agenda}
+            {tasks}
+          </div>
+        </div>
+      ) : twoColumns ? (
         <div className="dashboard-columns">
           <div className="dash-column dash-main">
             {newsletter}

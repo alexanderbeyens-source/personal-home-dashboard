@@ -328,6 +328,24 @@ describe("Overview reading order", () => {
     expect(columns[0].querySelector("h2")?.textContent).toBe("Dagelijkse nieuwsbrief");
     expect(columns[1].querySelector("h2")?.textContent).toBe("Weer");
   });
+
+  it("uses three columns and a wider page from 1600 px (27 inch), with today's cards on the right", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(min-width: 1024px)" || query === "(min-width: 1600px)",
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    mockApi();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Weer" });
+    expect(document.querySelector("main.page")?.classList.contains("is-wide")).toBe(true);
+    const columns = document.querySelectorAll(".dashboard-columns.is-three > .dash-column");
+    expect(columns.length).toBe(3);
+    expect(columns[0].querySelector("h2")?.textContent).toBe("Dagelijkse nieuwsbrief");
+    expect([...columns[2].querySelectorAll("section.panel h2")].map((heading) => heading.textContent).slice(0, 3)).toEqual(["Weer", "Agenda", "Taken"]);
+  });
 });
 
 describe("Loading placeholders", () => {

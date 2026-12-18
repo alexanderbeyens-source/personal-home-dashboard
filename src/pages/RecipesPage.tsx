@@ -763,6 +763,7 @@ export function RecipesPage(props: PageProps) {
   return (
     <AppShell
       {...props}
+      wide={route.view === "lijst"}
       title={SUBSCREEN_TITLES[route.view] ?? "Recepten"}
       intro={route.view === "lijst" ? <p>Bewaar, plan en kook je recepten.</p> : undefined}
       actions={route.view === "lijst" && recipes && all.length > 0 ? (

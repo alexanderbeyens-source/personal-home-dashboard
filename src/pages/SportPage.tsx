@@ -26,6 +26,7 @@ export function SportPage(props: PageProps) {
   return (
     <AppShell
       {...props}
+      wide
       title={leagueLabel(league)}
       intro={<LeagueTabs active={league} hrefFor={(id) => `/sport/${id}`} />}
     >
