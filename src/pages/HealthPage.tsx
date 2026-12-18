@@ -9,7 +9,7 @@ export function HealthPage(props: PageProps) {
   const resource = useLiveResource<HealthData>(HEALTH_URL, 30 * 60 * 1000, `${HEALTH_URL}?refresh=1`);
   const data = resource.data;
   return (
-    <AppShell {...props} title="Gezondheid" intro={<p>Slaap, hartslag en activiteit van je Garmin, via intervals.icu. Ontbrekende waarden worden niet als nul getoond.</p>}>
+    <AppShell {...props} wide title="Gezondheid" intro={<p>Slaap, hartslag en activiteit van je Garmin, via intervals.icu. Ontbrekende waarden worden niet als nul getoond.</p>}>
       {data?.warnings.length ? (
         <div className="notice-list" role="status">
           {data.warnings.map((warning) => <p key={warning.source}><strong>{warning.source}:</strong> {warning.message}</p>)}

@@ -20,7 +20,7 @@ export function WeatherPage(props: PageProps) {
   const today = data?.observedAt?.slice(0, 10) ?? "";
 
   return (
-    <AppShell {...props} title="Weer" intro={<p>{data ? `${data.location} · voorspelling van Open-Meteo` : "Voorspelling van Open-Meteo"}</p>}>
+    <AppShell {...props} wide title="Weer" intro={<p>{data ? `${data.location} · voorspelling van Open-Meteo` : "Voorspelling van Open-Meteo"}</p>}>
       {!data ? (
         <Panel title="Weer" icon="cloud" resource={weather}>
           <ResourceState loading={weather.loading} empty="Weergegevens zijn momenteel niet beschikbaar." />

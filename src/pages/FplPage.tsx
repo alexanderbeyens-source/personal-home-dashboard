@@ -206,7 +206,7 @@ export function FplPage(props: PageProps) {
   const league = data?.league ?? null;
 
   return (
-    <AppShell {...props} title="FPL" intro={<p>Fantasy Premier League · tijden in Belgische tijd.</p>}>
+    <AppShell {...props} wide title="FPL" intro={<p>Fantasy Premier League · tijden in Belgische tijd.</p>}>
       {data?.warnings.length ? <div className="notice-list" role="status">{data.warnings.map((warning) => <p key={warning}>{warning}</p>)}</div> : null}
       <div className="page-grid fpl-page">
         <Panel title="Overzicht" eyebrow={data?.team.name ?? "Fantasy Premier League"} icon="trophy" className="span-4" resource={resource} stale={data?.stale}>

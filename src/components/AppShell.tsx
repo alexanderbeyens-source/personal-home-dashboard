@@ -152,8 +152,9 @@ export function AppShell({
   title,
   intro,
   actions,
+  wide = false,
   children,
-}: PageProps & { title: string; intro?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+}: PageProps & { title: string; intro?: ReactNode; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
   const path = currentPath();
   const { open, setOpen, toggleRef, drawerRef } = useDrawer();
   const recipesOnly = isRecipesOnly(user);
@@ -221,8 +222,8 @@ export function AppShell({
       <button type="button" className="drawer-backdrop" aria-hidden="true" tabIndex={-1} onClick={() => setOpen(false)} />
 
       <div className="app-main">
-        {signOutError && <p className="page-alert" role="alert">{signOutError}</p>}
-        <main className="page" id="inhoud">
+        {signOutError && <p className={wide ? "page-alert is-wide" : "page-alert"} role="alert">{signOutError}</p>}
+        <main className={wide ? "page is-wide" : "page"} id="inhoud">
           <div className="page-heading">
             <div className="page-heading-text">
               <h1>{title}</h1>

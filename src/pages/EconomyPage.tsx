@@ -13,7 +13,7 @@ export function EconomyPage(props: PageProps) {
   const economicsLoading = economics.loading && !data;
 
   return (
-    <AppShell {...props} title="Economie" intro={<p>Officiële indicatoren voor België, de eurozone en de wereld. Informatief; geen beleggings- of kredietadvies.</p>}>
+    <AppShell {...props} wide title="Economie" intro={<p>Officiële indicatoren voor België, de eurozone en de wereld. Informatief; geen beleggings- of kredietadvies.</p>}>
       {data?.warnings.length ? (
         <div className="notice-list" role="status">
           {data.warnings.map((warning) => (
