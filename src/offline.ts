@@ -5,12 +5,13 @@
 import type { AuthUser } from "./components/AppShell";
 import { PLAN_CACHE_KEY, PLAN_PENDING_KEY } from "./recipes/planning";
 import { SETTINGS_CACHE_KEY, SETTINGS_PENDING_KEY, SHOPPING_CACHE_KEY, SHOPPING_PENDING_KEY } from "./recipes/shopping";
+import { FITNESS_DEVICE_KEYS } from "./fitness/model";
 import { TAKEN_CACHE_KEY, TAKEN_PENDING_KEY } from "./tasks/model";
 
 export const OFFLINE_USER_KEY = "northstar.offline-user";
 
 /** What signing out removes from this device. */
-export const DEVICE_KEYS = [SHOPPING_CACHE_KEY, SHOPPING_PENDING_KEY, PLAN_CACHE_KEY, PLAN_PENDING_KEY, SETTINGS_CACHE_KEY, SETTINGS_PENDING_KEY, TAKEN_CACHE_KEY, TAKEN_PENDING_KEY];
+export const DEVICE_KEYS = [SHOPPING_CACHE_KEY, SHOPPING_PENDING_KEY, PLAN_CACHE_KEY, PLAN_PENDING_KEY, SETTINGS_CACHE_KEY, SETTINGS_PENDING_KEY, TAKEN_CACHE_KEY, TAKEN_PENDING_KEY, ...FITNESS_DEVICE_KEYS];
 
 export function rememberOfflineUser(user: AuthUser) {
   try {

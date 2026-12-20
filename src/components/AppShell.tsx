@@ -57,6 +57,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: "Persoonlijk",
     items: [
       { href: "/gezondheid", label: "Gezondheid", icon: "heart" },
+      { href: "/fitness", label: "Fitness", icon: "dumbbell" },
       { href: "/boeken", label: "Boeken", icon: "book" },
       { href: "/recepten", label: "Recepten", icon: "pot" },
       { href: "/bakken", label: "Bakken", icon: "bread" },
@@ -65,11 +66,12 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 ];
 
 // Thumb-reach shortcuts on phones: what you open on the go (tasks, the shopping list in Recepten,
-// sport). Nieuwsbrief and Agenda are already on the Overview; everything else sits behind "Meer".
+// the gym, sport). Nieuwsbrief and Agenda are already on the Overview; everything else sits behind "Meer".
 const TAB_ITEMS: NavItem[] = [
   { href: "/", label: "Overzicht", icon: "grid" },
   { href: "/taken", label: "Taken", icon: "check" },
   { href: "/recepten", label: "Recepten", icon: "pot" },
+  { href: "/fitness", label: "Fitness", icon: "dumbbell" },
   { href: "/sport", label: "Sport", icon: "ball" },
 ];
 

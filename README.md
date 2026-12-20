@@ -71,6 +71,8 @@ The calendar and Home Assistant cards show a connection state until configured. 
 
 The tab Taken (`/taken`) is a personal task list inspired by Todoist: subtasks, labels, due dates with times, repeating tasks, and quick add in plain Dutch ("Bel mama morgen 18u @telefoon"). It has the views Vandaag, Binnenkort, Kalender, Labels and Afgewerkt, a widget on the overview page and a block in the newsletter. Full spec: `docs/taken.md`.
 
+The tab Fitness (`/fitness`) is a workout log for the gym, made for the phone: start a session, pick a machine or exercise, log weight and reps per set (prefilled from the previous set), with an automatic rest timer, personal records, history and a progress chart per exercise. Data is stored as `fitness/fitness.json` in the data repository, like the tasks. Full spec: `docs/fitness.md`.
+
 - Storage: `taken/taken.json` in the same private data repository as the reading list (`GITHUB_DATA_TOKEN`, `GITHUB_DATA_REPO`; optional `GITHUB_DATA_TASKS_PATH`). The file is created on the first change; every batch of changes is one commit.
 - Sync: changes show at once, wait on the device until saved, and reach other open devices within seconds through `GET /api/taken/stream` (server-sent events).
 - Security: `POST /api/taken/ops` goes through the same checks as every other write route (allow-listed session, `Origin` equal to `AUTH_URL`, CSRF token, body limit, rate limit). The stream and `GET /api/taken` need the owner's session.

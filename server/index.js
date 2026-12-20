@@ -21,6 +21,7 @@ import { createFplService, fplConfigFromEnv } from "./fpl.js";
 import { buildConnectUrl, createConnectState, createSmartcarService, createStateVerifier, smartcarConfigFromEnv } from "./smartcar.js";
 import { isAllowedOrigin, verifyCsrfToken } from "./csrf.js";
 import { createTakenService, createTaskStream, takenConfigFromEnv } from "./taken.js";
+import { createFitnessService, fitnessConfigFromEnv } from "./fitness.js";
 import { booksConfigFromEnv, createBookLookup, createBookSearch, createBooksService } from "./books.js";
 import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.js";
 import { MAX_BULK_CONCEPTS, createRecipesService, recipesConfigFromEnv } from "./recipes.js";
@@ -424,6 +425,26 @@ const takenService = createTakenService({
     return githubDataApi(config, method, `contents/${config.path.split("/").map(encodeURIComponent).join("/")}`, body, 4 * 1024 * 1024);
   },
   onChange: (value) => taskStream.broadcast(value),
+});
+
+// Tab Fitness (docs/fitness.md): fitness/fitness.json in the same data repository, with the same
+// token rules as taken.json: the token only goes to api.github.com and is never logged.
+function requireFitnessConfig() {
+  const config = fitnessConfigFromEnv(process.env);
+  if (!config) requireConfig(["GITHUB_DATA_TOKEN", "GITHUB_DATA_REPO"]);
+  return config;
+}
+
+const fitnessService = createFitnessService({
+  github: (method, body) => {
+    const config = requireFitnessConfig();
+    return githubDataApi(config, method, `contents/${config.path.split("/").map(encodeURIComponent).join("/")}`, body, 4 * 1024 * 1024);
+  },
+  blob: (sha) => {
+    const config = requireFitnessConfig();
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw upstreamError("GitHub returned an invalid blob id.", { kind: "invalid-response" });
+    return githubDataApi(config, "GET", `git/blobs/${sha}`, null, 40 * 1024 * 1024);
+  },
 });
 
 // GitHub Contents API for books.json in the separate data repository (northstar-data). Same
@@ -1014,6 +1035,11 @@ async function routeApiUncached(url) {
     return recipesService.getConcepts({ refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/fitness") {
+    requireFitnessConfig();
+    return fitnessService.get({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
   if (url.pathname === "/api/taken") {
     requireTakenConfig();
     return takenService.get({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1230,6 +1256,19 @@ async function handleTakenWrite(request, response, url) {
   try {
     requireTakenConfig();
     return sendJson(response, 200, await takenService.apply(body.operations));
+  } catch (error) {
+    return sendApiError(response, url.pathname, error);
+  }
+}
+
+// Fitness (fitness.json): { operations: [...] }, at most 50, one commit (docs/fitness.md).
+async function handleFitnessWrite(request, response, url) {
+  const body = await readProtectedWrite(request, response, MAX_RECIPE_WRITE_BODY_BYTES);
+  if (!body) return;
+  if (!Array.isArray(body.operations)) return sendJson(response, 400, { error: "Geen wijzigingen ontvangen." });
+  try {
+    requireFitnessConfig();
+    return sendJson(response, 200, await fitnessService.apply(body.operations));
   } catch (error) {
     return sendApiError(response, url.pathname, error);
   }
@@ -1639,6 +1678,10 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/taken/stream") {
     return handleTakenStream(request, response, url);
+  }
+
+  if (url.pathname === "/api/fitness/ops") {
+    return handleFitnessWrite(request, response, url);
   }
 
   if (Object.hasOwn(BOOK_OPERATIONS, url.pathname)) {

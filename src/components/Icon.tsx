@@ -38,7 +38,8 @@ export type IconName =
   | "settings"
   | "more"
   | "trash"
-  | "chevron";
+  | "chevron"
+  | "dumbbell";
 
 const paths: Record<IconName, React.ReactNode> = {
   sun: (
@@ -86,6 +87,7 @@ const paths: Record<IconName, React.ReactNode> = {
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
   trash: <path d="M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />,
   chevron: <path d="m6 9 6 6 6-6" />,
+  dumbbell: <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11M3.5 9h3m-3 6h3m11-6h3m-3 6h3" />,
 };
 
 export function Icon({
