@@ -100,6 +100,7 @@ describe("protected API routes", () => {
       "/api/fpl/details",
       "/api/taken",
       "/api/taken/stream",
+      "/api/fitness",
       "/api/smartcar/connect",
       "/api/smartcar/callback?state=x&user_id=y",
     ]) {
@@ -142,7 +143,7 @@ describe("protected API routes", () => {
     });
     const headers = { cookie: `${sessionCookieName}=${sessionToken}` };
 
-    for (const route of ["/api/calendar", "/api/home-assistant", "/api/taken", "/api/taken/stream", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
+    for (const route of ["/api/calendar", "/api/home-assistant", "/api/taken", "/api/taken/stream", "/api/fitness", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
       const response = await fetch(`${server.baseUrl}${route}`, { headers });
       expect(response.status).toBe(503);
       const body = await response.json();
@@ -489,10 +490,11 @@ describe("protected API routes", () => {
     expect(session.user).toEqual({ id: "recepten", rol: "recepten" });
     expect(JSON.stringify(session)).not.toContain(partner);
 
-    for (const route of ["/api/books", "/api/taken", "/api/taken/stream", "/api/news", "/api/calendar", "/api/home-assistant", "/api/economy", "/api/vehicle", "/api/smartcar/connect"]) {
+    for (const route of ["/api/books", "/api/taken", "/api/taken/stream", "/api/fitness", "/api/news", "/api/calendar", "/api/home-assistant", "/api/economy", "/api/vehicle", "/api/smartcar/connect"]) {
       expect((await get(route)).status, route).toBe(403);
     }
     expect((await post("/api/taken/ops", { operations: [] })).status).toBe(403);
+    expect((await post("/api/fitness/ops", { operations: [] })).status).toBe(403);
     expect((await post("/api/books/add", { title: "x" })).status).toBe(403);
     expect((await post("/api/recepten/ai/limiet", { limiet: 10 })).status).toBe(403);
     // Recepten itself is allowed (503 here only because the data repo is not configured).

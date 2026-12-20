@@ -1234,13 +1234,13 @@ describe("Appearance", () => {
     expect(within(nav).getByRole("link", { name: "Overzicht" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("puts Overzicht, Taken, Recepten and Sport in the phone tab bar, with Sport active on a league page", async () => {
+  it("puts Overzicht, Taken, Recepten, Fitness and Sport in the phone tab bar, with Sport active on a league page", async () => {
     window.history.replaceState(null, "", "/sport/pro-league");
     mockApi();
     render(<App />);
 
     const tabs = await screen.findByRole("navigation", { name: "Snelkoppelingen" });
-    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overzicht", "Taken", "Recepten", "Sport"]);
+    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overzicht", "Taken", "Recepten", "Fitness", "Sport"]);
     expect(within(tabs).getByRole("button", { name: "Meer" })).toBeTruthy();
     expect(within(tabs).getByRole("link", { name: "Sport" }).getAttribute("aria-current")).toBe("page");
   });

@@ -15,6 +15,8 @@ describe("Page routing", () => {
     expect(pageKey("/recepten")).toBe("recipes");
     expect(pageKey("/recepten/boodschappen")).toBe("recipes");
     expect(pageKey("/fpl")).toBe("fpl");
+    expect(pageKey("/fitness")).toBe("fitness");
+    expect(pageKey("/fitness/historiek")).toBe("fitness");
     expect(pageKey("/bakken")).toBe("baking");
     expect(pageKey("/boeken")).toBe("books");
   });

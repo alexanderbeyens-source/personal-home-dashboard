@@ -12,7 +12,7 @@ import { TasksPage } from "./pages/TasksPage";
 import { WeatherPage } from "./pages/WeatherPage";
 
 /**
- * The large pages that the Overview does not use (Recepten, Bakken, FPL: together about 230 KB of the
+ * The large pages that the Overview does not use (Recepten, Bakken, FPL, Fitness: together about 230 KB of the
  * former 630 KB) load as their own file, so the first screen downloads and parses less. The other
  * pages are a few KB each and mostly reuse the Overview's cards, so they stay in the main file. The file for the page in the address bar starts loading at once (in parallel with the
  * session check); Recepten is also fetched in the background on every visit, so the service worker
@@ -40,6 +40,7 @@ const PAGES = {
   baking: lazyPage(() => import("./pages/BakingPage").then((m) => m.BakingPage)),
   recipes: lazyPage(() => import("./pages/RecipesPage").then((m) => m.RecipesPage)),
   fpl: lazyPage(() => import("./pages/FplPage").then((m) => m.FplPage)),
+  fitness: lazyPage(() => import("./pages/FitnessPage").then((m) => m.FitnessPage)),
 };
 
 const EAGER = {
@@ -70,6 +71,7 @@ export function pageKey(path: string): PageKey {
   if (path === "/bakken") return "baking";
   if (path === "/recepten" || path.startsWith("/recepten/")) return "recipes";
   if (path === "/fpl") return "fpl";
+  if (path === "/fitness" || path.startsWith("/fitness/")) return "fitness";
   return "dashboard";
 }
 
