@@ -759,7 +759,7 @@ moeten in de repository worden gecontroleerd.
 
 Laatst bekende opzet: - GitHub OAuth voor aanmelden. - Single-user
 allowlist. - Toegelaten GitHub numeric ID: `360250317`. - Stateless
-encrypted JWE-sessies. - Gerapporteerde sessieduur: acht uur. -
+encrypted JWE-sessies. - Sessieduur: 30 dagen na het laatste gebruik (glijdend). -
 API-routes zijn beschermd. - `/healthz` en noodzakelijke OAuth-routes
 zijn uitzonderingen.
 
@@ -767,8 +767,8 @@ Sinds Recepten v2 fase 3 (`docs/recepten.md` §17): optioneel Google
 OAuth voor één tweede gebruiker (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`,
 `ALLOWED_GOOGLE_EMAILS`), rol `recepten`: alleen `/api/recepten…` en
 `/api/voeding/…`, al het andere 403 (`server/access.js`). Sessies hebben
-een glijdende vervaltijd: eigenaar acht uur, tweede gebruiker dertig
-dagen; elk verzoek wordt opnieuw tegen de allowlist gecontroleerd.
+een glijdende vervaltijd van dertig dagen, voor de eigenaar en de tweede
+gebruiker; elk verzoek wordt opnieuw tegen de allowlist gecontroleerd.
 
 Een eerdere CSP-aanpassing liet `https://github.com` toe via
 `form-action`, zodat de OAuth-redirect kon functioneren; fase 3 voegt

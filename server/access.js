@@ -3,7 +3,7 @@
 // route answers 403 on the server, not just in the menu. Everything not listed is refused.
 
 export const ROLES = ["eigenaar", "recepten"];
-export const OWNER_SESSION_SECONDS = 8 * 60 * 60;
+export const OWNER_SESSION_SECONDS = 30 * 24 * 60 * 60;
 export const RECIPES_SESSION_SECONDS = 30 * 24 * 60 * 60;
 
 const EMAIL = /^[^\s@,]{1,64}@[^\s@,]{1,190}\.[a-z]{2,}$/;
@@ -38,8 +38,8 @@ export function allowSignIn({ provider, profile, ownerGithubId, googleEmails }) 
 
 /**
  * The minimal session token: who (the owner's GitHub id, or the Google address, which only lives
- * in the encrypted cookie) and until when. geldigTot is renewed on every session check, so the
- * owner keeps a sliding 8 hours and the second user 30 days.
+ * in the encrypted cookie) and until when. geldigTot is renewed on every session check, so both
+ * the owner and the second user keep a sliding 30 days.
  */
 export function minimalToken({ token, account, profile, nowSeconds }) {
   const next = { ...token };
@@ -62,7 +62,7 @@ export function minimalToken({ token, account, profile, nowSeconds }) {
 /**
  * The user behind a decoded token, checked again against the settings on every request: removing
  * an address from ALLOWED_GOOGLE_EMAILS ends that access at once. A token from before this change
- * (no geldigTot) relies on its own expiry of at most 8 hours.
+ * (no geldigTot) relies on the expiry of its cookie (at most 30 days).
  */
 export function userFromToken(token, { ownerGithubId, googleEmails, nowSeconds }) {
   if (!token || typeof token !== "object") return null;

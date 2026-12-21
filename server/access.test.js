@@ -105,6 +105,7 @@ describe("session token", () => {
     expect(token).toEqual({ googleEmail: "partner@gmail.com", geldigTot: NOW + RECIPES_SESSION_SECONDS });
     const owner = minimalToken({ token: { sub: "x" }, account: { provider: "github" }, profile: { id: 12345 }, nowSeconds: NOW });
     expect(owner).toEqual({ githubUserId: "12345", geldigTot: NOW + OWNER_SESSION_SECONDS });
+    expect(OWNER_SESSION_SECONDS).toBe(30 * 24 * 60 * 60);
   });
   it("renews the sliding expiry on later checks", () => {
     const later = minimalToken({ token: { githubUserId: "12345", geldigTot: NOW + 10 }, nowSeconds: NOW + 5 });

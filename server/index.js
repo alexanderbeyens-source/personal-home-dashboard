@@ -39,7 +39,7 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 const port = Number(process.env.PORT || 3001);
-// The cookie may live 30 days (the second user's session); the owner's 8 hours are enforced
+// The cookie may live 30 days, as long as both sessions; the sliding expiry itself is enforced
 // through geldigTot in the token (server/access.js).
 const sessionMaxAge = RECIPES_SESSION_SECONDS;
 const googleConfig = googleConfigFromEnv(process.env);
