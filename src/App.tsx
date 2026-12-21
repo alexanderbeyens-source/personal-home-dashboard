@@ -218,7 +218,7 @@ function App() {
   }
 
   if (access.status === "unauthenticated") {
-    // Signed in on this device before: the session ran out (8 hours, or 30 days for Recepten).
+    // Signed in on this device before: the session ran out (30 days without use).
     const expired = wasSignedIn();
     const elsewhere = currentPath() !== "/";
     return (

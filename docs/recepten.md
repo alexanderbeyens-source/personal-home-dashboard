@@ -990,7 +990,7 @@ Een tweede persoon gebruikt de tab Recepten (recepten, week, boodschappen, AI) m
 - **BR-REC-88 – Aanmelden.** GitHub laat alleen `ALLOWED_GITHUB_ID` toe (rol `eigenaar`). Google laat alleen een **bevestigd** adres toe dat in `ALLOWED_GOOGLE_EMAILS` staat (komma's ertussen, hoofdletters tellen niet; rol `recepten`). Elk ander account wordt geweigerd.
 - **BR-REC-89 – Optioneel.** Google staat alleen aan als `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` en een geldige `ALLOWED_GOOGLE_EMAILS` ingevuld zijn. Zonder die drie werkt alles zoals vroeger, alleen met GitHub.
 - **BR-REC-90 – Wat de rol `recepten` mag.** Alleen `/api/recepten…` (lezen en schrijven) en `/api/voeding/…` (lezen). `POST /api/recepten/ai/limiet` en elke andere route (nieuws, agenda, taken, boeken, Home Assistant, economie, auto, gezondheid, …) geven **403 "Geen toegang"** op de server, ook als de URL zelf getypt wordt. Wat niet in de lijst staat, is geweigerd (`server/access.js`).
-- **BR-REC-91 – Sessie.** De sessie heeft een glijdende vervaltijd (`geldigTot`): de eigenaar 8 uur na het laatste gebruik, de tweede gebruiker 30 dagen. Bij **elk** verzoek wordt opnieuw nagekeken of het account nog toegelaten is: haal je het adres weg uit `ALLOWED_GOOGLE_EMAILS`, dan geeft het volgende verzoek 401. Een sessie van vóór deze fase blijft geldig tot haar eigen vervaltijd.
+- **BR-REC-91 – Sessie.** De sessie heeft een glijdende vervaltijd (`geldigTot`): zowel de eigenaar als de tweede gebruiker 30 dagen na het laatste gebruik. Bij **elk** verzoek wordt opnieuw nagekeken of het account nog toegelaten is: haal je het adres weg uit `ALLOWED_GOOGLE_EMAILS`, dan geeft het volgende verzoek 401. Een sessie van vóór deze fase blijft geldig tot haar eigen vervaltijd.
 - **BR-REC-92 – Privacy.** Het Google-adres staat alleen in het versleutelde sessiecookie. De browser krijgt alleen `{ id, rol }`, en de server logt nooit een adres of profiel.
 - **BR-REC-93 – Scherm.** Met de rol `recepten` opent elke andere pagina Recepten. Het menu toont alleen Recepten; de tabbalk op de gsm toont Recepten, Week en Boodschappen. De AI-teller is zichtbaar, het aanpassen van de limiet niet. AI-import en "Gezonder maken" tellen mee in dezelfde maandlimiet.
 - **BR-REC-94 – Wie.** Bij toevoegen aan de week en de lijst en bij afvinken vult de server `door` in met `eigenaar` of `partner` (uit de sessie, nooit uit de browser). De app toont dat (nog) niet.
@@ -1032,7 +1032,7 @@ Scenario: Toegang intrekken
   Then geeft haar volgende verzoek 401
 
 Scenario: Eigenaar ongewijzigd
-  Then heeft de GitHub-login volledige toegang en verloopt hij 8 uur na het laatste gebruik
+  Then heeft de GitHub-login volledige toegang en verloopt hij 30 dagen na het laatste gebruik
   And blijft een bestaande sessie na de deploy geldig
 
 Scenario: Zonder Google-instellingen
