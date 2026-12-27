@@ -273,6 +273,7 @@ describe("news service caching, isolation, and filters", () => {
     ];
     const service = makeService({
       sources,
+      now: () => Date.parse("2026-11-23T12:00:00.000Z"),
       fetchXml: vi.fn(async (itemSource) => {
         if (itemSource.id === "rtbf") throw new Error("unavailable");
         return rssFeed([rssItem()]);
@@ -318,6 +319,7 @@ describe("news service caching, isolation, and filters", () => {
     ];
     const service = makeService({
       sources,
+      now: () => Date.parse("2026-11-23T12:00:00.000Z"),
       fetchXml: async (itemSource) => itemSource.id === "french"
         ? `<rss><channel><language>fr-FR</language>${rssItem({ link: "https://example.com/fr" })}</channel></rss>`
         : rssFeed([rssItem({ link: "https://example.com/unknown" })]),

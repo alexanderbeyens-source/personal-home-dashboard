@@ -12,6 +12,8 @@ import { loadNbaData, loadNbaPlayers, mapSportsEvents } from "./data.js";
 import { createEconomicLoaders, createEconomicsService, isXetraTradingTime } from "./economics.js";
 import { createNewsService, isAllowedFeedContentType } from "./news.js";
 import { INTERVALS_API, createHealthService, healthConfigFromEnv } from "./health.js";
+import { createGarminClient, garminConfigFromEnv } from "./garmin.js";
+import { createGarminService } from "./garmin-service.js";
 import { DUOLINGO_API, createDuolingoService, duolingoConfigFromEnv } from "./duolingo.js";
 import { createImieHistoryService } from "./imie-history.js";
 import { calendarsFromEnv, createCalendarService, isCalendarConfigured } from "./calendar.js";
@@ -666,6 +668,19 @@ const healthService = createHealthService({
   },
 });
 
+// Garmin Connect Personal API: the key and the 24-hour token only go to Garmin's own host and
+// are never logged or returned. One service per process, so the token and data are reused.
+let garminService = null;
+function getGarminService() {
+  const config = garminConfigFromEnv(process.env);
+  if (!config) throw notConfigured();
+  garminService ??= createGarminService({
+    client: createGarminClient(config),
+    onError: (part, error) => logFetchFailure("Garmin", part, error),
+  });
+  return garminService;
+}
+
 // Duolingo's unofficial public profile endpoint: only the username goes out, no credentials.
 const duolingoService = createDuolingoService({
   getJson: async (username) => {
@@ -707,13 +722,14 @@ const smartcarService = createSmartcarService({
 });
 const verifySmartcarState = createStateVerifier();
 
+function notConfigured() {
+  return Object.assign(new Error("Deze koppeling is niet geconfigureerd op de server."), { status: 503, code: "not_configured" });
+}
+
 function requireConfig(keys) {
   const missing = keys.filter((key) => !process.env[key]);
   if (missing.length) {
-    const error = new Error("Deze koppeling is niet geconfigureerd op de server.");
-    error.status = 503;
-    error.code = "not_configured";
-    throw error;
+    throw notConfigured();
   }
 }
 
@@ -975,6 +991,10 @@ async function routeApiUncached(url) {
     return healthService.get({ athleteId: config.athleteId, refresh: url.searchParams.get("refresh") === "1" });
   }
 
+  if (url.pathname === "/api/garmin") {
+    return getGarminService().get({ refresh: url.searchParams.get("refresh") === "1" });
+  }
+
   if (url.pathname === "/api/books") {
     requireBooksConfig();
     return booksService.get({ refresh: url.searchParams.get("refresh") === "1" });
@@ -1166,6 +1186,10 @@ function sendApiError(response, pathname, error) {
     // Fixed explanation per reason (server/smartcar.js), never upstream text.
     logFetchFailure("API request", pathname, error);
     return sendJson(response, status, { error: error.message, code: "vehicle_unavailable" });
+  }
+  if (error.code === "garmin_unavailable") {
+    // Fixed explanation (server/garmin-service.js), already logged there per failed request.
+    return sendJson(response, status, { error: error.message, code: "garmin_unavailable" });
   }
   if (error.code === "invalid_config") {
     // Messages of configuration errors are fixed text (plus a calendar number) and never
