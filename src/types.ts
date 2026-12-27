@@ -427,6 +427,18 @@ export interface HealthData {
   sourceUrl: string;
 }
 
+/** GET /api/garmin (server/garmin-service.js). null = Garmin gave no value; activities null = not loaded. */
+export interface GarminData {
+  today: string;
+  sleep: { date: string; seconds: number; deepSeconds: number | null; lightSeconds: number | null; remSeconds: number | null; awakeSeconds: number | null } | null;
+  bodyBattery: { date: string; value: number; highest: number | null; lowest: number | null } | null;
+  steps: { date: string; value: number; goal: number | null } | null;
+  activities: HealthActivity[] | null;
+  warnings: { source: string; message: string }[];
+  stale: boolean;
+  updatedAt: string;
+}
+
 export type ImieRange = "1d" | "5d" | "1m" | "3m" | "6m" | "ytd" | "1y" | "3y" | "5y" | "10y";
 
 export interface ImieHistory {

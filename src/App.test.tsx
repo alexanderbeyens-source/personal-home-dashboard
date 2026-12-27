@@ -621,6 +621,62 @@ describe("Health widget", () => {
   });
 });
 
+describe("Garmin widget", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+  const garmin = (overrides: Record<string, unknown> = {}) => ({
+    today: "2026-01-02",
+    sleep: { date: "2026-01-02", seconds: 25260, deepSeconds: 3600, lightSeconds: null, remSeconds: 5400, awakeSeconds: null },
+    bodyBattery: { date: "2026-01-02", value: 61, highest: 88, lowest: null },
+    steps: { date: "2026-01-01", value: 0, goal: 8000 },
+    activities: [{ id: "1", name: "Avondsessie", type: "strength_training", start: "2026-01-01T19:10:00", movingSeconds: 3599, distanceMeters: null, averageHr: 110, calories: null, trainingLoad: null }],
+    warnings: [],
+    stale: false,
+    updatedAt: "2026-01-02T10:00:00Z",
+    ...overrides,
+  });
+  const openPanel = async () => (await screen.findByRole("heading", { name: "Garmin" })).closest("section") as HTMLElement;
+
+  it("shows sleep, Body Battery, steps and activities", async () => {
+    mockApi({ "/api/garmin": () => jsonResponse(garmin()) });
+    render(<App />);
+    const panel = await openPanel();
+    expect(await within(panel).findByText("7 u 01")).toBeTruthy();
+    expect(within(panel).getByText("vandaag · diep 1 u 00 · REM 1 u 30")).toBeTruthy();
+    expect(within(panel).getByText("vandaag · hoogste 88")).toBeTruthy();
+    expect(within(panel).getByText("gisteren · doel 8.000")).toBeTruthy();
+    expect(within(panel).getByText("Krachttraining · 1 u 00 · gem. 110 bpm")).toBeTruthy();
+  });
+
+  it("says what is missing and why, without zeros", async () => {
+    mockApi({ "/api/garmin": () => jsonResponse(garmin({ sleep: null, bodyBattery: null, steps: null, activities: null, warnings: [{ source: "Slaap", message: "Garmin is tijdelijk niet beschikbaar." }] })) });
+    render(<App />);
+    const panel = await openPanel();
+    expect(await within(panel).findAllByText("Niet beschikbaar")).toHaveLength(4);
+    expect(within(panel).getByText(/Garmin is tijdelijk niet beschikbaar/)).toBeTruthy();
+    expect(within(panel).queryByText("0")).toBeNull();
+  });
+
+  it("says when Garmin has no sleep for last night yet", async () => {
+    mockApi({ "/api/garmin": () => jsonResponse(garmin({ sleep: null })) });
+    render(<App />);
+    expect(await within(await openPanel()).findByText("Nog geen slaap van vannacht")).toBeTruthy();
+  });
+
+  it("explains an expired key and a missing key", async () => {
+    mockApi({ "/api/garmin": () => jsonResponse({ error: "Je Garmin-sleutel is verlopen of ongeldig.", code: "garmin_unavailable" }, 502) });
+    render(<App />);
+    expect(await within(await openPanel()).findByText("Je Garmin-sleutel is verlopen of ongeldig.")).toBeTruthy();
+    cleanup();
+    mockApi({ "/api/garmin": () => jsonResponse(notConfigured, 503) });
+    render(<App />);
+    expect(await within(await openPanel()).findByText(/persoonlijke API-sleutel/)).toBeTruthy();
+  });
+});
+
 describe("Duolingo widget", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {
