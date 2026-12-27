@@ -694,6 +694,23 @@ describe("Garmin widget", () => {
     window.localStorage.clear();
   });
 
+  it("explains one Garmin problem once, not again for the extra values", async () => {
+    window.localStorage.clear();
+    const message = "Garmin geeft Northstar nu geen toegangstoken.";
+    const items = { hrv: null, vo2Max: null, fitnessAge: null, weight: null };
+    const extra = () => jsonResponse({ today: "2026-01-02", items, warnings: [{ source: "Garmin", message }], usedToday: 0, maxPerDay: 4, nextFrom: "17:00" });
+    mockApi({ "/api/garmin": () => jsonResponse({ error: message, code: "garmin_unavailable" }, 502), "/api/garmin/extra": extra });
+    render(<App />);
+    const panel = await openPanel();
+    expect(await within(panel).findByText("Herstel en lichaam")).toBeTruthy();
+    expect(panel.querySelector(".panel-alert")?.textContent).toContain(message);
+    expect(panel.querySelector(".notice-list")).toBeNull();
+    cleanup();
+    mockApi({ "/api/garmin": () => jsonResponse(garmin()), "/api/garmin/extra": extra });
+    render(<App />);
+    await waitFor(async () => expect((await openPanel()).querySelector(".notice-list")?.textContent).toContain(message));
+  });
+
   it("says when Garmin has no sleep for last night yet", async () => {
     mockApi({ "/api/garmin": () => jsonResponse(garmin({ sleep: null })) });
     render(<App />);

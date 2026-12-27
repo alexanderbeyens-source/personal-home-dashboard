@@ -220,19 +220,30 @@ export function moment(time, currentTime) {
 
 const KEY_MESSAGE = "Je Garmin-sleutel is verlopen of ongeldig. Maak een nieuwe in Garmin Connect en vervang GARMIN_API_KEY op de server.";
 
+const COUNTER_MESSAGE = "Northstar kon niet nagaan hoe vaak er al is opgehaald, en vraagt daarom niets op.";
+
+function codeOf(error) {
+  if (error?.tokenFailure && !["key_rejected", "rate_limited", "counter_unavailable"].includes(error.code)) return "token_unavailable";
+  return error?.code ?? null;
+}
+
 // Fixed texts per kind of failure; never upstream text.
 function explain(code, retryAt, currentTime) {
   if (code === "key_rejected") return KEY_MESSAGE;
   if (code === "rate_limited") return `De limiet van Garmin is bereikt. Northstar vraagt niets meer op tot ${moment(retryAt, currentTime)}.`;
   if (code === "forbidden") return "Garmin geeft geen toegang tot deze gegevens.";
+  if (code === "token_unavailable") return `Garmin geeft Northstar nu geen toegangstoken. Dit is een bekend probleem bij servers zoals Render. Volgende poging vanaf ${moment(retryAt, currentTime)}.`;
+  if (code === "counter_unavailable") return COUNTER_MESSAGE;
   return `Garmin is tijdelijk niet beschikbaar. Opnieuw proberen kan vanaf ${moment(retryAt, currentTime)}.`;
 }
 
-function waitAfter(error) {
+function waitAfter(error, time) {
+  // The client's token budget can ask for a longer wait.
+  const budget = error?.retryAt ? error.retryAt - time : 0;
   if (error?.code === "rate_limited") {
-    return Math.min(MAX_LIMIT_WAIT_MS, Math.max(LIMIT_WAIT_MS, (error.retryAfterSeconds ?? 0) * 1000));
+    return Math.max(budget, Math.min(MAX_LIMIT_WAIT_MS, Math.max(LIMIT_WAIT_MS, (error.retryAfterSeconds ?? 0) * 1000)));
   }
-  return RETRY_MS;
+  return Math.max(RETRY_MS, budget);
 }
 
 /* ---------- Service ---------- */
@@ -282,8 +293,14 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
     return restored;
   }
 
+  // "token" in the logs always means an answer from Garmin itself.
+  function logTokenFailure(error) {
+    if (error?.code === "counter_unavailable") onError("ledger", error);
+    else if (!error?.notRequested) onError("token", error);
+  }
+
   async function limitReached(error) {
-    blockedUntil = Math.max(blockedUntil, now() + waitAfter(error));
+    blockedUntil = Math.max(blockedUntil, now() + waitAfter(error, now()));
     try {
       await ledger.update((state) => (state.waitUntil >= blockedUntil ? null : { ...state, waitUntil: blockedUntil }));
     } catch (failure) {
@@ -312,13 +329,13 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
         }
       }));
     } catch (error) {
-      for (const id of Object.keys(PARTS)) parts[id].error = { code: error?.code ?? null };
+      for (const id of Object.keys(PARTS)) parts[id].error = { code: codeOf(error) };
       failures.push(error);
-      onError("token", error);
+      logTokenFailure(error);
     }
-    nextAttempt = now() + (failures.length ? Math.max(...failures.map(waitAfter)) : TTL_MS);
+    nextAttempt = now() + (failures.length ? Math.max(...failures.map((error) => waitAfter(error, now()))) : TTL_MS);
     const limits = failures.filter((error) => error?.code === "rate_limited");
-    if (limits.length) await limitReached(limits.sort((first, second) => waitAfter(second) - waitAfter(first))[0]);
+    if (limits.length) await limitReached(limits.sort((first, second) => waitAfter(second, now()) - waitAfter(first, now()))[0]);
   }
 
   async function get({ refresh = false } = {}) {
@@ -362,6 +379,7 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
   const extra = Object.fromEntries(Object.keys(EXTRA_PARTS).map((id) => [id, null]));
   let extraWarnings = [];
   let extraInFlight = null;
+  let tokenRetryAt = 0;
 
   const sameDay = (first, second) => localDate(first, GARMIN_TIMEZONE) === localDate(second, GARMIN_TIMEZONE);
 
@@ -380,15 +398,29 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
     if (time < blockedUntil) return;
     let reserved;
     try {
+      // Without a token no round starts, so none is counted either.
+      if (time < allowedFrom((await ledger.read()).rounds, time)) return;
+      try {
+        await client.tokenExpiresAt();
+        tokenRetryAt = 0;
+      } catch (error) {
+        logTokenFailure(error);
+        if (error?.code === "rate_limited") await limitReached(error);
+        tokenRetryAt = time + waitAfter(error, time);
+        // "Garmin": the same cause as for the standard data, so the page can show it once.
+        extraWarnings = [{ source: "Garmin", message: explain(codeOf(error), Math.max(tokenRetryAt, blockedUntil), time) }];
+        return;
+      }
       // Counted before asking, so a failed round or a restart can never lead to more requests.
-      reserved = await ledger.update(({ rounds, waitUntil }) => {
+      reserved = await ledger.update((state) => {
+        const { rounds, waitUntil } = state;
         if (time < waitUntil || time < allowedFrom(rounds, time)) return null;
         const kept = rounds.filter((round) => sameDay(round, time) || time - round < EXTRA_GAP_MS);
-        return { rounds: [...kept, time], waitUntil };
+        return { ...state, rounds: [...kept, time] };
       });
     } catch (error) {
       onError("ledger", error);
-      extraWarnings = [{ source: "Teller", message: "Northstar kon niet nagaan hoe vaak er vandaag al is opgehaald, en vraagt daarom niets op." }];
+      extraWarnings = [{ source: "Teller", message: COUNTER_MESSAGE }];
       return;
     }
     if (!reserved) return;
@@ -420,7 +452,7 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
     await extraInFlight;
     const time = now();
     const { rounds } = await ledger.read().catch(() => ({ rounds: null }));
-    const nextAt = rounds ? Math.max(allowedFrom(rounds, time), blockedUntil) : null;
+    const nextAt = rounds ? Math.max(allowedFrom(rounds, time), blockedUntil, tokenRetryAt) : null;
     return {
       today: localDate(time, GARMIN_TIMEZONE),
       items: { ...extra },

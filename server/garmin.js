@@ -4,13 +4,15 @@
 //   https://github.com/garmin/connect-personal-api-python
 //
 // The API key is only sent to the token endpoint and the 24-hour token only to the same fixed
-// host. Both stay in memory; neither they nor response bodies ever end up in an error.
+// host. The token is only kept outside memory encrypted (garmin-token-store.js); neither they nor response bodies ever end up in an error.
 import { upstreamError } from "./fetch-errors.js";
 
 export const GARMIN_API = "https://personal.connectapi.garmin.com";
 const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
 // Same window as Garmin's own client: a token with less than an hour left is replaced.
 const TOKEN_REFRESH_WINDOW_MS = 60 * 60 * 1000;
+// A rejected key stays rejected: it only changes with a restart of the server.
+const KEY_REJECTED_WAIT_MS = 6 * 60 * 60 * 1000;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
@@ -58,6 +60,19 @@ export function retryAfterSeconds(value, now) {
   return Number.isNaN(date) ? null : Math.max(0, Math.ceil((date - now) / 1000));
 }
 
+// The token endpoint also gives the waiting time in its body; -1 means blocked without an end.
+function limitSeconds({ retryAfter, body }, now) {
+  const seconds = retryAfterSeconds(retryAfter, now);
+  if (seconds !== null) return seconds;
+  try {
+    const { retryInSeconds } = JSON.parse(body.toString("utf8"));
+    if (Number.isFinite(retryInSeconds)) return retryInSeconds < 0 ? 24 * 60 * 60 : Math.ceil(retryInSeconds);
+  } catch {
+    // No usable body: the caller has a default waiting time.
+  }
+  return null;
+}
+
 // One request to Garmin's fixed host: no redirects, a time limit and a size limit.
 export function createGarminRequest({ fetch = globalThis.fetch } = {}) {
   return async ({ method, path, headers, maxBytes }) => {
@@ -78,9 +93,15 @@ export function createGarminRequest({ fetch = globalThis.fetch } = {}) {
   };
 }
 
-// Never retries by itself: every failure goes straight to the caller.
-export function createGarminClient({ apiKey, request = createGarminRequest(), now = () => Date.now() }) {
+// Never retries by itself: every failure goes straight to the caller. With `tokenStore` the token
+// survives a restart, and `tokenBudget` decides whether a new one may be requested. An error from
+// getting a token has `tokenFailure: true`, and `retryAt` when the budget gives a next moment.
+export function createGarminClient({
+  apiKey, request = createGarminRequest(), now = () => Date.now(), tokenStore = null, tokenBudget = null, onStoreError = () => {},
+}) {
   let token = null;
+  let refused = null;
+  let keyRejectedAt = null;
   let tokenInFlight = null;
 
   function check(result, rejectedCode) {
@@ -89,7 +110,7 @@ export function createGarminClient({ apiKey, request = createGarminRequest(), no
     if (status === 401) throw garminError(rejectedCode, status);
     if (status === 403) throw garminError(rejectedCode === "key_rejected" ? rejectedCode : "forbidden", status);
     if (status === 429) {
-      throw garminError("rate_limited", status, { retryAfterSeconds: retryAfterSeconds(result.retryAfter, now()) });
+      throw garminError("rate_limited", status, { retryAfterSeconds: limitSeconds(result, now()) });
     }
     throw garminError("unavailable", status);
   }
@@ -105,9 +126,63 @@ export function createGarminClient({ apiKey, request = createGarminRequest(), no
     return { value, expiresAt: tokenExpiry(value) };
   }
 
+  const usable = (candidate) => candidate.expiresAt - now() > TOKEN_REFRESH_WINDOW_MS;
+
+  async function storedToken() {
+    try {
+      const value = await tokenStore?.load();
+      if (!value || value === refused) return null;
+      const stored = { value, expiresAt: tokenExpiry(value) };
+      return usable(stored) ? stored : null;
+    } catch (error) {
+      onStoreError(error);
+      return null;
+    }
+  }
+
+  async function newToken() {
+    const stored = await storedToken();
+    if (stored) return stored;
+    if (keyRejectedAt !== null && now() - keyRejectedAt < KEY_REJECTED_WAIT_MS) {
+      throw garminError("key_rejected", 401, { tokenFailure: true, notRequested: true });
+    }
+    let retryAt;
+    try {
+      retryAt = (await tokenBudget?.reserve())?.retryAt;
+    } catch (error) {
+      throw Object.assign(error, { tokenFailure: true, notRequested: true });
+    }
+    const release = async () => {
+      try {
+        await tokenBudget?.release();
+      } catch (error) {
+        onStoreError(error);
+      }
+    };
+    let fresh;
+    try {
+      fresh = await requestToken();
+    } catch (error) {
+      if (error?.code === "key_rejected") {
+        // A replaced key may be tried at once after the restart.
+        keyRejectedAt = now();
+        await release();
+        retryAt = undefined;
+      }
+      throw Object.assign(error, { tokenFailure: true, ...(retryAt ? { retryAt } : {}) });
+    }
+    await release();
+    try {
+      await tokenStore?.save(fresh.value);
+    } catch (error) {
+      onStoreError(error);
+    }
+    return fresh;
+  }
+
   async function getToken() {
-    if (token && token.expiresAt - now() > TOKEN_REFRESH_WINDOW_MS) return token;
-    tokenInFlight ??= requestToken().finally(() => { tokenInFlight = null; });
+    if (token && usable(token)) return token;
+    tokenInFlight ??= newToken().finally(() => { tokenInFlight = null; });
     token = await tokenInFlight;
     return token;
   }
@@ -118,7 +193,10 @@ export function createGarminClient({ apiKey, request = createGarminRequest(), no
       method: "GET", path, headers: { accept, authorization: `Bearer ${current.value}` }, maxBytes,
     });
     // A revoked token is dropped, so the next call (not this one) asks for a new one.
-    if (result.status === 401 && token === current) token = null;
+    if (result.status === 401 && token === current) {
+      token = null;
+      refused = current.value;
+    }
     return check(result, "token_rejected").body;
   }
 
