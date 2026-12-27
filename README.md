@@ -79,11 +79,29 @@ The tab Fitness (`/fitness`) is a workout log for the gym, made for the phone: s
 
 ## Health data (Garmin via intervals.icu)
 
-Garmin's official Health API is only available to businesses, and Apple Health has no web API, so Northstar reads Garmin data through [intervals.icu](https://intervals.icu/) (free), which syncs with Garmin Connect.
+Garmin's official Health API is only available to businesses (for your own account there is now the Personal API, see below), and Apple Health has no web API, so Northstar reads Garmin data through [intervals.icu](https://intervals.icu/) (free), which syncs with Garmin Connect.
 
 - Data: per day sleep duration, sleep score, resting heart rate, HRV and steps for the last 14 days (`/api/v1/athlete/{id}/wellness`), plus the latest activities of the last 30 days (`/activities`). Field names follow intervals.icu's OpenAPI spec. Values that are missing or zero are shown as "niet beschikbaar", never as 0. Cached 30 minutes with last-known-good fallback; if one of the two calls fails, the other still shows.
 - Setup: create an intervals.icu account, connect Garmin in its settings with wellness sync enabled, create an API key under *Settings → Developer settings*, and set `INTERVALS_ATHLETE_ID` (e.g. `i12345`) and `INTERVALS_API_KEY` in Render. The key is sent only to intervals.icu (HTTP basic auth, username `API_KEY`) and never reaches the browser. If only some wellness fields arrive, reconnecting Garmin in intervals.icu usually helps.
 - Apple Health was evaluated and not implemented: it would need a paid forwarding app on the iPhone plus persistent storage, which Northstar does not have.
+
+## Garmin Connect Personal API (test script)
+
+Garmin's official, free [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api) gives read access to your own account. For now there is only a test script that shows what your account returns; the dashboard does not use it yet. `server/garmin.js` holds the client: the key goes only to Garmin's token endpoint, the 24-hour token is reused and stays in memory, and nothing is retried automatically.
+
+1. **Create the key:** sign in to Garmin Connect on the web, open [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken), choose *Create Key* and an expiry (30, 90, 180 days or one year). It is shown only once.
+2. **Codespaces:** GitHub → *Settings* → *Codespaces* → *Secrets* → *New secret*, name `GARMIN_API_KEY`, with access to this repository. Stop and start the Codespace afterwards.
+3. **Render** (only needed once the dashboard uses it): service `northstar-dashboard` → *Environment* → add `GARMIN_API_KEY`, then save and deploy.
+
+```sh
+npm ci
+npm install --no-save @garmin/fitsdk        # Garmin's free FIT reader, only for the separate strength sets
+node scripts/garmin-test.js                 # shows your data in the terminal
+node scripts/garmin-test.js --zonder-waarden  # only what is available, safe to share
+node scripts/garmin-test.js --activiteit <id> # a specific strength activity
+```
+
+The output is health data: this repository is public, so never commit it or paste it in an issue or pull request. The script writes no files.
 
 ## Duolingo (unofficial public profile)
 
