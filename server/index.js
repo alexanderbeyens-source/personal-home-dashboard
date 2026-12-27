@@ -13,8 +13,9 @@ import { createEconomicLoaders, createEconomicsService, isXetraTradingTime } fro
 import { createNewsService, isAllowedFeedContentType } from "./news.js";
 import { INTERVALS_API, createHealthService, healthConfigFromEnv } from "./health.js";
 import { createGarminClient, garminConfigFromEnv } from "./garmin.js";
-import { LEDGER_PATH, createGarminLedger } from "./garmin-ledger.js";
+import { LEDGER_PATH, createGarminLedger, createTokenBudget } from "./garmin-ledger.js";
 import { createGarminService } from "./garmin-service.js";
+import { TOKEN_STORE_PATH, createGarminTokenStore } from "./garmin-token-store.js";
 import { DUOLINGO_API, createDuolingoService, duolingoConfigFromEnv } from "./duolingo.js";
 import { createImieHistoryService } from "./imie-history.js";
 import { calendarsFromEnv, createCalendarService, isCalendarConfigured } from "./calendar.js";
@@ -675,14 +676,22 @@ let garminService = null;
 function getGarminService() {
   const config = garminConfigFromEnv(process.env);
   if (!config) throw notConfigured();
-  garminService ??= createGarminService({
-    client: createGarminClient(config),
-    // Only times of requests, no health data; same token rules as taken.json.
-    ledger: createGarminLedger({
-      github: takenConfigFromEnv(process.env)
-        ? (method, body) => githubDataApi(requireTakenConfig(), method, `contents/${LEDGER_PATH}`, body, 256 * 1024)
-        : null,
+  if (garminService) return garminService;
+  // Same token rules as taken.json. Only times of requests and Garmin's encrypted token are stored,
+  // no health data.
+  const file = (path) => (takenConfigFromEnv(process.env)
+    ? (method, body) => githubDataApi(requireTakenConfig(), method, `contents/${path}`, body, 256 * 1024)
+    : null);
+  const ledger = createGarminLedger({ github: file(LEDGER_PATH) });
+  const tokenFile = file(TOKEN_STORE_PATH);
+  garminService = createGarminService({
+    client: createGarminClient({
+      ...config,
+      tokenBudget: createTokenBudget({ ledger }),
+      tokenStore: tokenFile ? createGarminTokenStore({ apiKey: config.apiKey, github: tokenFile }) : null,
+      onStoreError: (error) => logFetchFailure("Garmin", "token-store", error),
     }),
+    ledger,
     onError: (part, error) => logFetchFailure("Garmin", part, error),
   });
   return garminService;

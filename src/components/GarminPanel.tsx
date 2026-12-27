@@ -109,7 +109,7 @@ type Item<Id extends keyof GarminExtraResults> = GarminExtraResults[Id];
 const emptyText = (item: Item<keyof GarminExtraResults>) => (item ? "Geen waarde in Garmin" : "Nog niet opgehaald");
 const signed = (value: number) => `${value > 0 ? "+" : ""}${formatNumber(value, 1)}`;
 
-function Extra({ items, resource }: { items: GarminExtraResults; resource: LiveResource<GarminExtraData> }) {
+function Extra({ items, resource, explained }: { items: GarminExtraResults; resource: LiveResource<GarminExtraData>; explained: boolean }) {
   const { data, error } = resource;
   const today = data?.today ?? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Brussels" }).format(new Date());
   const hrv = items.hrv?.value ?? null;
@@ -119,7 +119,8 @@ function Extra({ items, resource }: { items: GarminExtraResults; resource: LiveR
   const weight = items.weight?.value ?? null;
   const fetched = Object.values(items).flatMap((item) => (item ? [item.fetchedAt] : [])).sort();
   const part = (label: string, value: number | null, unit: string) => (value !== null ? `${label} ${formatNumber(value, 1)}${unit}` : null);
-  const notices = data?.warnings ?? (error ? [{ source: "Herstel en lichaam", message: error }] : []);
+  // A problem with Garmin as a whole is already explained at the top of the card.
+  const notices = data?.warnings.filter(({ source }) => !(explained && source === "Garmin")) ?? (error ? [{ source: "Herstel en lichaam", message: error }] : []);
   return (
     <>
       <h3 className="health-subtitle">Herstel en lichaam</h3>
@@ -208,7 +209,7 @@ export function GarminPanel() {
       ) : resource.loading || !resource.error ? (
         <ResourceState loading={resource.loading} reserve="garmin" empty="Geen Garmin-gegevens beschikbaar." />
       ) : null}
-      {!resource.notConfigured && !resource.loading && hasExtra && <Extra items={items} resource={extra} />}
+      {!resource.notConfigured && !resource.loading && hasExtra && <Extra items={items} resource={extra} explained={Boolean(resource.error) || Boolean(resource.data?.warnings.some(({ source }) => source === "Garmin"))} />}
     </Panel>
   );
 }
