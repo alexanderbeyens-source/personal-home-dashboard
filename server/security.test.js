@@ -102,6 +102,7 @@ describe("protected API routes", () => {
       "/api/taken/stream",
       "/api/fitness",
       "/api/garmin",
+      "/api/garmin/extra",
       "/api/smartcar/connect",
       "/api/smartcar/callback?state=x&user_id=y",
     ]) {
@@ -145,7 +146,7 @@ describe("protected API routes", () => {
     });
     const headers = { cookie: `${sessionCookieName}=${sessionToken}` };
 
-    for (const route of ["/api/calendar", "/api/home-assistant", "/api/taken", "/api/taken/stream", "/api/fitness", "/api/health", "/api/garmin", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
+    for (const route of ["/api/calendar", "/api/home-assistant", "/api/taken", "/api/taken/stream", "/api/fitness", "/api/health", "/api/garmin", "/api/garmin/extra", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
       const response = await fetch(`${server.baseUrl}${route}`, { headers });
       expect(response.status).toBe(503);
       const body = await response.json();

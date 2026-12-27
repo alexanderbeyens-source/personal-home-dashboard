@@ -143,6 +143,11 @@ export function createGarminClient({ apiKey, request = createGarminRequest(), no
     sleep: (date) => getJson("/sleep-service/sleep/dailySleep", { date }),
     // Steps and Body Battery together, one entry per day in `data`.
     dailySummaries: (startDate, endDate) => getJson("/usersummary-service/v2/dailysummaries", { startDate, endDate }),
+    // HRV, VO2max, fitness age and weight: rationed in garmin-service.js.
+    hrvSummaries: (startDate, endDate) => getJson(`/hrv-service/hrv/daily/${startDate}/${endDate}`),
+    vo2Max: (startDate, endDate) => getJson(`/metrics-service/metrics/maxmet/daily/${startDate}/${endDate}`),
+    fitnessAge: (date) => getJson(`/fitnessage-service/fitnessage/v2/${date}`),
+    weight: (startDate, endDate) => getJson(`/weight-service/weight/range/${startDate}/${endDate}`),
     activities: ({ start = 0, limit = 5 } = {}) =>
       getJson("/activitylist-service/activities/search/activities", { start, limit }),
     activity: async (id) => getJson(`/activity-service/activity/${activityId(id)}`),

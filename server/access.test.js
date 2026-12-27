@@ -45,6 +45,7 @@ describe("mayUse", () => {
     ["GET", "/api/smartcar/connect"],
     ["GET", "/api/health"],
     ["GET", "/api/garmin"],
+    ["GET", "/api/garmin/extra"],
     ["GET", "/api/weather"],
     ["GET", "/api/receptenx"],
     ["DELETE", "/api/recepten"],

@@ -632,7 +632,11 @@ describe("Garmin widget", () => {
     sleep: { date: "2026-01-02", seconds: 25260, deepSeconds: 3600, lightSeconds: null, remSeconds: 5400, awakeSeconds: null },
     bodyBattery: { date: "2026-01-02", value: 61, highest: 88, lowest: null },
     steps: { date: "2026-01-01", value: 0, goal: 8000 },
-    activities: [{ id: "1", name: "Avondsessie", type: "strength_training", start: "2026-01-01T19:10:00", movingSeconds: 3599, distanceMeters: null, averageHr: 110, calories: null, trainingLoad: null }],
+    activities: [{ id: "1", name: "Avondsessie", type: "strength_training", start: "2026-01-01T19:10:00", movingSeconds: 3599, distanceMeters: null, averageHr: 110, calories: null, trainingLoad: null, exercises: [{ name: "Barbell bench press", sets: 3, reps: 24, maxKg: 62.5, volumeKg: 1400 }] }],
+    tonight: { needMinutes: 480, bedtimeFrom: "22:30", bedtimeTo: "23:15" },
+    restingHr: { date: "2026-01-02", value: 51 },
+    stress: { date: "2026-01-02", value: 31, level: "balanced" },
+    intensity: { minutes: 90, goal: 150 },
     warnings: [],
     stale: false,
     updatedAt: "2026-01-02T10:00:00Z",
@@ -652,12 +656,42 @@ describe("Garmin widget", () => {
   });
 
   it("says what is missing and why, without zeros", async () => {
-    mockApi({ "/api/garmin": () => jsonResponse(garmin({ sleep: null, bodyBattery: null, steps: null, activities: null, warnings: [{ source: "Slaap", message: "Garmin is tijdelijk niet beschikbaar." }] })) });
+    mockApi({ "/api/garmin": () => jsonResponse(garmin({ sleep: null, tonight: null, bodyBattery: null, steps: null, stress: null, restingHr: null, intensity: null, activities: null, warnings: [{ source: "Slaap", message: "Garmin is tijdelijk niet beschikbaar." }] })) });
     render(<App />);
     const panel = await openPanel();
-    expect(await within(panel).findAllByText("Niet beschikbaar")).toHaveLength(4);
+    expect(await within(panel).findAllByText("Niet beschikbaar")).toHaveLength(7);
     expect(within(panel).getByText(/Garmin is tijdelijk niet beschikbaar/)).toBeTruthy();
     expect(within(panel).queryByText("0")).toBeNull();
+  });
+
+  it("shows bedtime, stress, resting heart rate, intensity and strength totals", async () => {
+    mockApi({ "/api/garmin": () => jsonResponse(garmin()) });
+    render(<App />);
+    const panel = await openPanel();
+    expect(await within(panel).findByText("komende nacht · slaapbehoefte 8 u 00")).toBeTruthy();
+    expect(within(panel).getByText("vandaag · gemiddeld · in balans")).toBeTruthy();
+    expect(within(panel).getByText("sinds maandag · weekdoel 150")).toBeTruthy();
+    expect(within(panel).getByText("51")).toBeTruthy();
+    expect(within(panel).getByText("3 sets · 24 reps · max. 62,5 kg · volume 1.400 kg")).toBeTruthy();
+  });
+
+  it("keeps the rationed values on this device when the server has forgotten them", async () => {
+    window.localStorage.clear();
+    const none = { hrv: null, vo2Max: null, fitnessAge: null, weight: null };
+    const extra = (items: object, warnings: object[] = []) => () => jsonResponse({ today: "2026-01-02", items: { ...none, ...items }, warnings, usedToday: 1, maxPerDay: 4, nextFrom: "12:00" });
+    const hrv = { value: { date: "2026-01-02", lastNight: 55, weekly: 52, normalLow: 45, normalHigh: 60, status: "BALANCED" }, fetchedAt: "2026-01-02T10:00:00.000Z" };
+    mockApi({ "/api/garmin": () => jsonResponse(garmin()), "/api/garmin/extra": extra({ hrv, vo2Max: { value: null, fetchedAt: hrv.fetchedAt } }) });
+    render(<App />);
+    expect(await within(await openPanel()).findByText("vandaag · in balans · gem. 7 d 52 · normaal 45–60")).toBeTruthy();
+    cleanup();
+    mockApi({ "/api/garmin": () => jsonResponse({ error: "De limiet van Garmin is bereikt.", code: "garmin_unavailable" }, 502), "/api/garmin/extra": extra({}) });
+    render(<App />);
+    const panel = await openPanel();
+    expect(await within(panel).findByText("vandaag · in balans · gem. 7 d 52 · normaal 45–60")).toBeTruthy();
+    expect(within(panel).getByText("Geen waarde in Garmin")).toBeTruthy();
+    expect(within(panel).getAllByText("Nog niet opgehaald")).toHaveLength(2);
+    expect(await within(panel).findByText(/vandaag 1 van 4 keer ververst · opnieuw vanaf 12:00/)).toBeTruthy();
+    window.localStorage.clear();
   });
 
   it("says when Garmin has no sleep for last night yet", async () => {

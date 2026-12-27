@@ -76,6 +76,26 @@ export function ActivityList({ activities }: { activities: HealthActivity[] }) {
             <span className="activity-body">
               <strong>{activity.name ?? type}</strong>
               <small>{[activity.name ? type : null, ...facts].filter(Boolean).join(" · ")}</small>
+              {activity.exercises && activity.exercises.length > 0 && (
+                <details className="activity-exercises">
+                  <summary>{activity.exercises.length === 1 ? "1 oefening" : `${activity.exercises.length} oefeningen`}</summary>
+                  <ul>
+                    {activity.exercises.map((exercise, index) => (
+                      <li key={index}>
+                        <strong>{exercise.name}</strong>
+                        <small>
+                          {[
+                            exercise.sets !== null ? `${exercise.sets} ${exercise.sets === 1 ? "set" : "sets"}` : null,
+                            exercise.reps !== null ? `${formatNumber(exercise.reps, 0)} reps` : null,
+                            exercise.maxKg !== null ? `max. ${formatNumber(exercise.maxKg, 1)} kg` : null,
+                            exercise.volumeKg !== null ? `volume ${formatNumber(exercise.volumeKg, 0)} kg` : null,
+                          ].filter(Boolean).join(" · ")}
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </span>
           </li>
         );
