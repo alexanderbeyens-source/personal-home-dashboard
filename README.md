@@ -87,10 +87,12 @@ Garmin's official Health API is only available to businesses (for your own accou
 
 ## Garmin Connect Personal API
 
-Garmin's official, free [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api) gives read access to your own account. The Garmin widget on the overview shows sleep, Body Battery, steps and the latest five activities (`GET /api/garmin`, owner only), next to the intervals.icu widget. `server/garmin.js` holds the client and `server/garmin-service.js` the cache.
+Garmin's official, free [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api) gives read access to your own account. The Garmin widget on the overview shows sleep with the recommended bedtime, Body Battery, steps, stress, resting heart rate, intensity minutes and the latest five activities with totals per strength exercise (`GET /api/garmin`), plus HRV, VO2max, fitness age and weight (`GET /api/garmin/extra`); owner only, next to the intervals.icu widget. `server/garmin.js` holds the client and `server/garmin-service.js` the cache.
 
 - The key goes only to Garmin's token endpoint. The 24-hour token is reused and stays in memory, so after Render Free wakes up a new one is requested.
 - One update is three data calls, cached 30 minutes. The refresh button asks Garmin at most every 5 minutes. A failure is not retried before a waiting time: 5 minutes, or for a rate limit at least 15 minutes or as long as Garmin asks.
+- HRV, VO2max, fitness age and weight need calls of their own. They are fetched together (four calls) at most 4 times a day and at least an hour apart, whatever the refresh button does. A failed round counts too. The times of these rounds, and until when Garmin asked to wait, are kept in `garmin/aanvragen.json` in the private data repository, because Render Free forgets them when it sleeps; no health data goes there. Without a data repository the count only lives in memory.
+- The last HRV, VO2max, fitness age and weight are also kept in the browser of the device that received them, until you sign out. A second device shows them after its own allowed round, or while the server still has them.
 - Missing values are shown as missing, never as 0. When an update fails, the last good data stays visible and is marked as out of date.
 
 A test script shows in detail what your account returns, including strength sets.

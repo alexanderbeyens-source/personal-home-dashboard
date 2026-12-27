@@ -414,6 +414,8 @@ export interface HealthActivity {
   averageHr: number | null;
   calories: number | null;
   trainingLoad: number | null;
+  /** Totals per exercise of a strength session (only /api/garmin). */
+  exercises?: { name: string; sets: number | null; reps: number | null; maxKg: number | null; volumeKg: number | null }[];
 }
 
 export interface HealthData {
@@ -433,10 +435,36 @@ export interface GarminData {
   sleep: { date: string; seconds: number; deepSeconds: number | null; lightSeconds: number | null; remSeconds: number | null; awakeSeconds: number | null } | null;
   bodyBattery: { date: string; value: number; highest: number | null; lowest: number | null } | null;
   steps: { date: string; value: number; goal: number | null } | null;
+  /** Garmin's advice for the coming night. */
+  tonight: { needMinutes: number | null; bedtimeFrom: string | null; bedtimeTo: string | null } | null;
+  restingHr: { date: string; value: number } | null;
+  stress: { date: string; value: number; level: "calm" | "balanced" | "stressful" | "very_stressful" | null } | null;
+  /** This week from Monday; vigorous minutes count twice, as in Garmin Connect. */
+  intensity: { minutes: number; goal: number | null } | null;
   activities: HealthActivity[] | null;
   warnings: { source: string; message: string }[];
   stale: boolean;
   updatedAt: string;
+}
+
+export interface GarminExtraItems {
+  hrv: { date: string; lastNight: number; weekly: number | null; normalLow: number | null; normalHigh: number | null; status: "POOR" | "LOW" | "UNBALANCED" | "BALANCED" | null };
+  vo2Max: { general: { date: string; value: number } | null; cycling: { date: string; value: number } | null };
+  fitnessAge: { value: number; actualAge: number | null; achievable: number | null };
+  weight: { date: string; kg: number; change: { kg: number; since: string } | null; bmi: number | null; fatPercent: number | null; waterPercent: number | null; muscleKg: number | null; boneKg: number | null };
+}
+
+/** An item is null when the server has not fetched it (yet); its value is null when Garmin has none. */
+export type GarminExtraResults = { [Id in keyof GarminExtraItems]: { value: GarminExtraItems[Id] | null; fetchedAt: string } | null };
+
+/** GET /api/garmin/extra: at most `maxPerDay` rounds a day, an hour apart. */
+export interface GarminExtraData {
+  today: string;
+  items: GarminExtraResults;
+  warnings: { source: string; message: string }[];
+  usedToday: number | null;
+  maxPerDay: number;
+  nextFrom: string | null;
 }
 
 export type ImieRange = "1d" | "5d" | "1m" | "3m" | "6m" | "ytd" | "1y" | "3y" | "5y" | "10y";

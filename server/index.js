@@ -13,6 +13,7 @@ import { createEconomicLoaders, createEconomicsService, isXetraTradingTime } fro
 import { createNewsService, isAllowedFeedContentType } from "./news.js";
 import { INTERVALS_API, createHealthService, healthConfigFromEnv } from "./health.js";
 import { createGarminClient, garminConfigFromEnv } from "./garmin.js";
+import { LEDGER_PATH, createGarminLedger } from "./garmin-ledger.js";
 import { createGarminService } from "./garmin-service.js";
 import { DUOLINGO_API, createDuolingoService, duolingoConfigFromEnv } from "./duolingo.js";
 import { createImieHistoryService } from "./imie-history.js";
@@ -676,6 +677,12 @@ function getGarminService() {
   if (!config) throw notConfigured();
   garminService ??= createGarminService({
     client: createGarminClient(config),
+    // Only times of requests, no health data; same token rules as taken.json.
+    ledger: createGarminLedger({
+      github: takenConfigFromEnv(process.env)
+        ? (method, body) => githubDataApi(requireTakenConfig(), method, `contents/${LEDGER_PATH}`, body, 256 * 1024)
+        : null,
+    }),
     onError: (part, error) => logFetchFailure("Garmin", part, error),
   });
   return garminService;
@@ -989,6 +996,10 @@ async function routeApiUncached(url) {
     const config = healthConfigFromEnv(process.env);
     if (!config) requireConfig(["INTERVALS_ATHLETE_ID", "INTERVALS_API_KEY"]);
     return healthService.get({ athleteId: config.athleteId, refresh: url.searchParams.get("refresh") === "1" });
+  }
+
+  if (url.pathname === "/api/garmin/extra") {
+    return getGarminService().getExtra();
   }
 
   if (url.pathname === "/api/garmin") {
