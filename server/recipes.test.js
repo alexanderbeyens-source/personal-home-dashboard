@@ -296,6 +296,20 @@ describe("createRecipesService", () => {
   });
 });
 
+describe("unreadable entries", () => {
+  it("blijven in het bestand staan als er iets anders bewaard wordt", async () => {
+    const fake = fakeGithub([recipe()]);
+    const stored = () => JSON.parse(fake.state.files.get("recepten.json").content.toString("utf8")).recipes;
+    const broken = { id: "kapot", titel: "oud formaat" };
+    fake.state.files.get("recepten.json").content = Buffer.from(JSON.stringify({ version: 1, recipes: [...stored(), broken] }));
+    const service = createRecipesService({ github: fake.github, blob: fake.blob, now: () => NOW, uuid });
+    const value = await service.apply({ type: "add", recipe: recipe({ titel: { waarde: "Soep", herkomst: "handmatig" } }) });
+    expect(value.recipes).toHaveLength(2);
+    expect(stored()).toHaveLength(3);
+    expect(stored()).toContainEqual(broken);
+  });
+});
+
 describe("import files", () => {
   it("vindt de NEVO-tabel in recepten/import/ én in recepten/ zelf", async () => {
     const listing = { import: [{ name: "NEVO2023_8.0.csv", sha: "a".repeat(40), size: 1, type: "file" }], "": [{ name: "NEVO2025_v9.0.csv", sha: "b".repeat(40), size: 1, type: "file" }, { name: "recepten.json", sha: "c".repeat(40), size: 1, type: "file" }] };

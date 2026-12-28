@@ -1,4 +1,5 @@
 import { brusselsDate } from "../shared/taken-herhaling.js";
+import { readEntries } from "./stored-list.js";
 
 // Tab Fitness (docs/fitness.md): sessions, exercises and sets in fitness/fitness.json in the
 // private data repository (northstar-data), the same way as taken/taken.json. The browser sends
@@ -124,18 +125,14 @@ export function validateSet(input) {
   };
 }
 
-export function validateSession(input) {
+/** `rejected` (optional) collects stored sets that do not fit, so a write can keep them. */
+export function validateSession(input, rejected = []) {
   if (!isRecord(input)) throw badRequest("Ongeldige sessie.");
   const start = requiredTime(input.start, "de start");
   const einde = isoTime(input.einde);
-  const sets = [];
-  for (const set of Array.isArray(input.sets) ? input.sets.slice(0, MAX_SETS_PER_SESSION) : []) {
-    try {
-      sets.push(validateSet(set));
-    } catch {
-      // A hand-edited set that does not fit is skipped rather than losing the session.
-    }
-  }
+  // A hand-edited set that does not fit is left out rather than losing the session.
+  const { entries: sets, unreadable } = readEntries(Array.isArray(input.sets) ? input.sets : [], validateSet);
+  rejected.push(...unreadable);
   return {
     id: uuid(input.id, "sessie"),
     // The day in Belgian time, so a late session still counts on the day it started.
@@ -148,7 +145,11 @@ export function validateSession(input) {
 
 const emptyDocument = () => ({ oefeningen: STARTER_EXERCISES.map((exercise) => ({ ...exercise })), sessies: [], instellingen: { rustSeconden: DEFAULT_REST_SECONDS, tijdstip: null } });
 
-export function parseFitness(text) {
+/**
+ * { doc, unreadable }: entries that do not fit are left out of the document but kept for the next
+ * write; `unreadable.sets` holds them per session id.
+ */
+export function readFitness(text) {
   let json;
   try {
     json = JSON.parse(text);
@@ -162,46 +163,45 @@ export function parseFitness(text) {
     error.status = 502;
     throw error;
   }
-  const oefeningen = [];
-  for (const entry of json.oefeningen) {
-    try {
-      const exercise = validateExercise(entry);
-      if (!oefeningen.some((other) => other.id === exercise.id)) oefeningen.push(exercise);
-    } catch {
-      // Skipped, like a broken line in taken.json.
-    }
-  }
-  const sessies = [];
-  for (const entry of json.sessies) {
-    try {
-      const session = validateSession(entry);
-      if (!sessies.some((other) => other.id === session.id)) sessies.push(session);
-    } catch {
-      // Skipped.
-    }
-  }
+  const unique = (list) => list.filter((entry, index) => list.findIndex((other) => other.id === entry.id) === index);
+  const sets = new Map();
+  const exercises = readEntries(json.oefeningen, validateExercise);
+  const sessions = readEntries(json.sessies, (entry) => {
+    const rejected = [];
+    const session = validateSession(entry, rejected);
+    if (rejected.length && !sets.has(session.id)) sets.set(session.id, rejected);
+    return session;
+  });
   let rustSeconden = DEFAULT_REST_SECONDS;
   try {
     rustSeconden = cleanRest(json.instellingen?.rustSeconden);
   } catch {
     // The default.
   }
-  return { oefeningen, sessies, instellingen: { rustSeconden, tijdstip: isoTime(json.instellingen?.tijdstip) } };
+  return {
+    doc: { oefeningen: unique(exercises.entries), sessies: unique(sessions.entries), instellingen: { rustSeconden, tijdstip: isoTime(json.instellingen?.tijdstip) } },
+    unreadable: { oefeningen: exercises.unreadable, sessies: sessions.unreadable, sets },
+  };
 }
+
+export const parseFitness = (text) => readFitness(text).doc;
+
+const nothingUnreadable = () => ({ oefeningen: [], sessies: [], sets: new Map() });
 
 /**
  * Readable in a diff, but compact: one line per exercise and per session, so a year of sessions
  * stays well under the 1 MB the GitHub Contents API returns in one go (larger files are read as a
  * blob, see createFitnessService).
  */
-export function serializeFitness(doc) {
+export function serializeFitness(doc, unreadable = nothingUnreadable()) {
+  const sessies = doc.sessies.map((session) => (unreadable.sets.has(session.id) ? { ...session, sets: [...session.sets, ...unreadable.sets.get(session.id)] } : session));
   const lines = (list) => list.map((entry) => `    ${JSON.stringify(entry)}`).join(",\n");
   return [
     "{",
     '  "versie": 1,',
     `  "instellingen": ${JSON.stringify(doc.instellingen)},`,
-    `  "oefeningen": [\n${lines(doc.oefeningen)}\n  ],`,
-    `  "sessies": [\n${lines(doc.sessies)}\n  ]`,
+    `  "oefeningen": [\n${lines([...doc.oefeningen, ...unreadable.oefeningen])}\n  ],`,
+    `  "sessies": [\n${lines([...sessies, ...unreadable.sessies])}\n  ]`,
     "}",
     "",
   ].join("\n").replace(/\[\n\n {2}\]/g, "[]");
@@ -349,6 +349,7 @@ export function fitnessConfigFromEnv(env) {
 export function createFitnessService({ github, blob, now = () => Date.now(), ttlMs = 60 * 1000 }) {
   let cache = null;
   let inFlight = null;
+  let writes = 0;
 
   function upstream(status) {
     const error = new Error("GitHub returned an error status.");
@@ -360,7 +361,7 @@ export function createFitnessService({ github, blob, now = () => Date.now(), ttl
   async function readFile() {
     const { status, json } = await github("GET");
     // No file yet: the starter list, and the first change creates the file.
-    if (status === 404) return { doc: emptyDocument(), sha: null };
+    if (status === 404) return { doc: emptyDocument(), unreadable: nothingUnreadable(), sha: null };
     if (status !== 200 || typeof json?.sha !== "string") throw upstream(status);
     let content = typeof json.content === "string" ? json.content : "";
     if (!content && json.size > 0) {
@@ -368,7 +369,7 @@ export function createFitnessService({ github, blob, now = () => Date.now(), ttl
       if (large.status !== 200 || typeof large.json?.content !== "string") throw upstream(large.status);
       content = large.json.content;
     }
-    return { doc: parseFitness(Buffer.from(content, "base64").toString("utf8")), sha: json.sha };
+    return { ...readFitness(Buffer.from(content, "base64").toString("utf8")), sha: json.sha };
   }
 
   function publish(doc) {
@@ -381,8 +382,11 @@ export function createFitnessService({ github, blob, now = () => Date.now(), ttl
     if (!refresh && cache && cache.expiresAt > now() && cache.value.today === brusselsDate(now())) return cache.value;
     if (inFlight) return inFlight;
     inFlight = (async () => {
+      const started = writes;
       try {
-        return publish((await readFile()).doc);
+        const { doc } = await readFile();
+        // A write finished while this read was on its way: what was read may be older.
+        return writes !== started ? cache.value : publish(doc);
       } catch (error) {
         if (cache) return { ...cache.value, stale: true };
         throw error;
@@ -403,10 +407,13 @@ export function createFitnessService({ github, blob, now = () => Date.now(), ttl
         if (!result.message) return publish(file.doc);
         const { status } = await github("PUT", {
           message: result.message,
-          content: Buffer.from(serializeFitness(result.doc), "utf8").toString("base64"),
+          content: Buffer.from(serializeFitness(result.doc, file.unreadable), "utf8").toString("base64"),
           ...(file.sha ? { sha: file.sha } : {}),
         });
-        if (status === 200 || status === 201) return publish(result.doc);
+        if (status === 200 || status === 201) {
+          writes += 1;
+          return publish(result.doc);
+        }
         if (status !== 409 && status !== 422) throw upstream(status);
       }
       const error = new Error("De fitnessgegevens werden tegelijk gewijzigd; probeer opnieuw.");

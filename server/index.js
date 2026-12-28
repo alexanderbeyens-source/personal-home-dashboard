@@ -424,6 +424,11 @@ const takenService = createTakenService({
     const config = requireTakenConfig();
     return githubDataApi(config, method, `contents/${config.path.split("/").map(encodeURIComponent).join("/")}`, body, 4 * 1024 * 1024);
   },
+  blob: (sha) => {
+    const config = requireTakenConfig();
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw upstreamError("GitHub returned an invalid blob id.", { kind: "invalid-response" });
+    return githubDataApi(config, "GET", `git/blobs/${sha}`, null, 40 * 1024 * 1024);
+  },
   onChange: (value) => taskStream.broadcast(value),
 });
 
