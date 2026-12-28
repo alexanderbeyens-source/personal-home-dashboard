@@ -4,7 +4,8 @@ services:
     runtime: node
     plan: free
     branch: main
-    autoDeployTrigger: commit
+    # Only after .github/workflows/ci.yml passed on the commit; without any check Render does not deploy.
+    autoDeployTrigger: checksPass
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run server
     healthCheckPath: /healthz
@@ -62,4 +63,23 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
+        sync: false
+      - key: GITHUB_DATA_TOKEN
+        sync: false
+      - key: GITHUB_DATA_REPO
+        sync: false
+      # Optional: leave these paths empty for the defaults in .env.example.
+      - key: GITHUB_DATA_BOOKS_PATH
+        sync: false
+      - key: GITHUB_DATA_NEWSLETTER_DIR
+        sync: false
+      - key: GITHUB_DATA_RECIPES_DIR
+        sync: false
+      - key: GITHUB_DATA_TASKS_PATH
+        sync: false
+      - key: GITHUB_DATA_FITNESS_PATH
+        sync: false
+      - key: FPL_TEAM_ID
+        sync: false
+      - key: FPL_MAIN_LEAGUE_NAME
         sync: false
