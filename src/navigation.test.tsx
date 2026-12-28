@@ -86,7 +86,7 @@ describe("Switching pages", () => {
   });
 
   it("shows the last answer of a read-only source at once when you come back", async () => {
-    answers["/api/calendar"] = () => json({ events: [{ id: "1", title: "Tandarts", start: new Date(Date.now() + 1000).toISOString(), end: new Date(Date.now() + 3_600_000).toISOString(), location: null }], calendars: [] });
+    answers["/api/calendar"] = () => json({ events: [{ id: "1", title: "Tandarts", start: new Date(new Date().setHours(23, 59, 59, 0)).toISOString(), end: new Date(new Date().setHours(23, 59, 59, 0)).toISOString(), location: null }], calendars: [] });
     render(<App />);
     await screen.findByText("Tandarts");
     click(await nav("Agenda"));
@@ -95,7 +95,7 @@ describe("Switching pages", () => {
   });
 
   it("forgets those answers when the session ends", async () => {
-    answers["/api/calendar"] = () => json({ events: [{ id: "1", title: "Tandarts", start: new Date(Date.now() + 1000).toISOString(), end: new Date(Date.now() + 3_600_000).toISOString(), location: null }], calendars: [] });
+    answers["/api/calendar"] = () => json({ events: [{ id: "1", title: "Tandarts", start: new Date(new Date().setHours(23, 59, 59, 0)).toISOString(), end: new Date(new Date().setHours(23, 59, 59, 0)).toISOString(), location: null }], calendars: [] });
     const { unmount } = render(<App />);
     await screen.findByText("Tandarts");
     act(() => void window.dispatchEvent(new Event("northstar:session-expired")));

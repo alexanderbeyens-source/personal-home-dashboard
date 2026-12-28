@@ -210,7 +210,8 @@ describe("Agenda widget", () => {
   });
 
   it("shows events from several calendars and names a calendar that failed", async () => {
-    const soon = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    // The end of today: "in an hour" is tomorrow when the tests run after 23:00.
+    const soon = new Date(new Date().setHours(23, 59, 59, 0)).toISOString();
     mockApi({
       "/api/calendar": () => jsonResponse({
         events: [
