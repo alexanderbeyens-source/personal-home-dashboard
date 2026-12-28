@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { AppShell, type PageProps } from "../components/AppShell";
-import { AgendaDays, groupAgenda } from "../components/agenda";
 import { DocLink, NotTodayNotice, SummaryList, editionLabel, headlines } from "../components/newsletter";
 import { ImieCard, MetricCard, PolicyRateCard } from "../components/economy";
 import { DuolingoPanel } from "../components/DuolingoPanel";
 import { FplPanel } from "../components/FplPanel";
 import { ReadingNowPanel } from "../components/ReadingNowPanel";
-import { HealthPanel } from "../components/HealthPanel";
+import { HealthPanel, useHealth } from "../components/HealthPanel";
 import { Icon } from "../components/Icon";
-import { TasksPanel } from "../components/TasksPanel";
+import { TodayPanel } from "../components/TodayPanel";
 import { VehiclePanel } from "../components/VehiclePanel";
 import { ImieChart } from "../components/ImieChart";
 import { Panel, ResourceState, SectionTitle } from "../components/Panel";
@@ -18,7 +17,6 @@ import { DayList, Dayparts } from "../components/weather";
 import { useLiveResource } from "../hooks/useLiveResource";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import type {
-  CalendarData,
   EconomicData,
   FinanceData,
   HomeData,
@@ -114,32 +112,6 @@ function WeatherPanel() {
         </>
       ) : (
         <ResourceState loading={weather.loading} reserve="weather" empty="Weergegevens zijn momenteel niet beschikbaar." />
-      )}
-    </Panel>
-  );
-}
-
-function AgendaPanel() {
-  const agenda = useLiveResource<CalendarData>("/api/calendar", 5 * 60 * 1000, "/api/calendar?refresh=1");
-  const days = agenda.data ? groupAgenda(agenda.data.events) : [];
-  const unavailable = agenda.data?.calendars?.filter((calendar) => calendar.status === "unavailable") ?? [];
-  return (
-    <Panel
-      title="Agenda"
-      eyebrow="Eerstvolgende afspraken"
-      icon="calendar"
-      className="agenda-panel"
-      resource={agenda}
-      moreHref={agenda.data ? "/agenda" : undefined}
-      moreLabel="Volledige agenda"
-    >
-      {unavailable.length > 0 && <p className="inline-warning">Niet geladen: {unavailable.map((calendar) => calendar.name).join(", ")}</p>}
-      {days.length ? (
-        <AgendaDays days={days} maxDays={2} maxPerDay={4} />
-      ) : agenda.notConfigured ? (
-        <p className="empty-state">Voeg de openbare ICS-links van je agenda's toe aan de serveromgeving om je afspraken hier te zien.</p>
-      ) : (
-        <ResourceState loading={agenda.loading} reserve="agenda" empty="Geen afspraken in de komende twee weken." />
       )}
     </Panel>
   );
@@ -316,13 +288,13 @@ export function Dashboard(props: PageProps) {
   const twoColumns = useMediaQuery("(min-width: 1024px)");
   const threeColumns = useMediaQuery("(min-width: 1600px)");
   const weather = <WeatherPanel />;
-  const agenda = <AgendaPanel />;
-  const tasks = <TasksPanel csrfToken={props.csrfToken} />;
+  const healthData = useHealth();
+  const today = <TodayPanel csrfToken={props.csrfToken} now={now} health={healthData} />;
   const newsletter = <NewsletterSummary />;
   const fpl = <FplPanel />;
   const sport = <SportWidget />;
   const economy = <EconomySummary />;
-  const health = <HealthPanel />;
+  const health = <HealthPanel resource={healthData} />;
   const reading = <ReadingNowPanel />;
   const duolingo = <DuolingoPanel />;
   const vehicle = <VehiclePanel />;
@@ -350,9 +322,8 @@ export function Dashboard(props: PageProps) {
             {vehicle}
           </div>
           <div className="dash-column dash-side">
+            {today}
             {weather}
-            {agenda}
-            {tasks}
           </div>
         </div>
       ) : twoColumns ? (
@@ -365,9 +336,8 @@ export function Dashboard(props: PageProps) {
             {optional}
           </div>
           <div className="dash-column dash-side">
+            {today}
             {weather}
-            {agenda}
-            {tasks}
             {fpl}
             {reading}
             {duolingo}
@@ -377,9 +347,8 @@ export function Dashboard(props: PageProps) {
       ) : (
         <div className="dashboard-columns">
           <div className="dash-column">
+            {today}
             {weather}
-            {agenda}
-            {tasks}
             {newsletter}
             {fpl}
             {sport}

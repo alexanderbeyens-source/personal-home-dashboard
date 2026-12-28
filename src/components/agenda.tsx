@@ -50,7 +50,7 @@ export function groupAgenda(events: CalendarEvent[], now = new Date()): AgendaDa
     }));
 }
 
-function formatShortDate(key: string) {
+export function formatShortDate(key: string) {
   return new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(new Date(`${key}T12:00:00`));
 }
 

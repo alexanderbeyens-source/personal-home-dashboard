@@ -56,4 +56,13 @@ describe("useSyncedOps", () => {
     expect(server.posts.length).toBeLessThan(15);
     unmount();
   });
+
+  it("does not take today from the copy on the device: that may be from yesterday", async () => {
+    window.localStorage.setItem("test", JSON.stringify({ items: [1], today: "2026-12-27", stale: false, updatedAt: "2026-12-27T20:00:00.000Z" }));
+    fakeServer();
+    const { result, unmount } = renderHook(() => useSyncedOps<Data, number, Op>(config));
+    expect([result.current.items, result.current.today]).toEqual([[1], null]);
+    await waitFor(() => expect(result.current.today).toBe("2026-12-28"));
+    unmount();
+  });
 });

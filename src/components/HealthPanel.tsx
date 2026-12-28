@@ -1,13 +1,15 @@
 import { useLiveResource } from "../hooks/useLiveResource";
-import type { HealthData } from "../types";
+import type { HealthData, LiveResource } from "../types";
 import { ActivityList, HEALTH_METRICS, HealthMetricCard, bodyMetrics } from "./health";
 import { RecoverySummary } from "./health-insights";
 import { Panel, ResourceState } from "./Panel";
 
 export const HEALTH_URL = "/api/health";
 
-export function HealthPanel() {
-  const resource = useLiveResource<HealthData>(HEALTH_URL, 30 * 60 * 1000, `${HEALTH_URL}?refresh=1`);
+/** Loaded once by the Overzicht: the cards "Vandaag" and "Gezondheid" show the same answer. */
+export const useHealth = () => useLiveResource<HealthData>(HEALTH_URL, 30 * 60 * 1000, `${HEALTH_URL}?refresh=1`);
+
+export function HealthPanel({ resource }: { resource: LiveResource<HealthData> }) {
   const data = resource.data;
   return (
     <Panel
