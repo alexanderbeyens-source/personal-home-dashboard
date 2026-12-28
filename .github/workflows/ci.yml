@@ -1,0 +1,32 @@
+name: CI
+
+# Also on main itself: Render (autoDeployTrigger: checksPass) only deploys a commit whose own checks
+# passed, and skips a commit without any checks.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1 # the same as NODE_VERSION in render.yaml
+          cache: npm
+      - run: npm ci
+      # The build comes first: server/security.test.js serves the real dist/.
+      - run: npm run build
+      - run: npm test
