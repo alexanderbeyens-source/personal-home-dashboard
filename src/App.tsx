@@ -77,14 +77,16 @@ function App() {
       running = true;
       window.clearTimeout(timer);
       try {
-        const [sessionResponse, csrfResponse] = await Promise.all([
-          fetch("/api/auth/session", { cache: "no-store" }),
-          fetch("/api/auth/csrf", { cache: "no-store" }),
-        ]).catch(() => {
+        const ask = (url: string) => fetch(url, { cache: "no-store" }).catch(() => {
           throw new AccessError("Geen verbinding met de server.", true);
         });
-        if (!sessionResponse.ok) throw await accessFailure(sessionResponse);
+        // One after the other, never together: without a CSRF cookie (the browser drops it when it
+        // closes) each answer sets a new one, and the token of this page must match the last cookie.
+        // Otherwise the server refuses every change until the page is reloaded.
+        const csrfResponse = await ask("/api/auth/csrf");
         if (!csrfResponse.ok) throw await accessFailure(csrfResponse);
+        const sessionResponse = await ask("/api/auth/session");
+        if (!sessionResponse.ok) throw await accessFailure(sessionResponse);
         const [session, csrf] = await Promise.all([
           sessionResponse.json() as Promise<{ user?: AuthUser } | null>,
           csrfResponse.json() as Promise<{ csrfToken?: string }>,
