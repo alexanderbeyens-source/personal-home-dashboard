@@ -69,3 +69,26 @@ describe("Sign-in card", () => {
     expect(screen.getByRole("link", { name: /Aanmelden/ }).getAttribute("href")).toBe("/api/auth/signin");
   });
 });
+
+describe("Session start", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  it("asks for the session only after the CSRF answer, so the token matches the cookie", async () => {
+    const calls: string[] = [];
+    let answerCsrf = () => {};
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      calls.push(path);
+      if (path === "/api/auth/csrf") return new Promise<Response>((resolve) => { answerCsrf = () => resolve(json({ csrfToken: "csrf" })); });
+      return Promise.resolve(json({}));
+    }));
+    render(<App />);
+    await vi.waitFor(() => expect(calls).toEqual(["/api/auth/csrf"]));
+    answerCsrf();
+    await vi.waitFor(() => expect(calls).toEqual(["/api/auth/csrf", "/api/auth/session"]));
+  });
+});
