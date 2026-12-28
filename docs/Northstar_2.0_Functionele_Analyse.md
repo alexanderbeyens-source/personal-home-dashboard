@@ -254,6 +254,13 @@ doorklikken naar detailmodules.
 -   Een refresh mag de volledige pagina niet herladen.
 -   Voorkom overlappende verzoeken voor dezelfde resource.
 -   Toon de timestamp van de laatste succesvolle update waar relevant.
+-   Het blok **Vandaag** staat bovenaan (op brede schermen: bovenaan de
+    rechterkolom) en vervangt de aparte kaarten Agenda en Taken. Het
+    toont de afspraken die vandaag nog komen (hoogstens 5) en de
+    eerstvolgende dag met een afspraak, de taken (hoogstens 5), het eten
+    uit de weekplanning en het herstel. Elk deel laadt en faalt apart;
+    een mislukt deel zegt nooit dat er niets gepland is. Eten en Herstel
+    zijn verborgen zolang ze niet gekoppeld zijn.
 
 ## 5.3 Weer
 

@@ -224,7 +224,8 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
   return {
     resource,
     items,
-    today: base?.today ?? null,
+    /** Only from the server: the copy on this device may be from yesterday, so callers then compute it. */
+    today: fresh?.today ?? null,
     /** Shown from the device while the server has not answered yet. */
     fromDevice: !fresh && cached !== null,
     updatedAt: base?.updatedAt ?? null,

@@ -37,7 +37,7 @@ Beslist op 17 december 2026: opslag in `northstar-data` met server-push (geen Su
 - **Kalender** (`/taken/kalender`): week en maand; slepen naar een andere dag verplaatst. Op de telefoon toont de maand alleen de dagen met taken.
 - **Labels** (`/taken/labels/<naam>`): alle open taken met dat label.
 - **Afgewerkt** (`/taken/afgewerkt`): nieuwste eerst, zoeken in titel en notities, terugzetten kan.
-- **Widget** op de startpagina: achterstallig en vandaag, hoogstens 8, afvinken en toevoegen kan.
+- **Blok "Vandaag"** op de startpagina, deel Taken: achterstallig en vandaag, hoogstens 5, afvinken en toevoegen kan.
 - **Nieuwsbrief** (`/nieuwsbrief`, alleen de nieuwste editie): achterstallig, vandaag en de komende 3 dagen, live gelezen.
 
 ## Business rules

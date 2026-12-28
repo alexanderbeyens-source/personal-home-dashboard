@@ -233,6 +233,56 @@ describe("Agenda widget", () => {
   });
 });
 
+describe("Vandaag card", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+    window.localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  const recipeId = "00000000-0000-4000-8000-000000000001";
+  const plan = (items: unknown[]) => ({ items, today: "2026-12-04", stale: false, updatedAt: "2026-12-04T09:00:00.000Z" });
+  const dinner = { id: "p1", datum: "2026-12-04", moment: "diner", receptId: recipeId, porties: 2, versie: "origineel", gewijzigd: null, tijdstip: null, door: null };
+  const recipes = { recipes: [{ id: recipeId, titel: { waarde: "Lasagne", herkomst: "eigen" } }], today: "2026-12-04", stale: false, updatedAt: "2026-12-04T09:00:00.000Z" };
+  const part = async (name: string) => (await screen.findByRole("heading", { name, level: 3 })).closest("section") as HTMLElement;
+
+  it("shows the planned dinner with a link to the recipe", async () => {
+    mockApi({ "/api/recepten/week": () => jsonResponse(plan([dinner])), "/api/recepten": () => jsonResponse(recipes) });
+    render(<App />);
+    const link = await within(await part("Eten")).findByRole("link", { name: /Lasagne · 2 porties/ });
+    expect(link.getAttribute("href")).toBe(`/recepten/${recipeId}`);
+    expect(screen.queryByText("Nog geen avondeten gepland")).toBeNull();
+  });
+
+  it("links to the week when no dinner is planned", async () => {
+    mockApi({ "/api/recepten/week": () => jsonResponse(plan([])), "/api/recepten": () => jsonResponse(recipes) });
+    render(<App />);
+    expect((await screen.findByRole("link", { name: "Nog geen avondeten gepland" })).getAttribute("href")).toBe("/recepten/week");
+  });
+
+  it("keeps the other parts when one fails, and never says that nothing is planned", async () => {
+    mockApi({ "/api/calendar": () => jsonResponse({ events: [], calendars: [] }) });
+    render(<App />);
+    expect(await within(await part("Agenda")).findByText("Geen afspraken meer vandaag.")).toBeTruthy();
+    expect(await within(await part("Eten")).findByRole("button", { name: "Opnieuw proberen" })).toBeTruthy();
+    expect(await within(await part("Taken")).findByText("Laden mislukt")).toBeTruthy();
+    expect(screen.queryByText("Nog geen avondeten gepland")).toBeNull();
+    expect(screen.queryByText("Niets gepland voor vandaag.")).toBeNull();
+  });
+
+  it("hides Eten and Herstel while they are not linked", async () => {
+    mockApi({ "/api/recepten/week": () => jsonResponse(notConfigured, 503), "/api/health": () => jsonResponse(notConfigured, 503) });
+    render(<App />);
+    await part("Agenda");
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Eten" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Herstel" })).toBeNull());
+  });
+});
+
 describe("Widget error state", () => {
   beforeEach(() => window.history.replaceState(null, "", "/"));
   afterEach(() => {
@@ -275,6 +325,7 @@ describe("Refresh buttons only on live cards", () => {
     expect(await screen.findByRole("button", { name: "Weer vernieuwen" })).toBeTruthy();
     await screen.findByRole("heading", { name: "Taken" });
     expect(screen.queryByRole("button", { name: "Taken vernieuwen" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Vandaag vernieuwen" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Dagelijkse nieuwsbrief vernieuwen" })).toBeNull();
   });
 });
@@ -309,7 +360,7 @@ describe("Overview reading order", () => {
 
     await screen.findByRole("heading", { name: "Weer" });
     const order = [...document.querySelectorAll("main section.panel h2")].map((heading) => heading.textContent);
-    expect(order.slice(0, 4)).toEqual(["Weer", "Agenda", "Taken", "Dagelijkse nieuwsbrief"]);
+    expect(order.slice(0, 3)).toEqual(["Vandaag", "Weer", "Dagelijkse nieuwsbrief"]);
   });
 
   it("uses two columns from 1024 px (iPad landscape), with the newsletter first in the left column", async () => {
@@ -326,7 +377,7 @@ describe("Overview reading order", () => {
     const columns = document.querySelectorAll(".dashboard-columns > .dash-column");
     expect(columns.length).toBe(2);
     expect(columns[0].querySelector("h2")?.textContent).toBe("Dagelijkse nieuwsbrief");
-    expect(columns[1].querySelector("h2")?.textContent).toBe("Weer");
+    expect(columns[1].querySelector("h2")?.textContent).toBe("Vandaag");
   });
 
   it("uses three columns and a wider page from 1600 px (27 inch), with today's cards on the right", async () => {
@@ -344,7 +395,7 @@ describe("Overview reading order", () => {
     const columns = document.querySelectorAll(".dashboard-columns.is-three > .dash-column");
     expect(columns.length).toBe(3);
     expect(columns[0].querySelector("h2")?.textContent).toBe("Dagelijkse nieuwsbrief");
-    expect([...columns[2].querySelectorAll("section.panel h2")].map((heading) => heading.textContent).slice(0, 3)).toEqual(["Weer", "Agenda", "Taken"]);
+    expect([...columns[2].querySelectorAll("section.panel h2")].map((heading) => heading.textContent).slice(0, 2)).toEqual(["Vandaag", "Weer"]);
   });
 });
 
@@ -512,7 +563,7 @@ describe("Tasks widget", () => {
     expect(titles).toEqual(["Banden wisselen afvinken", "Lezen afvinken"]);
     expect(within(panel).getByText("4 dagen te laat")).toBeTruthy();
     expect(within(panel).queryByText("Later")).toBeNull();
-    expect(within(panel).getByText(/Vandaag · 2 open · 1 achterstallig/)).toBeTruthy();
+    expect(within(panel).getByText("2 open · 1 achterstallig")).toBeTruthy();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
     expect(await screen.findByText("Taak afgewerkt")).toBeTruthy();
