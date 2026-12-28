@@ -140,7 +140,7 @@ describe("rationed garmin data", () => {
   it("still counts after a restart, and stores no health data", async () => {
     const { file, github } = repository();
     await setup({}, { ledger: createGarminLedger({ github }) }).service.getExtra();
-    expect(JSON.parse(file.text)).toEqual({ versie: 1, rondes: ["2026-01-02T10:00:00.000Z"], wachtTot: null, tokenaanvragen: [], tokenWachtTot: null });
+    expect(JSON.parse(file.text)).toEqual({ versie: 1, rondes: ["2026-01-02T10:00:00.000Z"], gegevensWachtTot: null, tokenaanvragen: [], tokenWachtTot: null });
     const restarted = setup({}, { ledger: createGarminLedger({ github }), start: "2026-01-02T10:30:00Z" });
     expect(await restarted.service.getExtra()).toMatchObject({ usedToday: 1, items: { hrv: null } });
     expect(restarted.client.hrvSummaries).not.toHaveBeenCalled();

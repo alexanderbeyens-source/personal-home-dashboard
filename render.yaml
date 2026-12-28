@@ -51,6 +51,8 @@ services:
         sync: false
       - key: GARMIN_API_KEY
         sync: false
+      - key: GARMIN_TOKEN_SECRET
+        sync: false
       - key: DUOLINGO_USERNAME
         sync: false
       - key: SMARTCAR_CLIENT_ID

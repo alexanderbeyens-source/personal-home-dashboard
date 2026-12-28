@@ -21,7 +21,7 @@ function setup(answer = () => reply(200, [])) {
 describe("garmin config", () => {
   it("reads the key and rejects one that cannot be a header, without repeating it", () => {
     expect(garminConfigFromEnv({})).toBeNull();
-    expect(garminConfigFromEnv({ GARMIN_API_KEY: ` ${KEY}\n` })).toEqual({ apiKey: KEY });
+    expect(garminConfigFromEnv({ GARMIN_API_KEY: ` ${KEY}\n` })).toEqual({ apiKey: KEY, tokenSecret: null });
     try {
       garminConfigFromEnv({ GARMIN_API_KEY: "geheim\nstuk" });
       expect.unreachable();

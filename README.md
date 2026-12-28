@@ -97,6 +97,20 @@ Garmin's official, free [Personal API](https://developer.garmin.com/gc-developer
 - The last HRV, VO2max, fitness age and weight are also kept in the browser of the device that received them, until you sign out. A second device shows them after its own allowed round, or while the server still has them.
 - Missing values are shown as missing, never as 0. When an update fails, the last good data stays visible and is marked as out of date.
 
+### Token through your iPhone
+
+Garmin often refuses token requests from Render, but a token requested elsewhere does work there according to other users. With `GARMIN_TOKEN_SECRET` set, the server requests no token itself; a Shortcut on your iPhone does, over your own connection. Reading data still only happens on the server, after signing in.
+
+1. Create a secret of at least 32 characters, e.g. `openssl rand -hex 32`, and add it in Render as `GARMIN_TOKEN_SECRET`, next to `GARMIN_API_KEY`.
+2. In the Shortcuts app, create a shortcut named *Garmin-token* with these actions:
+   - *Get Contents of URL* `https://<your Northstar address>/healthz` (wakes Render).
+   - *Get Contents of URL* `https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token`, method POST, header `Authorization` = `ApiKey <your Garmin key>`, header `Accept` = `*/*`.
+   - *Get Contents of URL* `https://<your Northstar address>/api/garmin/token`, method POST, header `Authorization` = `Bearer <your secret>`, request body JSON with text field `token` = the result of the previous action.
+   - *Show Notification* with the result.
+3. Run it once by hand, then add two *Time of Day* automations a day that run immediately. A token lasts 24 hours and is replaced in its last hour, so the second one is a safety net.
+
+The shortcut contains your Garmin key and the secret: never share it. The secret can only hand over a token, not read data.
+
 A test script shows in detail what your account returns, including strength sets.
 
 1. **Create the key:** sign in to Garmin Connect on the web, open [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken), choose *Create Key* and an expiry (30, 90, 180 days or one year). It is shown only once.

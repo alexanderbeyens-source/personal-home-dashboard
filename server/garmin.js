@@ -5,6 +5,7 @@
 //
 // The API key is only sent to the token endpoint and the 24-hour token only to the same fixed
 // host. The token is only kept outside memory encrypted (garmin-token-store.js); neither they nor response bodies ever end up in an error.
+import { createHash, timingSafeEqual } from "node:crypto";
 import { upstreamError } from "./fetch-errors.js";
 
 export const GARMIN_API = "https://personal.connectapi.garmin.com";
@@ -13,6 +14,9 @@ const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/toke
 const TOKEN_REFRESH_WINDOW_MS = 60 * 60 * 1000;
 // A rejected key stays rejected: it only changes with a restart of the server.
 const KEY_REJECTED_WAIT_MS = 6 * 60 * 60 * 1000;
+const MIN_TOKEN_SECRET_LENGTH = 32;
+// Garmin's tokens last 24 hours; a little room for a clock that is off.
+const MAX_TOKEN_LIFE_MS = 25 * 60 * 60 * 1000;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
@@ -39,7 +43,17 @@ export function garminConfigFromEnv(env) {
   if (!apiKey) return null;
   // Checked here because fetch repeats an invalid header value in its error message.
   if (!/^[\x21-\x7e]+$/.test(apiKey)) throw configError("invalid-garmin-key");
-  return { apiKey };
+  // Set: the owner's iPhone requests the token and hands it over (POST /api/garmin/token), because
+  // Garmin refuses token requests from cloud servers such as Render.
+  const tokenSecret = env.GARMIN_TOKEN_SECRET?.trim() || null;
+  if (tokenSecret && tokenSecret.length < MIN_TOKEN_SECRET_LENGTH) throw configError("short-garmin-secret");
+  return { apiKey, tokenSecret };
+}
+
+/** Whether an Authorization header carries the secret; takes the same time for every wrong value. */
+export function hasTokenSecret(header, secret) {
+  const digest = (value) => createHash("sha256").update(value).digest();
+  return Boolean(secret) && timingSafeEqual(digest(String(header ?? "")), digest(`Bearer ${secret}`));
 }
 
 // Expiry of a JWT in milliseconds. The signature is not checked: the token is only sent back.
@@ -96,8 +110,9 @@ export function createGarminRequest({ fetch = globalThis.fetch } = {}) {
 // Never retries by itself: every failure goes straight to the caller. With `tokenStore` the token
 // survives a restart, and `tokenBudget` decides whether a new one may be requested. An error from
 // getting a token has `tokenFailure: true`, and `retryAt` when the budget gives a next moment.
+// With `externalToken` the client never requests a token itself: it only uses what acceptToken got.
 export function createGarminClient({
-  apiKey, request = createGarminRequest(), now = () => Date.now(), tokenStore = null, tokenBudget = null, onStoreError = () => {},
+  apiKey, request = createGarminRequest(), now = () => Date.now(), tokenStore = null, tokenBudget = null, externalToken = false, onStoreError = () => {},
 }) {
   let token = null;
   let refused = null;
@@ -136,13 +151,38 @@ export function createGarminClient({
       return usable(stored) ? stored : null;
     } catch (error) {
       onStoreError(error);
+      if (externalToken) throw Object.assign(new Error("The stored token cannot be read."), { code: "token_store_unavailable", tokenFailure: true, notRequested: true });
       return null;
     }
+  }
+
+  // A token the owner's iPhone got from Garmin. An older one never replaces a newer one.
+  async function acceptToken(value) {
+    let expiresAt = 0;
+    if (/^[\w-]+\.[\w-]+\.[\w-]+$/.test(value) && value !== refused) {
+      try {
+        expiresAt = tokenExpiry(value);
+      } catch {
+        // Refused below.
+      }
+    }
+    if (!usable({ expiresAt }) || expiresAt - now() > MAX_TOKEN_LIFE_MS) throw Object.assign(new Error("Not a usable Garmin token."), { code: "invalid_token" });
+    const current = token && usable(token) ? token : await storedToken().catch(() => null);
+    if (current && current.expiresAt >= expiresAt) return { expiresAt: current.expiresAt };
+    token = { value, expiresAt };
+    try {
+      await tokenStore?.save(value);
+    } catch (error) {
+      // Still usable until the server restarts.
+      onStoreError(error);
+    }
+    return { expiresAt };
   }
 
   async function newToken() {
     const stored = await storedToken();
     if (stored) return stored;
+    if (externalToken) throw Object.assign(new Error("No token received yet."), { code: "token_missing", tokenFailure: true, notRequested: true });
     if (keyRejectedAt !== null && now() - keyRejectedAt < KEY_REJECTED_WAIT_MS) {
       throw garminError("key_rejected", 401, { tokenFailure: true, notRequested: true });
     }
@@ -217,6 +257,7 @@ export function createGarminClient({
   };
 
   return {
+    acceptToken,
     tokenExpiresAt: async () => (await getToken()).expiresAt,
     sleep: (date) => getJson("/sleep-service/sleep/dailySleep", { date }),
     // Steps and Body Battery together, one entry per day in `data`.

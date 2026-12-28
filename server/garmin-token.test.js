@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createGarminClient } from "./garmin.js";
+import { createGarminClient, garminConfigFromEnv, hasTokenSecret } from "./garmin.js";
 import { createGarminLedger, createTokenBudget } from "./garmin-ledger.js";
 import { createGarminService } from "./garmin-service.js";
 import { createGarminTokenStore } from "./garmin-token-store.js";
@@ -34,16 +34,17 @@ function world() {
     garmin.tokenRequests += 1;
     return garmin.tokenAnswer ? answer(...garmin.tokenAnswer) : answer(200, jwt());
   });
-  const server = (apiKey = KEY) => {
+  const server = (apiKey = KEY, options = {}) => {
     const now = () => garmin.time;
     const onError = vi.fn();
     const ledger = createGarminLedger({ github: ledgerFile.github });
     const client = createGarminClient({
-      apiKey, request, now, tokenBudget: createTokenBudget({ ledger, now }), tokenStore: createGarminTokenStore({ apiKey, github: tokenFile.github }), onStoreError: onError,
+      apiKey, request, now, tokenBudget: createTokenBudget({ ledger, now }), tokenStore: createGarminTokenStore({ apiKey, github: tokenFile.github }), onStoreError: onError, ...options,
     });
     return { client, onError, service: createGarminService({ client, ledger, now, onError }) };
   };
-  return { garmin, ledgerFile, tokenFile, request, server };
+  const phoneToken = (hours = 24) => `h.${Buffer.from(JSON.stringify({ exp: (garmin.time + hours * HOUR) / 1000 })).toString("base64url")}.geheim`;
+  return { garmin, ledgerFile, tokenFile, request, server, phoneToken, phone: () => server(KEY, { externalToken: true }) };
 }
 
 describe("garmin token", () => {
@@ -154,5 +155,80 @@ describe("garmin token", () => {
     const { client, onError } = server();
     await expect(client.tokenExpiresAt()).resolves.toBeGreaterThan(START);
     expect(onError).toHaveBeenCalled();
+  });
+});
+
+describe("garmin token from the iPhone", () => {
+  it("never asks Garmin for a token itself, and works right after one arrives", async () => {
+    const { garmin, phone, phoneToken } = world();
+    const { service, onError } = phone();
+    await expect(service.get()).rejects.toThrow("Je iPhone heeft nog geen geldig Garmin-token");
+    expect(await service.getExtra()).toMatchObject({ usedToday: 0, nextFrom: null, warnings: [{ source: "Garmin" }] });
+    expect(await service.acceptToken(phoneToken())).toEqual({ validUntil: "morgen 11:00" });
+    expect(await service.get()).toMatchObject({ warnings: [] });
+    expect(await service.getExtra()).toMatchObject({ usedToday: 1, warnings: [] });
+    await phone().service.get();
+    garmin.time += 25 * HOUR;
+    expect((await phone().service.get().catch((error) => error)).message).toContain("Je iPhone");
+    expect(garmin.tokenRequests).toBe(0);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("refuses anything but a token of at most a day", async () => {
+    const { phone, phoneToken, tokenFile } = world();
+    const { client } = phone();
+    for (const value of ["", "fout", "a.b.c", "h.e30.x\r\ny", phoneToken(-1), phoneToken(0.5), phoneToken(26)]) {
+      await expect(client.acceptToken(value)).rejects.toMatchObject({ code: "invalid_token" });
+    }
+    expect(tokenFile.state.text).toBeNull();
+  });
+
+  it("does not replace a newer token with an older one, also after a restart", async () => {
+    const { garmin, phone, phoneToken, tokenFile } = world();
+    await phone().client.acceptToken(phoneToken(24));
+    const stored = tokenFile.state.text;
+    expect(await phone().client.acceptToken(phoneToken(12))).toEqual({ expiresAt: garmin.time + 24 * HOUR });
+    expect(tokenFile.state.text).toBe(stored);
+    garmin.time += HOUR;
+    await phone().client.acceptToken(phoneToken(24));
+    expect(tokenFile.state.text).not.toBe(stored);
+  });
+
+  it("reads data although an earlier token request was limited, in the old file format too", async () => {
+    const { garmin, ledgerFile, phone, phoneToken, server } = world();
+    ledgerFile.state.text = JSON.stringify({ versie: 1, rondes: [], wachtTot: "2026-01-03T10:00:00Z" });
+    await expect(server().service.get()).rejects.toThrow("morgen 11:00");
+    expect(garmin.tokenRequests).toBe(0);
+    const { service } = phone();
+    await service.acceptToken(phoneToken());
+    await expect(service.get()).resolves.toMatchObject({ warnings: [] });
+  });
+
+  it("keeps a limit on data in place when a new token arrives", async () => {
+    const { garmin, phone, phoneToken, request } = world();
+    const { service } = phone();
+    await service.acceptToken(phoneToken(20));
+    garmin.dataStatus = 429;
+    await expect(service.get()).rejects.toThrow("limiet");
+    const calls = request.mock.calls.length;
+    await service.acceptToken(phoneToken(24));
+    await expect(service.get({ refresh: true })).rejects.toThrow("limiet");
+    await expect(phone().service.get()).rejects.toThrow("limiet");
+    expect(request.mock.calls.length).toBe(calls);
+  });
+
+  it("says so when the stored token cannot be read", async () => {
+    const { tokenFile, phone } = world();
+    tokenFile.state.down = true;
+    await expect(phone().service.get()).rejects.toThrow("bewaarde Garmin-token nu niet lezen");
+  });
+
+  it("wants a long secret and compares the whole header", () => {
+    const secret = "g".repeat(32);
+    expect(garminConfigFromEnv({ GARMIN_API_KEY: KEY, GARMIN_TOKEN_SECRET: secret })).toEqual({ apiKey: KEY, tokenSecret: secret });
+    expect(() => garminConfigFromEnv({ GARMIN_API_KEY: KEY, GARMIN_TOKEN_SECRET: "kort" })).toThrow();
+    expect(hasTokenSecret(`Bearer ${secret}`, secret)).toBe(true);
+    for (const header of [undefined, "", secret, `Bearer ${secret}x`, "Bearer "]) expect(hasTokenSecret(header, secret)).toBe(false);
+    expect(hasTokenSecret("Bearer null", null)).toBe(false);
   });
 });
