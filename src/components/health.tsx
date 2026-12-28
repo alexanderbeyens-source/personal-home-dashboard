@@ -17,6 +17,12 @@ export const HEALTH_METRICS: { id: HealthMetricId; title: string; unit: string; 
   { id: "steps", title: "Stappen", unit: "", format: (value) => formatNumber(value, 0), dayLabel: "dag" },
 ];
 
+// Shown on the health page when Garmin sends them.
+const NIGHT_METRICS: typeof HEALTH_METRICS = [
+  { id: "respiration", title: "Ademhaling in slaap", unit: "/min", format: (value) => formatNumber(value, 1), dayLabel: "nacht" },
+  { id: "spO2", title: "Zuurstof in slaap", unit: "%", format: (value) => formatNumber(value, 0), dayLabel: "nacht" },
+];
+
 // Not measured every day: only shown with a value, and with the date it was measured.
 const BODY_METRICS: typeof HEALTH_METRICS = [
   { id: "weight", title: "Gewicht", unit: "kg", format: (value) => formatNumber(value, 1), dayLabel: "dag" },
@@ -24,9 +30,11 @@ const BODY_METRICS: typeof HEALTH_METRICS = [
   { id: "vo2max", title: "VO2max", unit: "", format: (value) => formatNumber(value, 1), dayLabel: "dag" },
 ];
 
-export const bodyMetrics = (data: HealthData) => BODY_METRICS.filter(({ id }) => data.summary[id].value !== null);
+const withValue = (data: HealthData, metrics: typeof HEALTH_METRICS) => metrics.filter(({ id }) => data.summary[id].value !== null);
+export const bodyMetrics = (data: HealthData) => withValue(data, BODY_METRICS);
+export const pageMetrics = (data: HealthData) => [...HEALTH_METRICS, ...withValue(data, NIGHT_METRICS), ...bodyMetrics(data)];
 
-function relativeDay(date: string, today: string) {
+export function relativeDay(date: string, today: string) {
   if (date === today) return "vandaag";
   const yesterday = new Date(`${today}T12:00:00`);
   yesterday.setDate(yesterday.getDate() - 1);
@@ -34,10 +42,10 @@ function relativeDay(date: string, today: string) {
   return new Intl.DateTimeFormat(LOCALE, { weekday: "short", day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`));
 }
 
-export function HealthMetricCard({ data, metric, days = 7 }: { data: HealthData; metric: (typeof HEALTH_METRICS)[number]; days?: number }) {
+export function HealthMetricCard({ data, metric }: { data: HealthData; metric: (typeof HEALTH_METRICS)[number] }) {
   const summary = data.summary[metric.id];
   const history = data.days
-    .slice(-days)
+    .slice(-7)
     .filter((day) => day[metric.id] !== null)
     .map((day) => ({ period: day.date, value: day[metric.id] as number }));
   return (
@@ -65,7 +73,15 @@ const ACTIVITY_TYPES: Record<string, string> = {
   TrailRun: "Traillopen", EBikeRide: "E-bike", Elliptical: "Crosstrainer",
 };
 
-export function ActivityList({ activities }: { activities: HealthActivity[] }) {
+const PACE_TYPES = ["Run", "TrailRun", "VirtualRun", "Walk", "Hike"];
+
+function pace(activity: HealthActivity) {
+  if (!activity.type || !PACE_TYPES.includes(activity.type) || !activity.movingSeconds || !activity.distanceMeters) return null;
+  const perKm = Math.round(activity.movingSeconds / (activity.distanceMeters / 1000));
+  return `${Math.floor(perKm / 60)}:${String(perKm % 60).padStart(2, "0")} /km`;
+}
+
+export function ActivityList({ activities, detailed = false }: { activities: HealthActivity[]; detailed?: boolean }) {
   return (
     <ul className="activity-list">
       {activities.map((activity) => {
@@ -75,6 +91,12 @@ export function ActivityList({ activities }: { activities: HealthActivity[] }) {
           activity.distanceMeters !== null ? `${formatNumber(activity.distanceMeters / 1000, 1)} km` : null,
           activity.averageHr !== null ? `gem. ${formatNumber(activity.averageHr, 0)} bpm` : null,
           activity.kgLifted !== null ? `${formatNumber(activity.kgLifted, 0)} kg getild` : null,
+          ...(detailed ? [
+            activity.maxHr !== null ? `max. ${Math.round(activity.maxHr)} bpm` : null,
+            pace(activity),
+            activity.elevationMeters !== null ? `${formatNumber(activity.elevationMeters, 0)} hoogtemeters` : null,
+            activity.trainingLoad !== null ? `belasting ${formatNumber(activity.trainingLoad, 0)}` : null,
+          ] : []),
         ].filter(Boolean);
         return (
           <li key={activity.id}>

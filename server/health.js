@@ -1,18 +1,27 @@
 // Health data from Garmin via intervals.icu (free; personal API key). Field names follow the
 // intervals.icu OpenAPI spec (Wellness and Activity schemas). Missing values stay null.
 
+import { addDays, buildInsights } from "./health-insights.js";
+
 export const INTERVALS_API = "https://intervals.icu/api/v1";
 export const HEALTH_TIMEZONE = "Europe/Brussels";
 const WELLNESS_DAYS = 14;
-// Weight, body fat and VO2max are not measured every day: their latest value may be older.
-const BODY_DAYS = 90;
+// Everything is requested for 90 days: the history for trends, the normal range and links.
+const HISTORY_DAYS = 90;
 const ACTIVITY_DAYS = 30;
 const ACTIVITY_LIMIT = 5;
+// Only what is used: with every field, 90 days of activities is a large answer.
+const ACTIVITY_FIELDS = "id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_distance,average_heartrate,max_heartrate,total_elevation_gain,calories,icu_training_load,kg_lifted,icu_hr_zone_times";
 
 const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const positive = (value) => {
   const parsed = number(value);
   return parsed !== null && parsed > 0 ? parsed : null;
+};
+
+const notNegative = (value) => {
+  const parsed = number(value);
+  return parsed !== null && parsed >= 0 ? parsed : null;
 };
 
 export function healthConfigFromEnv(env) {
@@ -34,12 +43,6 @@ export function localDate(timestamp, timeZone = HEALTH_TIMEZONE) {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(timestamp));
 }
 
-function addDays(date, days) {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
-
 export function mapWellness(records) {
   return (Array.isArray(records) ? records : [])
     .filter((record) => typeof record?.id === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.id))
@@ -49,7 +52,7 @@ export function mapWellness(records) {
       sleepScore: positive(record.sleepScore),
       restingHr: positive(record.restingHR),
       hrv: positive(record.hrv),
-      steps: number(record.steps) !== null && record.steps >= 0 ? record.steps : null,
+      steps: notNegative(record.steps),
       avgSleepingHr: positive(record.avgSleepingHR),
       readiness: positive(record.readiness),
       spO2: positive(record.spO2),
@@ -57,6 +60,8 @@ export function mapWellness(records) {
       weight: positive(record.weight),
       bodyFat: positive(record.bodyFat),
       vo2max: positive(record.vo2max),
+      fitness: notNegative(record.ctl),
+      fatigue: notNegative(record.atl),
     }))
     .sort((first, second) => first.date.localeCompare(second.date));
 }
@@ -72,16 +77,18 @@ export function mapActivities(records) {
       movingSeconds: positive(record.moving_time) ?? positive(record.elapsed_time),
       distanceMeters: positive(record.distance) ?? positive(record.icu_distance),
       averageHr: positive(record.average_heartrate),
+      maxHr: positive(record.max_heartrate),
+      elevationMeters: positive(record.total_elevation_gain),
+      hrZoneSeconds: Array.isArray(record.icu_hr_zone_times) && record.icu_hr_zone_times.length ? record.icu_hr_zone_times.map((seconds) => positive(seconds) ?? 0) : null,
       calories: positive(record.calories),
       trainingLoad: positive(record.icu_training_load),
       kgLifted: positive(record.kg_lifted),
     }))
     .filter((activity) => activity.start)
-    .sort((first, second) => second.start.localeCompare(first.start))
-    .slice(0, ACTIVITY_LIMIT);
+    .sort((first, second) => second.start.localeCompare(first.start));
 }
 
-const METRICS = ["sleepSeconds", "sleepScore", "restingHr", "hrv", "steps"];
+const METRICS = ["sleepSeconds", "sleepScore", "restingHr", "hrv", "steps", "respiration", "spO2"];
 const BODY_METRICS = ["weight", "bodyFat", "vo2max"];
 
 // Latest known value per metric (with its date) and a 7-day average excluding that day.
@@ -127,19 +134,22 @@ export function createHealthService({ getJson, now = () => Date.now(), ttlMs = 3
     const today = localDate(now());
     const id = encodeURIComponent(athleteId);
     const [wellness, activities] = await Promise.allSettled([
-      cached("wellness", async () => mapWellness(await getJson(`/athlete/${id}/wellness?oldest=${addDays(today, -(BODY_DAYS - 1))}&newest=${today}`))),
-      cached("activities", async () => mapActivities(await getJson(`/athlete/${id}/activities?oldest=${addDays(today, -ACTIVITY_DAYS)}&newest=${today}T23:59:59&limit=${ACTIVITY_LIMIT * 4}`))),
+      cached("wellness", async () => mapWellness(await getJson(`/athlete/${id}/wellness?oldest=${addDays(today, -(HISTORY_DAYS - 1))}&newest=${today}`))),
+      cached("activities", async () => mapActivities(await getJson(`/athlete/${id}/activities?oldest=${addDays(today, -(HISTORY_DAYS - 1))}&newest=${today}T23:59:59&fields=${ACTIVITY_FIELDS}`))),
     ]);
     if (wellness.status === "rejected" && activities.status === "rejected") throw wellness.reason;
     const warnings = [];
     if (wellness.status === "rejected") warnings.push({ source: "Wellness", message: "Slaap- en hartslagdata tijdelijk niet beschikbaar.", stale: false });
     if (activities.status === "rejected") warnings.push({ source: "Activiteiten", message: "Activiteiten tijdelijk niet beschikbaar.", stale: false });
     const days = wellness.status === "fulfilled" ? wellness.value.value : [];
+    const allActivities = activities.status === "fulfilled" ? activities.value.value : null;
+    const recentStart = addDays(today, -ACTIVITY_DAYS);
     return {
       today,
-      days: days.filter((day) => day.date >= addDays(today, -(WELLNESS_DAYS - 1))),
+      days,
       summary: summarize(days, today),
-      activities: activities.status === "fulfilled" ? activities.value.value : [],
+      activities: (allActivities ?? []).filter((activity) => activity.start >= recentStart).slice(0, ACTIVITY_LIMIT),
+      insights: buildInsights(days, allActivities, today),
       stale: (wellness.status === "fulfilled" && wellness.value.stale) || (activities.status === "fulfilled" && activities.value.stale),
       warnings,
       source: "Garmin via intervals.icu",
