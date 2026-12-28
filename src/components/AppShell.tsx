@@ -1,5 +1,6 @@
 import { ToastHost } from "./Toast";
 import { ConnectionBanner } from "./ConnectionBanner";
+import { takeFocus } from "../navigation";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { SnuggleSquad } from "./SnuggleSquad";
@@ -133,10 +134,14 @@ function useDrawer() {
       if (window.innerWidth >= 1024) setOpen(false);
     };
     window.addEventListener("keydown", onKey);
+    // A link in the menu to another part of the same page (the page itself stays).
+    const onNavigate = () => setOpen(false);
+    window.addEventListener("popstate", onNavigate);
     window.addEventListener("resize", onResize);
     return () => {
       document.body.classList.remove("has-drawer");
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("popstate", onNavigate);
       window.removeEventListener("resize", onResize);
       (previous ?? toggleRef.current)?.focus();
     };
@@ -162,6 +167,13 @@ export function AppShell({
   const recipesOnly = isRecipesOnly(user);
   const navGroups = recipesOnly ? RECIPES_NAV_GROUPS : NAV_GROUPS;
   const tabItems = recipesOnly ? RECIPES_TAB_ITEMS : TAB_ITEMS;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    document.title = `${path === "/" ? "Overzicht" : title} · Northstar`;
+  }, [path, title]);
+  useEffect(() => {
+    if (takeFocus()) heading.current?.focus({ preventScroll: true });
+  }, []);
   const home = recipesOnly ? "/recepten" : "/";
   const tabActive = (href: string) => (recipesOnly ? isRecipesTabActive(href, path) : isActive(href, path));
 
@@ -228,7 +240,7 @@ export function AppShell({
         <main className={wide ? "page is-wide" : "page"} id="inhoud">
           <div className="page-heading">
             <div className="page-heading-text">
-              <h1>{title}</h1>
+              <h1 ref={heading} tabIndex={-1}>{title}</h1>
               {intro && <div className="page-intro">{intro}</div>}
             </div>
             {actions && <div className="page-actions">{actions}</div>}

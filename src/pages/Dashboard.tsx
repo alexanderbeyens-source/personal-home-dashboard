@@ -38,7 +38,7 @@ function useClock() {
 }
 
 function NewsletterSummary() {
-  const resource = useLiveResource<NewsletterResponse>("/api/newsletter", 15 * 60 * 1000, "/api/newsletter?refresh=1");
+  const resource = useLiveResource<NewsletterResponse>("/api/newsletter", 15 * 60 * 1000, "/api/newsletter?refresh=1", { keep: true });
   const data = resource.data;
   const items = data ? headlines(data.newsletter, 4) : [];
   return (
@@ -77,7 +77,7 @@ function NewsletterSummary() {
 }
 
 function WeatherPanel() {
-  const weather = useLiveResource<WeatherData>("/api/weather", 15 * 60 * 1000, "/api/weather?refresh=1");
+  const weather = useLiveResource<WeatherData>("/api/weather", 15 * 60 * 1000, "/api/weather?refresh=1", { keep: true });
   const data = weather.data;
   const today = data?.observedAt?.slice(0, 10) ?? "";
   return (
@@ -130,7 +130,7 @@ function storedLeague(): SportLeagueId {
 
 function SportWidget() {
   const [league, setLeague] = useState<SportLeagueId>(storedLeague);
-  const resource = useLiveResource<SportOverview>(`/api/sport/${league}/overview`, 2 * 60 * 1000, `/api/sport/${league}/overview?refresh=1`);
+  const resource = useLiveResource<SportOverview>(`/api/sport/${league}/overview`, 2 * 60 * 1000, `/api/sport/${league}/overview?refresh=1`, { keep: true });
   const data = resource.data?.league.id === league ? resource.data : null;
   const isNba = league === "nba";
   const select = (next: SportLeagueId) => {
@@ -199,8 +199,8 @@ function SportWidget() {
 }
 
 function EconomySummary() {
-  const economics = useLiveResource<EconomicData>("/api/economy", 2 * 60 * 1000, "/api/economy?refresh=1");
-  const finance = useLiveResource<FinanceData>("/api/finance", 60 * 60 * 1000, "/api/finance?refresh=1");
+  const economics = useLiveResource<EconomicData>("/api/economy", 2 * 60 * 1000, "/api/economy?refresh=1", { keep: true });
+  const finance = useLiveResource<FinanceData>("/api/finance", 60 * 60 * 1000, "/api/finance?refresh=1", { keep: true });
   const data = economics.data;
   const deposit = data?.policyRates?.rates.find((rate) => rate.id === "deposit") ?? null;
   const usd = finance.data?.rates.USD;
@@ -236,8 +236,8 @@ function EconomySummary() {
 }
 
 function OptionalPanels() {
-  const home = useLiveResource<HomeData>("/api/home-assistant", 5 * 60 * 1000, "/api/home-assistant?refresh=1");
-  const projects = useLiveResource<Project[]>("/api/projects", 30 * 60 * 1000, "/api/projects?refresh=1");
+  const home = useLiveResource<HomeData>("/api/home-assistant", 5 * 60 * 1000, "/api/home-assistant?refresh=1", { keep: true });
+  const projects = useLiveResource<Project[]>("/api/projects", 30 * 60 * 1000, "/api/projects?refresh=1", { keep: true });
   const devices = home.data?.devices ?? [];
   const projectList = projects.data ?? [];
   // Optional integrations outside the core product scope stay hidden until they are configured.

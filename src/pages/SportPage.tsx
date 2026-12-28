@@ -15,7 +15,7 @@ function groupLabel(name: string) {
 export function SportPage(props: PageProps) {
   const segment = currentPath().split("/")[2];
   const league: SportLeagueId = isLeagueId(segment) ? segment : "nba";
-  const resource = useLiveResource<SportDetail>(`/api/sport/${league}`, 2 * 60 * 1000, `/api/sport/${league}?refresh=1`);
+  const resource = useLiveResource<SportDetail>(`/api/sport/${league}`, 2 * 60 * 1000, `/api/sport/${league}?refresh=1`, { keep: true });
   const data = resource.data;
   const isNba = league === "nba";
   const groups = isNba

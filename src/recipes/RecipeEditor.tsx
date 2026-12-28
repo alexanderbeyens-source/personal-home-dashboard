@@ -1,3 +1,4 @@
+import { BEFORE_NAVIGATE_EVENT } from "../navigation";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { showToast } from "../components/Toast";
 import { useConfirm } from "../components/ConfirmDialog";
@@ -190,8 +191,14 @@ export function RecipeEditor({ recipe, onSave, onCancel, onDelete, currentPhoto,
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
+    // A menu link then loads normally, so the browser asks the same question.
+    const onBeforeNavigate = (event: Event) => event.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener(BEFORE_NAVIGATE_EVENT, onBeforeNavigate);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener(BEFORE_NAVIGATE_EVENT, onBeforeNavigate);
+    };
   }, [dirty]);
 
   // Going back with the browser during a review keeps the review (with your edits) under "Later

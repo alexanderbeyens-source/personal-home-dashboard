@@ -5,7 +5,7 @@ import { useLiveResource } from "../hooks/useLiveResource";
 import type { CalendarData } from "../types";
 
 export function AgendaPage(props: PageProps) {
-  const agenda = useLiveResource<CalendarData>("/api/calendar", 5 * 60 * 1000, "/api/calendar?refresh=1");
+  const agenda = useLiveResource<CalendarData>("/api/calendar", 5 * 60 * 1000, "/api/calendar?refresh=1", { keep: true });
   const days = agenda.data ? groupAgenda(agenda.data.events) : [];
   return (
     <AppShell {...props} title="Agenda" intro={<p>Je afspraken voor de komende twee weken, uit al je gekoppelde agenda's.</p>}>

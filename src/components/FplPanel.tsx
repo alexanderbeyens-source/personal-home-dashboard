@@ -6,7 +6,7 @@ import { Panel, ResourceState } from "./Panel";
 // FPL widget on the start page: deadline countdown, points, rank, main mini-league and injured
 // starters. Tapping it opens the FPL tab. A failing FPL API never blocks the rest of the dashboard.
 export function FplPanel() {
-  const resource = useLiveResource<FplSummary>(FPL_URL, 2 * 60 * 1000, `${FPL_URL}?refresh=1`);
+  const resource = useLiveResource<FplSummary>(FPL_URL, 2 * 60 * 1000, `${FPL_URL}?refresh=1`, { keep: true });
   const now = useMinuteClock();
   if (resource.notConfigured) return null;
   const data = resource.data;

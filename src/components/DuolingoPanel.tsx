@@ -17,7 +17,7 @@ function statusText(data: DuolingoData) {
 }
 
 export function DuolingoPanel() {
-  const resource = useLiveResource<DuolingoData>(DUOLINGO_URL, 15 * 60 * 1000, `${DUOLINGO_URL}?refresh=1`);
+  const resource = useLiveResource<DuolingoData>(DUOLINGO_URL, 15 * 60 * 1000, `${DUOLINGO_URL}?refresh=1`, { keep: true });
   const data = resource.data;
   const status = data ? statusText(data) : null;
   return (

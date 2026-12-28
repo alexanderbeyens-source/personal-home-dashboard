@@ -23,19 +23,44 @@ async function readPayload(response: Response): Promise<unknown> {
   }
 }
 
+/**
+ * The last answers of read-only sources, in memory only, so a page you come back to shows them at
+ * once and then refreshes. Not for data you can change (tasks, recipes, books, fitness): an answer
+ * from before a change would undo it on screen.
+ */
+const kept = new Map<string, { data: unknown; updatedAt: Date }>();
+const MAX_KEPT = 40;
+/** So recent that asking again adds nothing. */
+const FRESH_MS = 30 * 1000;
+
+export const clearKept = () => kept.clear();
+
+function keepAnswer(url: string, data: unknown, updatedAt: Date) {
+  kept.delete(url);
+  kept.set(url, { data, updatedAt });
+  if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!);
+}
+
+function startState<T>(url: string, keep: boolean): Omit<LiveResource<T>, "refresh"> {
+  const last = keep ? kept.get(url) : undefined;
+  return {
+    data: (last?.data as T | undefined) ?? null,
+    loading: !last,
+    refreshing: false,
+    error: null,
+    notConfigured: false,
+    unreachable: false,
+    updatedAt: last?.updatedAt ?? null,
+  };
+}
+
 export function useLiveResource<T>(
   url: string,
   refreshInterval = 5 * 60 * 1000,
   refreshUrl = url,
+  { keep = false }: { keep?: boolean } = {},
 ): LiveResource<T> {
-  const [resource, setResource] = useState<Omit<LiveResource<T>, "refresh">>({
-    data: null,
-    loading: true,
-    refreshing: false,
-    error: null,
-    notConfigured: false,
-    updatedAt: null,
-  });
+  const [resource, setResource] = useState(() => startState<T>(url, keep));
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   const refresh = useCallback(() => refreshRef.current(), []);
 
@@ -44,15 +69,7 @@ export function useLiveResource<T>(
     let inFlight: Promise<void> | null = null;
     let controller: AbortController | null = null;
 
-    setResource({
-      data: null,
-      loading: true,
-      refreshing: false,
-      error: null,
-      notConfigured: false,
-      unreachable: false,
-      updatedAt: null,
-    });
+    setResource(startState<T>(url, keep));
 
     const load = async (requestUrl = url) => {
       if (inFlight) return inFlight;
@@ -99,6 +116,8 @@ export function useLiveResource<T>(
             throw new ResourceError(message, notConfigured);
           }
           if (active) {
+            const updatedAt = new Date();
+            if (keep) keepAnswer(url, payload, updatedAt);
             setResource({
               data: payload as T,
               loading: false,
@@ -106,7 +125,7 @@ export function useLiveResource<T>(
               error: null,
               notConfigured: false,
               unreachable: false,
-              updatedAt: new Date(),
+              updatedAt,
             });
           }
         } catch (error) {
@@ -138,7 +157,8 @@ export function useLiveResource<T>(
 
     refreshRef.current = () => load(refreshUrl);
     const retry = () => void load(url);
-    void load(url);
+    const last = keep ? kept.get(url) : undefined;
+    if (!last || Date.now() - last.updatedAt.getTime() > FRESH_MS) void load(url);
     const timer = window.setInterval(retry, refreshInterval);
     window.addEventListener(RETRY_ALL_EVENT, retry);
     return () => {
@@ -148,7 +168,7 @@ export function useLiveResource<T>(
       controller?.abort();
       if (refreshRef.current === load) refreshRef.current = async () => {};
     };
-  }, [url, refreshInterval]);
+  }, [url, refreshInterval, keep]);
 
   return { ...resource, refresh };
 }
