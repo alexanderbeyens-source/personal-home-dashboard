@@ -59,24 +59,26 @@ describe("health mapping", () => {
 describe("health service", () => {
   const now = () => Date.parse("2026-11-24T09:00:00Z");
 
-  it("requests the documented endpoints for the last 14 days and caches the result", async () => {
+  it("requests the documented endpoints for the last 90 days and caches the result", async () => {
     const getJson = vi.fn(async (path) => (path.includes("/wellness") ? wellness : []));
     const service = createHealthService({ getJson, now });
     const result = await service.get({ athleteId: "i12345" });
     expect(getJson.mock.calls.map(([path]) => path)).toEqual([
       "/athlete/i12345/wellness?oldest=2026-08-27&newest=2026-11-24",
-      "/athlete/i12345/activities?oldest=2026-10-25&newest=2026-11-24T23:59:59&limit=20",
+      "/athlete/i12345/activities?oldest=2026-08-27&newest=2026-11-24T23:59:59&fields=id,name,type,start_date_local,moving_time,elapsed_time,distance,icu_distance,average_heartrate,max_heartrate,total_elevation_gain,calories,icu_training_load,kg_lifted,icu_hr_zone_times",
     ]);
     expect(result).toMatchObject({ today: "2026-11-24", stale: false, warnings: [], source: "Garmin via intervals.icu" });
     await service.get({ athleteId: "i12345" });
     expect(getJson).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the daily values at 14 days although it looks back further for the weight", async () => {
-    const getJson = async (path) => (path.includes("/wellness") ? [...wellness, { id: "2026-09-10", weight: 80 }] : []);
+  it("returns 90 days for the trends, with insights, in the same two requests", async () => {
+    const getJson = vi.fn(async (path) => (path.includes("/wellness") ? [...wellness, { id: "2026-09-10", weight: 80, ctl: 0, atl: 12.5 }] : []));
     const result = await createHealthService({ getJson, now }).get({ athleteId: "i1" });
-    expect(result.days[0].date).toBe("2026-11-20");
+    expect(getJson).toHaveBeenCalledTimes(2);
+    expect(result.days[0]).toMatchObject({ date: "2026-09-10", fitness: 0, fatigue: 12.5 });
     expect(result.summary.weight).toMatchObject({ value: 80, date: "2026-09-10" });
+    expect(result.insights.week.current.activities).toBe(0);
   });
 
   it("keeps wellness when activities fail and serves stale data after a failure", async () => {
@@ -89,6 +91,9 @@ describe("health service", () => {
     const first = await service.get({ athleteId: "i1" });
     expect(first.warnings.map((warning) => warning.source)).toEqual(["Activiteiten"]);
     expect(first.days).toHaveLength(5);
+    // Unknown is not the same as no training.
+    expect(first.insights.week.current.activities).toBeNull();
+    expect(first.insights.links.items.map((link) => link.id)).toEqual(["sleep-hrv", "sleep-steps"]);
     fail = true;
     const second = await service.get({ athleteId: "i1" });
     expect(second.stale).toBe(true);

@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { Book } from "./types";
+import type { Book, HealthInsights } from "./types";
 
 const notConfigured = { error: "Deze koppeling is niet geconfigureerd op de server.", code: "not_configured" };
 
@@ -588,13 +588,35 @@ describe("Health widget", () => {
     vi.unstubAllGlobals();
   });
 
+  const period = { from: "2026-11-18", to: "2026-11-24", activities: 3, activeSeconds: 7200, sleepSeconds: 26100, steps: null };
+  const insights: HealthInsights = {
+    recovery: {
+      date: "2026-11-24", compared: 3, signals: 2,
+      items: [
+        { metric: "hrv", value: 45, average: 60, position: "lower", signal: true },
+        { metric: "restingHr", value: 52, average: 52, position: "normal", signal: false },
+        { metric: "sleepSeconds", value: 20000, average: 27000, position: "lower", signal: true },
+      ],
+    },
+    week: { current: period, previous: { ...period, activities: 1 } },
+    zones: { days: 28, activities: 2, seconds: [600, 1800] },
+    ranges: { restingHr: { average: 52, low: 50, high: 54, days: 20 } },
+    links: {
+      minPerGroup: 10,
+      items: [
+        { id: "training-sleep", metric: "sleepSeconds", status: "clear", first: 20, second: 40, difference: 1500 },
+        { id: "training-hrv", metric: "hrv", status: "none", first: 20, second: 40, difference: 1 },
+        { id: "sleep-hrv", metric: "hrv", status: "collecting", first: 4, second: 5, difference: null },
+      ],
+    },
+  };
+
   it("shows the latest values, never shows missing values as zero, and lists the last activity", async () => {
     const day = (date: string, values: Partial<Record<string, number | null>>) => ({
       date, sleepSeconds: null, sleepScore: null, restingHr: null, hrv: null, steps: null,
-      avgSleepingHr: null, readiness: null, spO2: null, respiration: null, weight: null, bodyFat: null, vo2max: null, ...values,
+      avgSleepingHr: null, readiness: null, spO2: null, respiration: null, weight: null, bodyFat: null, vo2max: null, fitness: null, fatigue: null, ...values,
     });
-    mockApi({
-      "/api/health": () => jsonResponse({
+    const health = {
         today: "2026-11-24",
         days: [day("2026-11-23", { sleepSeconds: 24000, restingHr: 54 }), day("2026-11-24", { sleepSeconds: 26100, restingHr: 52 })],
         summary: {
@@ -603,17 +625,20 @@ describe("Health widget", () => {
           restingHr: { value: 52, date: "2026-11-24", average7d: 53 },
           hrv: { value: null, date: null, average7d: null },
           steps: { value: null, date: null, average7d: null },
+          respiration: { value: null, date: null, average7d: null },
+          spO2: { value: null, date: null, average7d: null },
           weight: { value: 80.4, date: "2026-10-05", average7d: null },
           bodyFat: { value: null, date: null, average7d: null },
           vo2max: { value: null, date: null, average7d: null },
         },
-        activities: [{ id: "i1", name: "Ochtendloop", type: "Run", start: "2026-11-23T07:10:00", movingSeconds: 1800, distanceMeters: 5200, averageHr: 148, calories: null, trainingLoad: 42, kgLifted: null }],
+        activities: [{ id: "i1", name: "Ochtendloop", type: "Run", start: "2026-11-23T07:10:00", movingSeconds: 1800, distanceMeters: 5200, averageHr: 148, maxHr: 171, elevationMeters: null, hrZoneSeconds: null, calories: null, trainingLoad: 42, kgLifted: null }],
+        insights,
         stale: false,
         warnings: [],
         source: "Garmin via intervals.icu",
         sourceUrl: "https://intervals.icu/",
-      }),
-    });
+    };
+    mockApi({ "/api/health": () => jsonResponse(health) });
     render(<App />);
     const panel = (await screen.findByRole("heading", { name: "Gezondheid" })).closest("section") as HTMLElement;
     expect(await within(panel).findByText("7 u 15")).toBeTruthy();
@@ -623,6 +648,22 @@ describe("Health widget", () => {
     expect(within(panel).queryByText("Vetpercentage")).toBeNull();
     expect(within(panel).getByText("Ochtendloop")).toBeTruthy();
     expect(within(panel).getByText(/Lopen · 30 min · 5,2 km · gem\. 148 bpm/)).toBeTruthy();
+    expect(within(panel).getByText("Minder hersteld")).toBeTruthy();
+    expect(within(panel).getByText("Je HRV ligt lager dan normaal en je sliep korter dan normaal.")).toBeTruthy();
+
+    cleanup();
+    window.history.replaceState(null, "", "/gezondheid");
+    render(<App />);
+    expect(await screen.findByText("2 meer dan de 7 dagen ervoor")).toBeTruthy();
+    expect(screen.getByText("30 min · 75 %")).toBeTruthy();
+    expect(screen.getByText(/5:46 \/km · belasting 42/)).toBeTruthy();
+    expect(screen.getByText("Na een trainingsdag slaap je gemiddeld 25 min langer.")).toBeTruthy();
+    expect(screen.getByText("Geen duidelijk verschil na een trainingsdag.")).toBeTruthy();
+    expect(screen.getByText("Nog te weinig gegevens: minstens 10 dagen per groep nodig.")).toBeTruthy();
+    // No training load from intervals.icu: no balance card with zeros.
+    expect(screen.queryByRole("heading", { name: "Trainingsbalans" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "90 dagen" }));
+    expect(screen.getByRole("img", { name: "Rusthartslag, laatste 90 dagen" })).toBeTruthy();
   });
 });
 

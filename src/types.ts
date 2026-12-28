@@ -402,9 +402,12 @@ export interface HealthDay {
   weight: number | null;
   bodyFat: number | null;
   vo2max: number | null;
+  /** Long-term and short-term training load of intervals.icu. */
+  fitness: number | null;
+  fatigue: number | null;
 }
 
-export type HealthMetricId = "sleepSeconds" | "sleepScore" | "restingHr" | "hrv" | "steps" | "weight" | "bodyFat" | "vo2max";
+export type HealthMetricId = "sleepSeconds" | "sleepScore" | "restingHr" | "hrv" | "steps" | "respiration" | "spO2" | "weight" | "bodyFat" | "vo2max";
 
 export interface HealthActivity {
   id: string;
@@ -414,9 +417,53 @@ export interface HealthActivity {
   movingSeconds: number | null;
   distanceMeters: number | null;
   averageHr: number | null;
+  maxHr: number | null;
+  elevationMeters: number | null;
+  hrZoneSeconds: number[] | null;
   calories: number | null;
   trainingLoad: number | null;
   kgLifted: number | null;
+}
+
+export interface HealthRange { average: number; low: number; high: number; days: number }
+
+export interface HealthRecovery {
+  date: string;
+  items: {
+    metric: "hrv" | "restingHr" | "sleepSeconds";
+    value: number | null;
+    average: number | null;
+    position: "lower" | "normal" | "higher" | null;
+    signal: boolean;
+  }[];
+  compared: number;
+  signals: number;
+}
+
+export interface HealthPeriod {
+  from: string;
+  to: string;
+  activities: number | null;
+  activeSeconds: number | null;
+  sleepSeconds: number | null;
+  steps: number | null;
+}
+
+export interface HealthLink {
+  id: string;
+  metric: HealthMetricId;
+  status: "collecting" | "none" | "clear";
+  first: number;
+  second: number;
+  difference: number | null;
+}
+
+export interface HealthInsights {
+  recovery: HealthRecovery | null;
+  week: { current: HealthPeriod; previous: HealthPeriod };
+  zones: { days: number; activities: number; seconds: number[] } | null;
+  ranges: Partial<Record<HealthMetricId, HealthRange | null>>;
+  links: { minPerGroup: number; items: HealthLink[] };
 }
 
 export interface HealthData {
@@ -424,6 +471,7 @@ export interface HealthData {
   days: HealthDay[];
   summary: Record<HealthMetricId, { value: number | null; date: string | null; average7d: number | null }>;
   activities: HealthActivity[];
+  insights: HealthInsights;
   stale: boolean;
   warnings: { source: string; message: string; stale: boolean }[];
   source: string;
