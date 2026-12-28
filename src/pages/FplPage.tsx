@@ -200,7 +200,7 @@ function FixtureGrid({ data }: { data: FplDetails }) {
 }
 
 export function FplPage(props: PageProps) {
-  const resource = useLiveResource<FplDetails>(FPL_DETAILS_URL, 2 * 60 * 1000, `${FPL_DETAILS_URL}?refresh=1`);
+  const resource = useLiveResource<FplDetails>(FPL_DETAILS_URL, 2 * 60 * 1000, `${FPL_DETAILS_URL}?refresh=1`, { keep: true });
   const now = useMinuteClock();
   const data = resource.data;
   const league = data?.league ?? null;

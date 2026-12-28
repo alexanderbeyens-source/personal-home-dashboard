@@ -77,7 +77,7 @@ function TodayLink({ href, children }: { href: string; children: ReactNode }) {
 }
 
 function TodayAgenda({ now }: { now: Date }) {
-  const agenda = useLiveResource<CalendarData>("/api/calendar", 5 * 60 * 1000, "/api/calendar?refresh=1");
+  const agenda = useLiveResource<CalendarData>("/api/calendar", 5 * 60 * 1000, "/api/calendar?refresh=1", { keep: true });
   const { events, next } = agendaToday(agenda.data?.events ?? [], now);
   const unavailable = agenda.data?.calendars?.filter((calendar) => calendar.status === "unavailable") ?? [];
   const first = next?.events[0];

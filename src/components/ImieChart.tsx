@@ -62,6 +62,7 @@ export function ImieChart({ defaultRange = "1m", compact = false }: { defaultRan
     `/api/economy/imie-history?range=${range}`,
     range === "1d" ? 60 * 1000 : 30 * 60 * 1000,
     `/api/economy/imie-history?range=${range}&refresh=1`,
+    { keep: true },
   );
   const data = resource.data?.range === range ? resource.data : null;
   const select = (next: ImieRange) => {

@@ -110,6 +110,7 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
   /** The server refused one of the first `suspects` waiting changes: they go out in ever smaller groups until that one is found. */
   const suspects = useRef(0);
   const timer = useRef<number | null>(null);
+  const mounted = useRef(true);
 
   useEffect(() => {
     pendingRef.current = pending;
@@ -137,6 +138,12 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
       const keys = new Set(batch.map((entry) => entry.key));
       pendingRef.current = pendingRef.current.filter((entry) => !keys.has(entry.key));
       setPending(pendingRef.current);
+      // The page is gone (you went elsewhere while this was on its way): nothing renders any more, so take
+      // only these changes off the device; the page may be open again with newer ones.
+      if (!mounted.current) {
+        const left = loadPending<O>(pendingKey).filter((entry) => !keys.has(entry.key));
+        writeStored(pendingKey, left.length ? left : null);
+      }
     };
     let wait = RETRY_MS;
     sendingRef.current = true;
@@ -177,8 +184,8 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
       setSending(false);
     }
     // More than one batch waiting, or a change made while sending.
-    if (pendingRef.current.length) schedule(wait);
-  }, [csrfToken, url, list, delay]);
+    if (pendingRef.current.length && mounted.current) schedule(wait);
+  }, [csrfToken, url, list, delay, pendingKey]);
 
   const schedule = useCallback((wait: number) => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -211,15 +218,28 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
     };
   }, [flush, csrfToken]);
 
+  // Going to another page: what still waited for the short pause goes out now instead of the next time this page opens.
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void flushRef.current();
+    };
+  }, []);
+
   /** Applies operations at once and sends them after a short pause, together. */
   const change = useCallback((operations: O[]) => {
     if (!operations.length) return;
     setRefused(null);
     const entries = operations.map((operation) => ({ key: newId(), operation }));
     pendingRef.current = [...pendingRef.current, ...entries];
+    // On the device at once, also when the page goes away in the same moment.
+    writeStored(pendingKey, pendingRef.current);
     setPending(pendingRef.current);
     schedule(delay);
-  }, [schedule, delay]);
+  }, [schedule, delay, pendingKey]);
 
   return {
     resource,

@@ -7,7 +7,7 @@ import { Panel, ResourceState } from "./Panel";
 export const HEALTH_URL = "/api/health";
 
 /** Loaded once by the Overzicht: the cards "Vandaag" and "Gezondheid" show the same answer. */
-export const useHealth = () => useLiveResource<HealthData>(HEALTH_URL, 30 * 60 * 1000, `${HEALTH_URL}?refresh=1`);
+export const useHealth = () => useLiveResource<HealthData>(HEALTH_URL, 30 * 60 * 1000, `${HEALTH_URL}?refresh=1`, { keep: true });
 
 export function HealthPanel({ resource }: { resource: LiveResource<HealthData> }) {
   const data = resource.data;

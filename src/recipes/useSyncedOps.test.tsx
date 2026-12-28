@@ -65,4 +65,20 @@ describe("useSyncedOps", () => {
     await waitFor(() => expect(result.current.today).toBe("2026-12-28"));
     unmount();
   });
+
+  it("sends what still waits when the page goes away, and then clears only that from the device", async () => {
+    const server = fakeServer();
+    const { result, unmount } = renderHook(() => useSyncedOps<Data, number, Op>({ ...config, delay: 60_000 }));
+    await waitFor(() => expect(result.current.items).toEqual([]));
+    act(() => {
+      result.current.change([{ type: "add", value: 5 }]);
+      unmount();
+    });
+    expect(JSON.parse(window.localStorage.getItem("test-pending") ?? "[]")).toHaveLength(1);
+    // The page is open again with a newer change before the first answer arrives.
+    const first = JSON.parse(window.localStorage.getItem("test-pending")!);
+    window.localStorage.setItem("test-pending", JSON.stringify([...first, { key: "nieuw", operation: { type: "add", value: 6 } }]));
+    await waitFor(() => expect(server.items).toEqual([5]));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem("test-pending")!).map((entry: { key: string }) => entry.key)).toEqual(["nieuw"]));
+  });
 });

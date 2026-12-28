@@ -91,7 +91,7 @@ function ConnectedVehicle({ data }: { data: VehicleData }) {
 }
 
 export function VehiclePanel() {
-  const resource = useLiveResource<VehicleData>(VEHICLE_URL, 60 * 60 * 1000, `${VEHICLE_URL}?refresh=1`);
+  const resource = useLiveResource<VehicleData>(VEHICLE_URL, 60 * 60 * 1000, `${VEHICLE_URL}?refresh=1`, { keep: true });
   const [connectResult] = useState(takeConnectResult);
   const data = resource.data;
   // Hidden until the Smartcar settings exist on the server, like the other optional integrations.

@@ -22,7 +22,7 @@ function shiftDate(date: string, days: number) {
 export function NewsletterPage(props: PageProps) {
   const date = requestedDate();
   const url = date ? `/api/newsletter?date=${date}` : "/api/newsletter";
-  const resource = useLiveResource<NewsletterResponse>(url, 15 * 60 * 1000, `${url}${date ? "&" : "?"}refresh=1`);
+  const resource = useLiveResource<NewsletterResponse>(url, 15 * 60 * 1000, `${url}${date ? "&" : "?"}refresh=1`, { keep: true });
   const data = resource.data;
   const newsletter = data?.newsletter;
 

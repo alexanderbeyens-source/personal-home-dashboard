@@ -8,7 +8,7 @@ import { useLiveResource } from "../hooks/useLiveResource";
 import type { HealthData } from "../types";
 
 export function HealthPage(props: PageProps) {
-  const resource = useLiveResource<HealthData>(HEALTH_URL, 30 * 60 * 1000, `${HEALTH_URL}?refresh=1`);
+  const resource = useLiveResource<HealthData>(HEALTH_URL, 30 * 60 * 1000, `${HEALTH_URL}?refresh=1`, { keep: true });
   const [range, setRange] = useState<HealthRangeDays>(14);
   const data = resource.data;
   return (

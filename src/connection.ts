@@ -19,6 +19,8 @@ export function reportServerReachable(reachable: boolean) {
   for (const listener of listeners) listener();
 }
 
+export const isServerUnreachable = () => unreachable;
+
 export function retryAll() {
   window.dispatchEvent(new Event(RETRY_ALL_EVENT));
 }

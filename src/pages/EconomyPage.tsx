@@ -7,8 +7,8 @@ import { useLiveResource } from "../hooks/useLiveResource";
 import type { EconomicData, FinanceData } from "../types";
 
 export function EconomyPage(props: PageProps) {
-  const economics = useLiveResource<EconomicData>("/api/economy", 2 * 60 * 1000, "/api/economy?refresh=1");
-  const finance = useLiveResource<FinanceData>("/api/finance", 60 * 60 * 1000, "/api/finance?refresh=1");
+  const economics = useLiveResource<EconomicData>("/api/economy", 2 * 60 * 1000, "/api/economy?refresh=1", { keep: true });
+  const finance = useLiveResource<FinanceData>("/api/finance", 60 * 60 * 1000, "/api/finance?refresh=1", { keep: true });
   const data = economics.data;
   const economicsLoading = economics.loading && !data;
 

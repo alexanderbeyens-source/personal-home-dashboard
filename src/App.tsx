@@ -3,6 +3,8 @@ import { Brand, currentPath, isRecipesOnly, isRecipesPath, type AuthUser, type P
 import { Icon } from "./components/Icon";
 import { Page as RoutedPage } from "./routes";
 import { DEVICE_KEYS, OFFLINE_USER_KEY, offlineStart, rememberOfflineUser } from "./offline";
+import { clearKept } from "./hooks/useLiveResource";
+import { startNavigation, useAddress } from "./navigation";
 import { signInHref, wasSignedIn } from "./signin";
 
 type AccessState =
@@ -58,6 +60,18 @@ function App() {
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const [slow, setSlow] = useState(false);
+  useAddress();
+
+  // Pages switch without loading the app again; what they show meanwhile is only kept while signed in.
+  useEffect(() => {
+    const stop = startNavigation();
+    window.addEventListener("northstar:session-expired", clearKept);
+    return () => {
+      stop();
+      window.removeEventListener("northstar:session-expired", clearKept);
+      clearKept();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;

@@ -15,7 +15,7 @@ function uvLabel(value: number | null) {
 }
 
 export function WeatherPage(props: PageProps) {
-  const weather = useLiveResource<WeatherData>("/api/weather", 15 * 60 * 1000, "/api/weather?refresh=1");
+  const weather = useLiveResource<WeatherData>("/api/weather", 15 * 60 * 1000, "/api/weather?refresh=1", { keep: true });
   const data = weather.data;
   const today = data?.observedAt?.slice(0, 10) ?? "";
 

@@ -38,7 +38,7 @@ export function NewsPage(props: PageProps) {
   const [sort, setSort] = useState("relevant");
   const [limit, setLimit] = useState(10);
   const sourceQuery = sourceId === "all" ? "" : `&source=${encodeURIComponent(sourceId)}`;
-  const resource = useLiveResource<NewsResponse>(`/api/news?category=${category}&since=${since}&sort=${sort}&limit=${limit}${sourceQuery}`);
+  const resource = useLiveResource<NewsResponse>(`/api/news?category=${category}&since=${since}&sort=${sort}&limit=${limit}${sourceQuery}`, undefined, undefined, { keep: true });
   const articles = resource.data?.articles ?? [];
   const sources = resource.data?.sources ?? [];
   const reset = () => setLimit(10);
