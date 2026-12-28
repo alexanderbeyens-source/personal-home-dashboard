@@ -133,6 +133,20 @@ describe("protected API routes", () => {
     expect((await fetch(`${server.baseUrl}/fitness/historiek`)).headers.get("cache-control")).toBe("no-cache");
   });
 
+  it("limits sign-in requests per visitor, not per forwarding server", async () => {
+    const server = await startServer();
+    child = server.child;
+    const visit = async (visitor, hop) => (await fetch(`${server.baseUrl}/api/auth/csrf`, {
+      headers: { "cf-connecting-ip": visitor, "x-forwarded-for": `203.0.113.${hop}, 172.68.0.${hop}` },
+    })).status;
+    const statuses = [];
+    for (let hop = 1; hop <= 21; hop += 1) statuses.push(await visit("198.51.100.7", hop));
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(200));
+    expect(statuses[20]).toBe(429);
+    // Someone else behind the same forwarding server is not affected.
+    expect(await visit("198.51.100.8", 21)).toBe(200);
+  });
+
   it("reports unconfigured integrations explicitly without exposing variable names", async () => {
     const server = await startServer({
       CALENDAR_ICS_URL: "",

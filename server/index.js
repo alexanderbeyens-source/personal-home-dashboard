@@ -27,6 +27,7 @@ import { createNewsletterService, newsletterConfigFromEnv } from "./newsletter.j
 import { MAX_BULK_CONCEPTS, createRecipesService, recipesConfigFromEnv } from "./recipes.js";
 import { createRecipeImporter, imageType } from "./recipe-import.js";
 import { safeFetch } from "./safe-fetch.js";
+import { clientAddress } from "./client-address.js";
 import { createNutritionService } from "./nutrition.js";
 import { DEFAULT_MODEL, MAX_IMAGES, MAX_IMAGE_BYTES, MAX_TEXT, createAiService } from "./ai.js";
 import { WEATHER_CURRENT, WEATHER_DAILY, WEATHER_HOURLY, mapForecast } from "./weather.js";
@@ -171,17 +172,6 @@ function applySecurityHeaders(response) {
   if (process.env.NODE_ENV === "production") {
     response.setHeader("strict-transport-security", "max-age=31536000");
   }
-}
-
-function clientAddress(request) {
-  const forwarded = request.headers["x-forwarded-for"];
-  const forwardedValues = Array.isArray(forwarded) ? forwarded : [forwarded];
-  const address = forwardedValues
-    .filter(Boolean)
-    .flatMap((value) => value.split(","))
-    .at(-1)
-    ?.trim();
-  return address || request.socket.remoteAddress || "unknown";
 }
 
 function isRateLimited(request, scope, limit, windowMs) {
