@@ -66,7 +66,7 @@ export function TasksPage(props: PageProps) {
         ))}
       </nav>
       <SyncStatus state={state} />
-      <Panel title={route.view === "vandaag" ? fullDate(state.today) : VIEWS.find((entry) => entry.id === route.view)?.label ?? "Taken"} icon="check" className="taak-panel" resource={resource} refreshable={false} keepContentOnError={Boolean(state.tasks)}>
+      <Panel title={route.view === "vandaag" ? fullDate(state.today) : VIEWS.find((entry) => entry.id === route.view)?.label ?? "Taken"} icon="check" className="taak-panel" resource={resource} refreshable={false} keepContentOnError={Boolean(state.tasks)} fromDevice={state.fromDevice}>
         {!state.tasks ? (
           resource.notConfigured ? (
             <p className="empty-state">De takenlijst is nog niet gekoppeld: Northstar heeft GITHUB_DATA_TOKEN en GITHUB_DATA_REPO nodig.</p>

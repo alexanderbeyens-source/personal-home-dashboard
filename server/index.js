@@ -1109,10 +1109,15 @@ async function serveStatic(pathname, response) {
     response.writeHead(400).end("Bad request");
     return;
   }
+  const isAsset = candidate.startsWith(`${dist}${sep}assets${sep}`);
+  const sendNotFound = () => void response.writeHead(404, { "cache-control": "no-store" }).end("Not found");
   let file = candidate;
   try {
     if ((await stat(file)).isDirectory()) file = resolve(file, "index.html");
   } catch {
+    // A page address gets the app; a missing build file (from an older version) is really gone.
+    // Answering with the page would make browsers and the service worker keep HTML as a script.
+    if (isAsset) return sendNotFound();
     file = resolve(dist, "index.html");
   }
   try {
@@ -1125,11 +1130,17 @@ async function serveStatic(pathname, response) {
       ".png": "image/png",
       ".ico": "image/x-icon",
       ".webmanifest": "application/manifest+json",
+      ".woff": "font/woff",
+      ".woff2": "font/woff2",
     };
-    response.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
+    response.writeHead(200, {
+      "content-type": types[extname(file)] ?? "application/octet-stream",
+      // Build files have a content hash in their name, so they never change.
+      "cache-control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
+    });
     response.end(content);
   } catch {
-    response.writeHead(404).end("Not found");
+    sendNotFound();
   }
 }
 

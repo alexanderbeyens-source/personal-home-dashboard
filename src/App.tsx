@@ -176,8 +176,8 @@ function App() {
     }
   }
 
-  // The shopping list opens from this device while the server wakes up, without network, or after
-  // the session expired: it was already on this phone, and changes wait for a confirmed session
+  // The shopping list, Taken and Fitness open from this device while the server wakes up, without network, or after
+  // the session expired: the data was already on this phone, and changes wait for a confirmed session
   // (BR-REC-73). The server protects everything else as before.
   const offline = access.status === "authenticated" ? null : offlineStart(currentPath());
   if (offline) {

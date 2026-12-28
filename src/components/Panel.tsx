@@ -44,6 +44,7 @@ export function Panel({
   headerExtra,
   loadingText,
   keepContentOnError = false,
+  fromDevice = false,
   refreshable = true,
   bodyId,
   bodyRole,
@@ -63,6 +64,9 @@ export function Panel({
   /** For widgets with parts that load on their own (e.g. the IMIE chart): keep them visible
       after a failure and explain it in one line instead of replacing the content. */
   keepContentOnError?: boolean;
+  /** The content is the copy on this device. While the server is unreachable the page's banner
+      already says so, so the card must not claim that nothing was loaded. */
+  fromDevice?: boolean;
   /** false: no ↻ button, for data that doesn't change by itself during the day, or a second card
       on the same data. It still appears when refreshing failed or the data is stale, to retry. */
   refreshable?: boolean;
@@ -72,7 +76,9 @@ export function Panel({
   as?: "section" | "article";
 }) {
   const now = useNow();
-  const status = resourceStatus(resource, stale, now, loadingText);
+  const status = fromDevice && resource.unreachable
+    ? { tone: "neutral" as Tone, chip: "", detail: "Kopie van dit toestel." }
+    : resourceStatus(resource, stale, now, loadingText);
   const headingId = `panel-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   // Loading failed and there is nothing to show: one error block with a retry button instead of
   // the widget's own content, so an empty text ("Geen afspraken…") never reads as a real answer.

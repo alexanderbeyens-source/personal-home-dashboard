@@ -22,3 +22,19 @@ describe("Panel refresh button", () => {
     expect(screen.getByRole("button", { name: "Taken vernieuwen" })).toBeTruthy();
   });
 });
+
+describe("Panel with the copy on this device", () => {
+  const offline = resource({ data: null, error: "Server niet bereikbaar.", unreachable: true });
+
+  it("does not claim that nothing was loaded while the copy is shown", () => {
+    render(<Panel title="Training" icon="dumbbell" resource={offline} keepContentOnError fromDevice><p>inhoud</p></Panel>);
+    expect(screen.getByText("inhoud")).toBeTruthy();
+    expect(screen.queryByText("Niet geladen.")).toBeNull();
+  });
+
+  it("still says so without a copy", () => {
+    render(<Panel title="Training" icon="dumbbell" resource={offline}><p>inhoud</p></Panel>);
+    expect(screen.queryByText("inhoud")).toBeNull();
+    expect(screen.getAllByText("Niet geladen.").length).toBeGreaterThan(0);
+  });
+});

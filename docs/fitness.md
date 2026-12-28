@@ -19,7 +19,7 @@ Fitness staat ook in de tabbalk op de telefoon.
 
 - Bestand: `fitness/fitness.json` in de private data-repository (`GITHUB_DATA_TOKEN`, `GITHUB_DATA_REPO`; ander pad via `GITHUB_DATA_FITNESS_PATH`). Het bestand ontstaat bij de eerste wijziging; tot dan toont de app de startlijst.
 - `GET /api/fitness` geeft `{ fitness: { oefeningen, sessies, instellingen }, today, stale, updatedAt }`. De browser stuurt kleine operaties naar `POST /api/fitness/ops` (hoogstens 50, samen één commit, `server/fitness.js`). Elke operatie mag twee keer aankomen.
-- Wijzigingen staan meteen op het scherm en wachten op het toestel (localStorage) tot de server ze heeft (`useSyncedOps`, zoals Taken). Na 1,5 s zonder nieuwe tik gaan ze samen naar GitHub. Zonder bereik in de fitness blijven ze op het toestel en gaan ze later mee.
+- Wijzigingen staan meteen op het scherm en wachten op het toestel (localStorage) tot de server ze heeft (`useSyncedOps`, zoals Taken). Na 1,5 s zonder nieuwe tik gaan ze samen naar GitHub. Zonder bereik in de fitness blijven ze op het toestel en gaan ze later mee. `/fitness` (en `/taken`) opent dan ook vanaf het toestel, als je er eerder aangemeld was en Fitness er al eens geopend hebt (`src/offline.ts`).
 - Een lopende sessie is gewoon een sessie zonder `einde`: ze blijft bewaard als je de app sluit of de telefoon vergrendelt. De gekozen oefening staat in localStorage (`northstar:fitness-keuze`).
 - Het bestand is compact (één regel per sessie). Wordt het groter dan 1 MB, dan leest de server het als git-blob, zoals bij Recepten.
 - Alleen de eigenaar (GitHub) heeft toegang; de tweede gebruiker krijgt 403 (`server/access.js`).
