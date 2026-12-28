@@ -223,7 +223,7 @@ const KEY_MESSAGE = "Je Garmin-sleutel is verlopen of ongeldig. Maak een nieuwe 
 const COUNTER_MESSAGE = "Northstar kon niet nagaan hoe vaak er al is opgehaald, en vraagt daarom niets op.";
 
 function codeOf(error) {
-  if (error?.tokenFailure && !["key_rejected", "rate_limited", "counter_unavailable"].includes(error.code)) return "token_unavailable";
+  if (error?.tokenFailure && !["key_rejected", "rate_limited", "counter_unavailable", "token_missing", "token_store_unavailable"].includes(error.code)) return "token_unavailable";
   return error?.code ?? null;
 }
 
@@ -233,6 +233,8 @@ function explain(code, retryAt, currentTime) {
   if (code === "rate_limited") return `De limiet van Garmin is bereikt. Northstar vraagt niets meer op tot ${moment(retryAt, currentTime)}.`;
   if (code === "forbidden") return "Garmin geeft geen toegang tot deze gegevens.";
   if (code === "token_unavailable") return `Garmin geeft Northstar nu geen toegangstoken. Dit is een bekend probleem bij servers zoals Render. Volgende poging vanaf ${moment(retryAt, currentTime)}.`;
+  if (code === "token_missing") return "Je iPhone heeft nog geen geldig Garmin-token doorgegeven. Start de Opdracht 'Garmin-token'.";
+  if (code === "token_store_unavailable") return "Northstar kan het bewaarde Garmin-token nu niet lezen. Probeer het over enkele minuten opnieuw.";
   if (code === "counter_unavailable") return COUNTER_MESSAGE;
   return `Garmin is tijdelijk niet beschikbaar. Opnieuw proberen kan vanaf ${moment(retryAt, currentTime)}.`;
 }
@@ -300,6 +302,16 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
   }
 
   async function limitReached(error) {
+    // A limit on token requests does not stop reading data once there is a token.
+    if (error.tokenFailure) {
+      const until = now() + waitAfter(error, now());
+      try {
+        await ledger.update((state) => (state.tokenWaitUntil >= until ? null : { ...state, tokenWaitUntil: until }));
+      } catch (failure) {
+        onError("ledger", failure);
+      }
+      return;
+    }
     blockedUntil = Math.max(blockedUntil, now() + waitAfter(error, now()));
     try {
       await ledger.update((state) => (state.waitUntil >= blockedUntil ? null : { ...state, waitUntil: blockedUntil }));
@@ -380,6 +392,7 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
   let extraWarnings = [];
   let extraInFlight = null;
   let tokenRetryAt = 0;
+  let tokenMissing = false;
 
   const sameDay = (first, second) => localDate(first, GARMIN_TIMEZONE) === localDate(second, GARMIN_TIMEZONE);
 
@@ -403,10 +416,12 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
       try {
         await client.tokenExpiresAt();
         tokenRetryAt = 0;
+        tokenMissing = false;
       } catch (error) {
         logTokenFailure(error);
         if (error?.code === "rate_limited") await limitReached(error);
         tokenRetryAt = time + waitAfter(error, time);
+        tokenMissing = error?.code === "token_missing";
         // "Garmin": the same cause as for the standard data, so the page can show it once.
         extraWarnings = [{ source: "Garmin", message: explain(codeOf(error), Math.max(tokenRetryAt, blockedUntil), time) }];
         return;
@@ -459,9 +474,19 @@ export function createGarminService({ client, ledger = createGarminLedger(), now
       warnings: extraWarnings,
       usedToday: rounds ? rounds.filter((round) => sameDay(round, time)).length : null,
       maxPerDay: MAX_EXTRA_ROUNDS,
-      nextFrom: nextAt ? moment(Math.max(nextAt, time), time) : null,
+      // Waiting for the iPhone, not for a moment.
+      nextFrom: nextAt && !tokenMissing ? moment(Math.max(nextAt, time), time) : null,
     };
   }
 
-  return { get, getExtra };
+  // From the owner's iPhone: a widget that was waiting for a token may try again right away.
+  async function acceptToken(value) {
+    const { expiresAt } = await client.acceptToken(value);
+    if (Object.values(parts).some((part) => part.error)) nextAttempt = 0;
+    tokenRetryAt = 0;
+    tokenMissing = false;
+    return { validUntil: moment(expiresAt, now()) };
+  }
+
+  return { get, getExtra, acceptToken };
 }

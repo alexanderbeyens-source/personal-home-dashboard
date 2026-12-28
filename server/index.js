@@ -12,7 +12,7 @@ import { loadNbaData, loadNbaPlayers, mapSportsEvents } from "./data.js";
 import { createEconomicLoaders, createEconomicsService, isXetraTradingTime } from "./economics.js";
 import { createNewsService, isAllowedFeedContentType } from "./news.js";
 import { INTERVALS_API, createHealthService, healthConfigFromEnv } from "./health.js";
-import { createGarminClient, garminConfigFromEnv } from "./garmin.js";
+import { createGarminClient, garminConfigFromEnv, hasTokenSecret } from "./garmin.js";
 import { LEDGER_PATH, createGarminLedger, createTokenBudget } from "./garmin-ledger.js";
 import { createGarminService } from "./garmin-service.js";
 import { TOKEN_STORE_PATH, createGarminTokenStore } from "./garmin-token-store.js";
@@ -686,7 +686,8 @@ function getGarminService() {
   const tokenFile = file(TOKEN_STORE_PATH);
   garminService = createGarminService({
     client: createGarminClient({
-      ...config,
+      apiKey: config.apiKey,
+      externalToken: Boolean(config.tokenSecret),
       tokenBudget: createTokenBudget({ ledger }),
       tokenStore: tokenFile ? createGarminTokenStore({ apiKey: config.apiKey, github: tokenFile }) : null,
       onStoreError: (error) => logFetchFailure("Garmin", "token-store", error),
@@ -1687,6 +1688,45 @@ async function handleSmartcarCallback(request, response, url) {
   return redirect(response, "/?auto=gekoppeld");
 }
 
+// The owner's iPhone hands over a Garmin token: { token }. No session and no CSRF token, but a secret
+// of its own in the Authorization header; it can only store a token, never read anything.
+const MAX_GARMIN_TOKEN_BODY_BYTES = 16 * 1024;
+async function handleGarminToken(request, response) {
+  if (request.method !== "POST") {
+    response.setHeader("allow", "POST");
+    return sendJson(response, 405, { error: "Method not allowed." });
+  }
+  if (isRateLimited(request, "garmin-token", 10, 60_000)) return sendRateLimitResponse(response);
+  let config;
+  try {
+    config = garminConfigFromEnv(process.env);
+  } catch (error) {
+    logFetchFailure("Garmin", "token-config", error);
+    return sendJson(response, 503, { error: "Niet goed ingesteld op de server." });
+  }
+  if (!config?.tokenSecret) return sendJson(response, 404, { error: "Niet ingeschakeld op de server." });
+  if (!hasTokenSecret(request.headers.authorization, config.tokenSecret)) return sendJson(response, 401, { error: "Het geheim klopt niet." });
+  if (Number(request.headers["content-length"] ?? 0) > MAX_GARMIN_TOKEN_BODY_BYTES) return sendJson(response, 413, { error: "Verzoek is te groot." });
+  let token;
+  try {
+    token = JSON.parse(await readRequestBody(request, MAX_GARMIN_TOKEN_BODY_BYTES))?.token;
+  } catch (error) {
+    return sendJson(response, error.status ?? 400, { error: error.status === 413 ? "Verzoek is te groot." : "Ongeldige JSON." });
+  }
+  // The phone passes on whatever Garmin answered, so also Garmin's own error.
+  if ((typeof token === "string" ? token : JSON.stringify(token) ?? "").includes("retryInSeconds")) {
+    return sendJson(response, 400, { error: "Garmin gaf geen token: de limiet is bereikt. Probeer het later opnieuw." });
+  }
+  try {
+    const { validUntil } = await getGarminService().acceptToken(typeof token === "string" ? token.trim() : "");
+    return sendJson(response, 200, { status: `Token ontvangen, geldig tot ${validUntil}.` });
+  } catch (error) {
+    if (error.code === "invalid_token") return sendJson(response, 400, { error: "Dit is geen geldig Garmin-token. Waarschijnlijk gaf Garmin een fout of klopt de sleutel in de Opdracht niet." });
+    logFetchFailure("Garmin", "token-receive", error);
+    return sendJson(response, 502, { error: "Het token kon niet verwerkt worden." });
+  }
+}
+
 async function handleRequest(request, response) {
   applySecurityHeaders(response);
   let url;
@@ -1706,6 +1746,10 @@ async function handleRequest(request, response) {
 
   if (url.pathname === "/api/auth" || url.pathname.startsWith("/api/auth/")) {
     return handleAuthRequest(request, response, url);
+  }
+
+  if (url.pathname === "/api/garmin/token") {
+    return handleGarminToken(request, response);
   }
 
   if (url.pathname === "/api/smartcar/connect") {

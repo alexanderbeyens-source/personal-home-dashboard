@@ -29,9 +29,11 @@ function parse(text) {
   const times = (values) => (Array.isArray(values) ? values.map(time).filter((value) => value !== null) : []);
   return {
     rounds: times(document.rondes),
-    waitUntil: time(document.wachtTot) ?? 0,
+    // A limit on reading data. The older field "wachtTot" also held limits on token requests, and
+    // no data had been read by then, so it counts as one of those.
+    waitUntil: time(document.gegevensWachtTot) ?? 0,
     tokenRequests: times(document.tokenaanvragen),
-    tokenWaitUntil: time(document.tokenWachtTot) ?? 0,
+    tokenWaitUntil: Math.max(time(document.tokenWachtTot) ?? 0, time(document.wachtTot) ?? 0),
   };
 }
 
@@ -67,7 +69,7 @@ export function createGarminLedger({ github = null } = {}) {
         const text = `${JSON.stringify({
           versie: 1,
           rondes: next.rounds.map(iso),
-          wachtTot: iso(next.waitUntil),
+          gegevensWachtTot: iso(next.waitUntil),
           tokenaanvragen: next.tokenRequests.map(iso),
           tokenWachtTot: iso(next.tokenWaitUntil),
         }, null, 2)}\n`;
