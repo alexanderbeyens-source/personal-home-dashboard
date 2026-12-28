@@ -25,15 +25,28 @@ describe("health mapping", () => {
     expect(summary.sleepScore).toEqual({ value: 81, date: "2026-11-24", average7d: null });
   });
 
+  it("uses an older weight with its own date, but no old sleep, and never a zero", () => {
+    const days = mapWellness([
+      { id: "2026-09-10", weight: 80.4, bodyFat: 18.2, vo2max: 48, sleepSecs: 25000, restingHR: 50 },
+      { id: "2026-11-24", weight: 0, steps: 100 },
+    ]);
+    const summary = summarize(days, "2026-11-24");
+    expect(summary.weight).toEqual({ value: 80.4, date: "2026-09-10", average7d: null });
+    expect(summary.bodyFat.value).toBe(18.2);
+    expect(summary.vo2max.value).toBe(48);
+    expect(summary.sleepSeconds.value).toBeNull();
+    expect(summary.restingHr.value).toBeNull();
+  });
+
   it("maps the latest activities", () => {
     const activities = mapActivities([
-      { id: "i1", name: "Ochtendloop", type: "Run", start_date_local: "2026-11-23T07:10:00", moving_time: 1800, distance: 5200, average_heartrate: 148, icu_training_load: 42 },
+      { id: "i1", name: "Ochtendloop", type: "Run", start_date_local: "2026-11-23T07:10:00", moving_time: 1800, distance: 5200, average_heartrate: 148, icu_training_load: 42, kg_lifted: 4100 },
       { id: "i2", name: "", type: "Ride", start_date_local: "2026-11-24T17:00:00", elapsed_time: 3600, icu_distance: 30000 },
       { id: "i3", type: "Walk" },
     ]);
     expect(activities.map((activity) => activity.id)).toEqual(["i2", "i1"]);
     expect(activities[0]).toMatchObject({ name: null, movingSeconds: 3600, distanceMeters: 30000, averageHr: null });
-    expect(activities[1]).toMatchObject({ name: "Ochtendloop", movingSeconds: 1800, distanceMeters: 5200, averageHr: 148, trainingLoad: 42 });
+    expect(activities[1]).toMatchObject({ name: "Ochtendloop", movingSeconds: 1800, distanceMeters: 5200, averageHr: 148, trainingLoad: 42, kgLifted: 4100 });
   });
 
   it("validates the athlete id", () => {
@@ -51,12 +64,19 @@ describe("health service", () => {
     const service = createHealthService({ getJson, now });
     const result = await service.get({ athleteId: "i12345" });
     expect(getJson.mock.calls.map(([path]) => path)).toEqual([
-      "/athlete/i12345/wellness?oldest=2026-11-11&newest=2026-11-24",
+      "/athlete/i12345/wellness?oldest=2026-08-27&newest=2026-11-24",
       "/athlete/i12345/activities?oldest=2026-10-25&newest=2026-11-24T23:59:59&limit=20",
     ]);
     expect(result).toMatchObject({ today: "2026-11-24", stale: false, warnings: [], source: "Garmin via intervals.icu" });
     await service.get({ athleteId: "i12345" });
     expect(getJson).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the daily values at 14 days although it looks back further for the weight", async () => {
+    const getJson = async (path) => (path.includes("/wellness") ? [...wellness, { id: "2026-09-10", weight: 80 }] : []);
+    const result = await createHealthService({ getJson, now }).get({ athleteId: "i1" });
+    expect(result.days[0].date).toBe("2026-11-20");
+    expect(result.summary.weight).toMatchObject({ value: 80, date: "2026-09-10" });
   });
 
   it("keeps wellness when activities fail and serves stale data after a failure", async () => {

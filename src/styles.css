@@ -792,7 +792,6 @@ body.has-drawer { overflow: hidden; }
 .reserve-fpl { min-height: 200px; }
 .reserve-sport-widget { min-height: 720px; }
 .reserve-health { min-height: 460px; }
-.reserve-garmin { min-height: 520px; }
 .reserve-duolingo { min-height: 280px; }
 .reserve-vehicle { min-height: 220px; }
 .reserve-standings-nba { min-height: 1300px; }
@@ -1386,11 +1385,6 @@ body.has-drawer { overflow: hidden; }
 .duo-courses li:last-child { border-bottom: 0; }
 .duo-xp { color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .health-subtitle { margin: var(--space-4) 0 var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-bold); letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); }
-/* Garmin: the first card (sleep, weight) has the longest text and gets the full width. */
-.metric-grid.garmin-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
-.garmin-metrics > :first-child { grid-column: 1 / -1; }
-.garmin-metrics .metric-head h3 { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text-soft); }
-.garmin-metrics .metric-period { overflow-wrap: anywhere; }
 .activity-list { list-style: none; margin: 0; padding: 0; }
 .activity-list li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); font-size: var(--text-md); }
 .activity-list li:last-child { border-bottom: 0; }
@@ -1398,11 +1392,6 @@ body.has-drawer { overflow: hidden; }
 .activity-body { display: grid; min-width: 0; }
 .activity-body strong { font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .activity-body small { font-size: var(--text-xs); color: var(--muted); }
-.activity-exercises summary { min-height: var(--control-h); display: flex; align-items: center; cursor: pointer; font-size: var(--text-sm); color: var(--text-soft); }
-.activity-exercises summary::before { content: "▸"; margin-right: var(--space-2); }
-.activity-exercises[open] summary::before { content: "▾"; }
-.activity-exercises ul { list-style: none; margin: 0; padding: 0; }
-.activity-exercises li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: var(--space-2) 0; font-size: var(--text-sm); }
 
 /* ---------- Task add form ---------- */
 .task-add-toggle { margin-top: var(--space-4); padding-top: var(--space-1); border-top: 1px solid var(--border); }

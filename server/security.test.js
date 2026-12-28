@@ -101,8 +101,6 @@ describe("protected API routes", () => {
       "/api/taken",
       "/api/taken/stream",
       "/api/fitness",
-      "/api/garmin",
-      "/api/garmin/extra",
       "/api/smartcar/connect",
       "/api/smartcar/callback?state=x&user_id=y",
     ]) {
@@ -127,7 +125,6 @@ describe("protected API routes", () => {
       HOME_ASSISTANT_URL: "",
       INTERVALS_ATHLETE_ID: "",
       INTERVALS_API_KEY: "",
-      GARMIN_API_KEY: "",
       DUOLINGO_USERNAME: "",
       SMARTCAR_CLIENT_ID: "",
       SMARTCAR_CLIENT_SECRET: "",
@@ -146,7 +143,7 @@ describe("protected API routes", () => {
     });
     const headers = { cookie: `${sessionCookieName}=${sessionToken}` };
 
-    for (const route of ["/api/calendar", "/api/home-assistant", "/api/taken", "/api/taken/stream", "/api/fitness", "/api/health", "/api/garmin", "/api/garmin/extra", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
+    for (const route of ["/api/calendar", "/api/home-assistant", "/api/taken", "/api/taken/stream", "/api/fitness", "/api/health", "/api/duolingo", "/api/vehicle", "/api/books", "/api/books/search?q=dune", "/api/fpl", "/api/fpl/details"]) {
       const response = await fetch(`${server.baseUrl}${route}`, { headers });
       expect(response.status).toBe(503);
       const body = await response.json();
@@ -154,7 +151,7 @@ describe("protected API routes", () => {
         error: "Deze koppeling is niet geconfigureerd op de server.",
         code: "not_configured",
       });
-      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_DATA|INTERVALS|GARMIN|DUOLINGO|SMARTCAR|FPL_/);
+      expect(JSON.stringify(body)).not.toMatch(/CALENDAR_ICS_URL|HOME_ASSISTANT|GITHUB_DATA|INTERVALS|DUOLINGO|SMARTCAR|FPL_/);
     }
 
     const unknown = await fetch(`${server.baseUrl}/api/unknown-route`, { headers });
@@ -203,48 +200,6 @@ describe("protected API routes", () => {
     const post = await fetch(`${server.baseUrl}/api/smartcar/connect`, { method: "POST", headers });
     expect(post.status).toBe(405);
     expect(child.logs).not.toContain("dummy-smartcar-secret-value");
-  });
-
-  it("takes a Garmin token only with its own secret, and gives nothing away", async () => {
-    const secret = "test-garmin-token-secret-0123456789";
-    const server = await startServer({ GARMIN_API_KEY: "dummy-garmin-key", GARMIN_TOKEN_SECRET: secret, GITHUB_DATA_TOKEN: "", GITHUB_DATA_REPO: "" });
-    child = server.child;
-    const url = `${server.baseUrl}/api/garmin/token`;
-    const send = async (token, authorization = `Bearer ${secret}`) => {
-      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) }, body: JSON.stringify({ token }) });
-      return { status: response.status, text: await response.text() };
-    };
-    const token = `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 86400 })).toString("base64url")}.dummysignature`;
-
-    expect((await fetch(url)).status).toBe(405);
-    expect((await send(token, null)).status).toBe(401);
-    expect((await send(token, "Bearer dummy-garmin-key")).status).toBe(401);
-    expect((await send("geen token")).status).toBe(400);
-    expect(await send({ count: 6, limit: 5, retryInSeconds: 100 })).toMatchObject({ status: 400, text: expect.stringContaining("limiet") });
-    expect((await send("x".repeat(20 * 1024))).status).toBe(413);
-    const accepted = await send(token);
-    expect(accepted).toMatchObject({ status: 200, text: expect.stringContaining("Token ontvangen, geldig tot") });
-    // The secret opens nothing else.
-    expect((await fetch(`${server.baseUrl}/api/garmin`, { headers: { authorization: `Bearer ${secret}` } })).status).toBe(401);
-    for (const value of ["dummysignature", secret, "dummy-garmin-key"]) {
-      expect(accepted.text).not.toContain(value);
-      expect(child.logs).not.toContain(value);
-    }
-    // At most ten a minute, wrong guesses included.
-    const statuses = [];
-    for (let attempt = 0; attempt < 5; attempt += 1) statuses.push((await send(token, "Bearer fout")).status);
-    expect(statuses.at(-1)).toBe(429);
-  });
-
-  it("has no Garmin token route without a secret, and refuses a short one", async () => {
-    let server = await startServer({ GARMIN_API_KEY: "dummy-garmin-key", GARMIN_TOKEN_SECRET: "" });
-    child = server.child;
-    const post = (baseUrl) => fetch(`${baseUrl}/api/garmin/token`, { method: "POST", headers: { authorization: "Bearer null" }, body: "{}" });
-    expect((await post(server.baseUrl)).status).toBe(404);
-    child.kill();
-    server = await startServer({ GARMIN_API_KEY: "dummy-garmin-key", GARMIN_TOKEN_SECRET: "kort" });
-    child = server.child;
-    expect((await post(server.baseUrl)).status).toBe(503);
   });
 
   it("protects the task write route with origin, session, CSRF token and size checks", async () => {
