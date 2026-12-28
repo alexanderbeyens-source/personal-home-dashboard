@@ -4,6 +4,8 @@
 export const INTERVALS_API = "https://intervals.icu/api/v1";
 export const HEALTH_TIMEZONE = "Europe/Brussels";
 const WELLNESS_DAYS = 14;
+// Weight, body fat and VO2max are not measured every day: their latest value may be older.
+const BODY_DAYS = 90;
 const ACTIVITY_DAYS = 30;
 const ACTIVITY_LIMIT = 5;
 
@@ -53,6 +55,8 @@ export function mapWellness(records) {
       spO2: positive(record.spO2),
       respiration: positive(record.respiration),
       weight: positive(record.weight),
+      bodyFat: positive(record.bodyFat),
+      vo2max: positive(record.vo2max),
     }))
     .sort((first, second) => first.date.localeCompare(second.date));
 }
@@ -70,6 +74,7 @@ export function mapActivities(records) {
       averageHr: positive(record.average_heartrate),
       calories: positive(record.calories),
       trainingLoad: positive(record.icu_training_load),
+      kgLifted: positive(record.kg_lifted),
     }))
     .filter((activity) => activity.start)
     .sort((first, second) => second.start.localeCompare(first.start))
@@ -77,12 +82,14 @@ export function mapActivities(records) {
 }
 
 const METRICS = ["sleepSeconds", "sleepScore", "restingHr", "hrv", "steps"];
+const BODY_METRICS = ["weight", "bodyFat", "vo2max"];
 
 // Latest known value per metric (with its date) and a 7-day average excluding that day.
 export function summarize(days, today) {
   const summary = {};
-  for (const metric of METRICS) {
-    const known = days.filter((day) => day[metric] !== null);
+  const recentStart = addDays(today, -(WELLNESS_DAYS - 1));
+  for (const metric of [...METRICS, ...BODY_METRICS]) {
+    const known = days.filter((day) => day[metric] !== null && (BODY_METRICS.includes(metric) || day.date >= recentStart));
     const latest = known.at(-1) ?? null;
     const weekStart = addDays(today, -7);
     const previous = known.filter((day) => day.date >= weekStart && day.date !== latest?.date);
@@ -120,7 +127,7 @@ export function createHealthService({ getJson, now = () => Date.now(), ttlMs = 3
     const today = localDate(now());
     const id = encodeURIComponent(athleteId);
     const [wellness, activities] = await Promise.allSettled([
-      cached("wellness", async () => mapWellness(await getJson(`/athlete/${id}/wellness?oldest=${addDays(today, -(WELLNESS_DAYS - 1))}&newest=${today}`))),
+      cached("wellness", async () => mapWellness(await getJson(`/athlete/${id}/wellness?oldest=${addDays(today, -(BODY_DAYS - 1))}&newest=${today}`))),
       cached("activities", async () => mapActivities(await getJson(`/athlete/${id}/activities?oldest=${addDays(today, -ACTIVITY_DAYS)}&newest=${today}T23:59:59&limit=${ACTIVITY_LIMIT * 4}`))),
     ]);
     if (wellness.status === "rejected" && activities.status === "rejected") throw wellness.reason;
@@ -130,7 +137,7 @@ export function createHealthService({ getJson, now = () => Date.now(), ttlMs = 3
     const days = wellness.status === "fulfilled" ? wellness.value.value : [];
     return {
       today,
-      days,
+      days: days.filter((day) => day.date >= addDays(today, -(WELLNESS_DAYS - 1))),
       summary: summarize(days, today),
       activities: activities.status === "fulfilled" ? activities.value.value : [],
       stale: (wellness.status === "fulfilled" && wellness.value.stale) || (activities.status === "fulfilled" && activities.value.stale),

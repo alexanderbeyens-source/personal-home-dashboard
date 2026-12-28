@@ -6,7 +6,6 @@ import { ImieCard, MetricCard, PolicyRateCard } from "../components/economy";
 import { DuolingoPanel } from "../components/DuolingoPanel";
 import { FplPanel } from "../components/FplPanel";
 import { ReadingNowPanel } from "../components/ReadingNowPanel";
-import { GarminPanel } from "../components/GarminPanel";
 import { HealthPanel } from "../components/HealthPanel";
 import { Icon } from "../components/Icon";
 import { TasksPanel } from "../components/TasksPanel";
@@ -324,7 +323,6 @@ export function Dashboard(props: PageProps) {
   const sport = <SportWidget />;
   const economy = <EconomySummary />;
   const health = <HealthPanel />;
-  const garmin = <GarminPanel />;
   const reading = <ReadingNowPanel />;
   const duolingo = <DuolingoPanel />;
   const vehicle = <VehiclePanel />;
@@ -346,7 +344,6 @@ export function Dashboard(props: PageProps) {
           <div className="dash-column dash-mid">
             {economy}
             {health}
-            {garmin}
             {fpl}
             {reading}
             {duolingo}
@@ -365,7 +362,6 @@ export function Dashboard(props: PageProps) {
             {sport}
             {economy}
             {health}
-            {garmin}
             {optional}
           </div>
           <div className="dash-column dash-side">
@@ -389,7 +385,6 @@ export function Dashboard(props: PageProps) {
             {sport}
             {economy}
             {health}
-            {garmin}
             {reading}
             {duolingo}
             {vehicle}

@@ -1,6 +1,6 @@
 import { useLiveResource } from "../hooks/useLiveResource";
 import type { HealthData } from "../types";
-import { ActivityList, HEALTH_METRICS, HealthMetricCard } from "./health";
+import { ActivityList, HEALTH_METRICS, HealthMetricCard, bodyMetrics } from "./health";
 import { Panel, ResourceState } from "./Panel";
 
 export const HEALTH_URL = "/api/health";
@@ -22,7 +22,7 @@ export function HealthPanel() {
       {data ? (
         <>
           <div className="metric-grid compact">
-            {HEALTH_METRICS.filter((metric) => metric.id !== "sleepScore").map((metric) => <HealthMetricCard key={metric.id} data={data} metric={metric} />)}
+            {[...HEALTH_METRICS.filter((metric) => metric.id !== "sleepScore"), ...bodyMetrics(data)].map((metric) => <HealthMetricCard key={metric.id} data={data} metric={metric} />)}
           </div>
           {data.activities[0] && (
             <>

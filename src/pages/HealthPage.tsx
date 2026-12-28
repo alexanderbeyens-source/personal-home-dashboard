@@ -1,6 +1,6 @@
 import { AppShell, type PageProps } from "../components/AppShell";
 import { HEALTH_URL } from "../components/HealthPanel";
-import { ActivityList, HEALTH_METRICS, HealthMetricCard } from "../components/health";
+import { ActivityList, HEALTH_METRICS, HealthMetricCard, bodyMetrics } from "../components/health";
 import { Panel, ResourceState } from "../components/Panel";
 import { useLiveResource } from "../hooks/useLiveResource";
 import type { HealthData } from "../types";
@@ -20,7 +20,7 @@ export function HealthPage(props: PageProps) {
           {data ? (
             <>
               <div className="metric-grid">
-                {HEALTH_METRICS.map((metric) => <HealthMetricCard key={metric.id} data={data} metric={metric} days={14} />)}
+                {[...HEALTH_METRICS, ...bodyMetrics(data)].map((metric) => <HealthMetricCard key={metric.id} data={data} metric={metric} days={14} />)}
               </div>
               <a className="source-link" href={data.sourceUrl} target="_blank" rel="noopener noreferrer">{data.source}</a>
             </>
