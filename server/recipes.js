@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { serializeUsage, validateUsageEntry } from "./ai.js";
 import { localDate, parseScore } from "./books.js";
+import { readEntries } from "./stored-list.js";
 import { applyPlanOperations, serializePlan, validatePlanItem } from "./planning.js";
 import { applyVariantOperations, ingredientsHash, serializeVariants, setVariant, validateVariant } from "./healthier.js";
 import { applySettingsOperations, applyShoppingOperations, serializeSettings, serializeShopping, validateSetting, validateShoppingItem } from "./shopping.js";
@@ -630,13 +631,7 @@ function parseList(content, key, validate, fileName) {
     error.kind = "invalid-response";
     throw error;
   }
-  return json[key].flatMap((entry) => {
-    try {
-      return [validate(entry)];
-    } catch {
-      return [];
-    }
-  });
+  return readEntries(json[key], validate);
 }
 
 const RECIPES_FILE = { name: "recepten.json", key: "recipes", validate: validateRecipe, serialize: serializeRecipes };
@@ -681,6 +676,8 @@ export function decodePhoto(data) {
 export function createRecipesService({ github, blob, now = () => Date.now(), uuid = randomUUID, ttlMs = 60 * 1000, onError = () => {} }) {
   const caches = new Map();
   const inFlight = new Map();
+  /** Finished writes per file, so a read that started earlier never replaces a newer list. */
+  const writes = new Map();
   const photoCache = new Map();
 
   function upstream(status) {
@@ -692,7 +689,7 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
 
   async function readFile(file) {
     const { status, json } = await github("GET", file.name);
-    if (status === 404) return { list: [], sha: null };
+    if (status === 404) return { list: [], unreadable: [], sha: null };
     if (status !== 200 || typeof json?.sha !== "string") throw upstream(status);
     let content = typeof json.content === "string" ? json.content : "";
     // Files over 1 MB come without content from the Contents API; fetch the blob instead.
@@ -701,7 +698,8 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
       if (large.status !== 200 || typeof large.json?.content !== "string") throw upstream(large.status);
       content = large.json.content;
     }
-    return { list: parseList(Buffer.from(content, "base64").toString("utf8"), file.key, file.validate, file.name), sha: json.sha };
+    const { entries, unreadable } = parseList(Buffer.from(content, "base64").toString("utf8"), file.key, file.validate, file.name);
+    return { list: entries, unreadable, sha: json.sha };
   }
 
   function publish(file, list) {
@@ -730,10 +728,13 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
       if (!result.message) return { value: publish(file, current.list), result };
       const { status } = await github("PUT", file.name, {
         message: result.message,
-        content: Buffer.from(file.serialize(result.list), "utf8").toString("base64"),
+        content: Buffer.from(file.serialize([...result.list, ...current.unreadable]), "utf8").toString("base64"),
         ...(current.sha ? { sha: current.sha } : {}),
       });
-      if (status === 200 || status === 201) return { value: publish(file, result.list), result };
+      if (status === 200 || status === 201) {
+        writes.set(file.name, (writes.get(file.name) ?? 0) + 1);
+        return { value: publish(file, result.list), result };
+      }
       if (status !== 409 && status !== 422) throw upstream(status);
     }
     const error = new Error("De recepten werden tegelijk gewijzigd; probeer opnieuw.");
@@ -746,8 +747,10 @@ export function createRecipesService({ github, blob, now = () => Date.now(), uui
     if (!refresh && cache && cache.expiresAt > now()) return cache.value;
     if (inFlight.has(file.name)) return inFlight.get(file.name);
     const promise = (async () => {
+      const started = writes.get(file.name);
       try {
-        return publish(file, (await readFile(file)).list);
+        const { list } = await readFile(file);
+        return writes.get(file.name) !== started ? caches.get(file.name).value : publish(file, list);
       } catch (error) {
         const last = caches.get(file.name);
         if (last) return { ...last.value, stale: true };

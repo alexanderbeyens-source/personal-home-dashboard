@@ -136,6 +136,25 @@ describe("fitness service", () => {
     expect(state.puts).toHaveLength(1);
   });
 
+  it("keeps sets, sessions and exercises it cannot read when something else is saved", async () => {
+    const badSet = { id: id(200), oefeningId: chest, reps: 8, kg: 12.345, tijd: START };
+    let content = JSON.stringify({ versie: 1, oefeningen: [STARTER_EXERCISES[0], { id: "kapot" }], sessies: [{ id: id(1), start: START, einde: null, sets: [badSet] }, { id: "y" }] });
+    const service = createFitnessService({
+      github: async (method, body) => {
+        if (method === "PUT") content = Buffer.from(body.content, "base64").toString("utf8");
+        return { status: 200, json: { sha: "s", content: Buffer.from(content).toString("base64") } };
+      },
+      now: () => NOW,
+    });
+    const value = await service.apply([setOp(1)]);
+    expect(value.fitness.sessies[0].sets).toHaveLength(1);
+    const stored = JSON.parse(content);
+    expect(stored.sessies[0].sets).toHaveLength(2);
+    expect(stored.sessies[0].sets).toContainEqual(badSet);
+    expect(stored.sessies).toContainEqual({ id: "y" });
+    expect(stored.oefeningen).toContainEqual({ id: "kapot" });
+  });
+
   it("reads a file over 1 MB as a blob", async () => {
     const text = serializeFitness(applyFitnessOperations(empty(), [startOp]).doc);
     const service = createFitnessService({

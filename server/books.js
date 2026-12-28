@@ -1,3 +1,4 @@
+import { readEntries } from "./stored-list.js";
 import { randomUUID } from "node:crypto";
 
 // Reading list stored as books.json in a separate private GitHub repository (northstar-data),
@@ -310,13 +311,8 @@ function parseFile(content) {
     error.kind = "invalid-response";
     throw error;
   }
-  return list.flatMap((entry) => {
-    try {
-      return [validateBook(entry)];
-    } catch {
-      return [];
-    }
-  });
+  const { entries, unreadable } = readEntries(list, validateBook);
+  return { books: entries, unreadable };
 }
 
 export function serializeBooks(books) {
@@ -375,9 +371,9 @@ export function createBooksService({ github, now = () => Date.now(), uuid = rand
 
   async function readFile() {
     const { status, json } = await github("GET");
-    if (status === 404) return { books: null, sha: null };
+    if (status === 404) return { books: null, unreadable: [], sha: null };
     if (status !== 200 || typeof json?.content !== "string" || typeof json?.sha !== "string") throw upstream(status);
-    return { books: parseFile(Buffer.from(json.content, "base64").toString("utf8")), sha: json.sha };
+    return { ...parseFile(Buffer.from(json.content, "base64").toString("utf8")), sha: json.sha };
   }
 
   function publish(books) {
@@ -408,7 +404,7 @@ export function createBooksService({ github, now = () => Date.now(), uuid = rand
       const { books, message } = operation ? applyOperation(base, operation, today) : { books: base, message: null };
       const commitMessage = file.books ? message : message ? `Leeslijst aangemaakt en ${message.charAt(0).toLowerCase()}${message.slice(1)}` : "Leeslijst aangemaakt met startdata via Northstar";
       if (!commitMessage) return publish(base);
-      const status = await put(books, file.sha, commitMessage);
+      const status = await put([...books, ...file.unreadable], file.sha, commitMessage);
       if (status === 200 || status === 201) return publish(books);
       if (status !== 409 && status !== 422) throw upstream(status);
     }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyTaskOperations, createTakenService, createTaskStream, derivedId, parseTasks, serializeTasks, takenConfigFromEnv, validateTask } from "./taken.js";
 
 const NOW = "2026-12-16T09:00:00.000Z"; // Wednesday 16 December, 10:00 in Brussels
@@ -155,6 +155,49 @@ describe("task configuration and storage", () => {
     expect(state.puts).toBe(1);
     expect(changes).toHaveLength(1);
     expect(service.current()?.taken).toEqual(value.taken);
+  });
+
+  it("keeps a line it cannot read when something else is saved", async () => {
+    const { state, github } = fakeGithub();
+    const broken = { id: id(9), titel: "Met een label dat niet past", labels: ["Té gek"] };
+    state.content = JSON.stringify({ versie: 1, taken: [broken] });
+    state.sha = "sha0";
+    const service = createTakenService({ github, now: () => Date.parse(NOW) });
+    const value = await service.apply([{ type: "add", taak: { id: id(1), titel: "Bel mama" } }]);
+    expect(value.taken.map((entry) => entry.id)).toEqual([id(1)]);
+    expect(JSON.parse(state.content).taken).toContainEqual(broken);
+  });
+
+  it("does not let a slow read replace a newer list", async () => {
+    const { github } = fakeGithub();
+    let release;
+    let slow = true;
+    const service = createTakenService({
+      now: () => Date.parse(NOW),
+      github: async (method, body) => {
+        const answer = await github(method, body);
+        if (method === "GET" && slow) {
+          slow = false;
+          await new Promise((resolve) => { release = resolve; });
+        }
+        return answer;
+      },
+    });
+    const reading = service.get();
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await service.apply([{ type: "add", taak: { id: id(1), titel: "Bel mama" } }]);
+    release();
+    expect((await reading).taken).toHaveLength(1);
+    expect((await service.get()).taken).toHaveLength(1);
+  });
+
+  it("reads a file over 1 MB as a blob", async () => {
+    const service = createTakenService({
+      github: async () => ({ status: 200, json: { sha: "a".repeat(40), content: "", size: 2_000_000 } }),
+      blob: async () => ({ status: 200, json: { content: Buffer.from(serializeTasks([task(1)])).toString("base64") } }),
+      now: () => Date.parse(NOW),
+    });
+    expect((await service.get()).taken).toHaveLength(1);
   });
 
   it("writes one batch at a time so parallel requests do not race", async () => {

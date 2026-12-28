@@ -102,9 +102,13 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
   const [pending, setPending] = useState<Pending<O>[]>(() => loadPending<O>(pendingKey));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the server refused; stays visible until the next change, also when the rest is saved. */
+  const [refused, setRefused] = useState<string | null>(null);
   const online = useOnline();
   const pendingRef = useRef(pending);
   const sendingRef = useRef(false);
+  /** The server refused one of the first `suspects` waiting changes: they go out in ever smaller groups until that one is found. */
+  const suspects = useRef(0);
   const timer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -128,7 +132,13 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
 
   const flush = useCallback(async () => {
     if (!csrfToken || sendingRef.current || !pendingRef.current.length) return;
-    const batch = pendingRef.current.slice(0, MAX_BATCH);
+    const batch = pendingRef.current.slice(0, suspects.current ? Math.ceil(suspects.current / 2) : MAX_BATCH);
+    const settle = () => {
+      const keys = new Set(batch.map((entry) => entry.key));
+      pendingRef.current = pendingRef.current.filter((entry) => !keys.has(entry.key));
+      setPending(pendingRef.current);
+    };
+    let wait = RETRY_MS;
     sendingRef.current = true;
     setSending(true);
     try {
@@ -139,15 +149,22 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
       });
       const payload = (await response.json().catch(() => null)) as (D & { error?: string }) | null;
       if (response.status === 401) window.dispatchEvent(new Event("northstar:session-expired"));
-      const keys = new Set(batch.map((entry) => entry.key));
       if (response.ok && payload && Array.isArray(list(payload))) {
         setSaved(payload);
-        setPending((current) => current.filter((entry) => !keys.has(entry.key)));
+        settle();
         setError(null);
-      } else if (response.status === 400) {
-        // The server refused the change itself: retrying would never help.
-        setPending((current) => current.filter((entry) => !keys.has(entry.key)));
-        setError(`Een wijziging werd niet bewaard: ${payload?.error ?? "ongeldig"}`);
+        suspects.current = Math.max(0, suspects.current - batch.length);
+        wait = suspects.current ? 0 : delay;
+      } else if (response.status === 400 || response.status === 413) {
+        // The server refuses a whole batch for one wrong change (or because it is too large). Retrying that change never helps,
+        // but the others must not be lost with it: only a change that is refused alone is dropped.
+        if (batch.length === 1) {
+          settle();
+          setRefused(`Een wijziging werd niet bewaard: ${payload?.error ?? "ongeldig"}`);
+        }
+        suspects.current = batch.length === 1 ? 0 : batch.length;
+        setError(null);
+        wait = 0;
       } else if (response.status === 401) {
         setError("Nog niet bewaard: meld je opnieuw aan. Je wijzigingen blijven op dit toestel.");
       } else {
@@ -160,8 +177,8 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
       setSending(false);
     }
     // More than one batch waiting, or a change made while sending.
-    if (pendingRef.current.length) schedule(RETRY_MS);
-  }, [csrfToken, url, list]);
+    if (pendingRef.current.length) schedule(wait);
+  }, [csrfToken, url, list, delay]);
 
   const schedule = useCallback((wait: number) => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -197,6 +214,7 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
   /** Applies operations at once and sends them after a short pause, together. */
   const change = useCallback((operations: O[]) => {
     if (!operations.length) return;
+    setRefused(null);
     const entries = operations.map((operation) => ({ key: newId(), operation }));
     pendingRef.current = [...pendingRef.current, ...entries];
     setPending(pendingRef.current);
@@ -213,7 +231,7 @@ export function useSyncedOps<D extends SyncedData, L, O extends { type: string }
     pendingCount: pending.length,
     sending,
     // Without a confirmed session nothing can be sent yet: say so instead of "Bewaren…".
-    error: error ?? (!csrfToken && pending.length ? "Ze wachten op dit toestel tot de server bereikbaar is." : null),
+    error: error ?? refused ?? (!csrfToken && pending.length ? "Ze wachten op dit toestel tot de server bereikbaar is." : null),
     change,
     retry: () => {
       if (!csrfToken) requestSessionRetry();

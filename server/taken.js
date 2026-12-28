@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { brusselsDate, cleanRule, isDate, nextOccurrence } from "../shared/taken-herhaling.js";
+import { readEntries } from "./stored-list.js";
 
 // Tab Taken (docs/taken.md): personal tasks in taken/taken.json in the private data repository
 // (northstar-data). The browser sends small operations, never the whole list. Every operation
@@ -130,7 +131,8 @@ export function validateTask(input) {
   };
 }
 
-export function parseTasks(text) {
+/** { tasks, unreadable }: lines that do not fit are left out of the list but kept for the next write. */
+export function readTasks(text) {
   let json;
   try {
     json = JSON.parse(text);
@@ -144,19 +146,14 @@ export function parseTasks(text) {
     error.status = 502;
     throw error;
   }
-  const tasks = [];
-  for (const entry of json.taken) {
-    try {
-      tasks.push(validateTask(entry));
-    } catch {
-      // A hand-edited line that does not fit is skipped rather than breaking the whole list.
-    }
-  }
-  return tasks;
+  const { entries, unreadable } = readEntries(json.taken, validateTask);
+  return { tasks: entries, unreadable };
 }
 
-export function serializeTasks(tasks) {
-  return `${JSON.stringify({ versie: 1, taken: tasks }, null, 2)}\n`;
+export const parseTasks = (text) => readTasks(text).tasks;
+
+export function serializeTasks(tasks, unreadable = []) {
+  return `${JSON.stringify({ versie: 1, taken: [...tasks, ...unreadable] }, null, 2)}\n`;
 }
 
 /** A stable id for a copied subtask of a new occurrence, so a retried operation makes the same copy. */
@@ -361,12 +358,14 @@ export function takenConfigFromEnv(env) {
 }
 
 /**
- * github(method, body?) must return { status, json } for the configured file (Contents API).
+ * github(method, body?) must return { status, json } for the configured file (Contents API);
+ * blob(sha) returns { status, json } for a git blob (files over 1 MB).
  * onChange(value) is called with the new public value after every write.
  */
-export function createTakenService({ github, now = () => Date.now(), ttlMs = 60 * 1000, onChange = () => {} }) {
+export function createTakenService({ github, blob, now = () => Date.now(), ttlMs = 60 * 1000, onChange = () => {} }) {
   let cache = null;
   let inFlight = null;
+  let writes = 0;
 
   function upstream(status) {
     const error = new Error("GitHub returned an error status.");
@@ -378,9 +377,16 @@ export function createTakenService({ github, now = () => Date.now(), ttlMs = 60 
   async function readFile() {
     const { status, json } = await github("GET");
     // No file yet: the list starts empty and the first change creates it.
-    if (status === 404) return { tasks: [], sha: null };
-    if (status !== 200 || typeof json?.sha !== "string" || typeof json?.content !== "string") throw upstream(status);
-    return { tasks: parseTasks(Buffer.from(json.content, "base64").toString("utf8")), sha: json.sha };
+    if (status === 404) return { tasks: [], unreadable: [], sha: null };
+    if (status !== 200 || typeof json?.sha !== "string") throw upstream(status);
+    let content = typeof json.content === "string" ? json.content : "";
+    // Files over 1 MB come without content from the Contents API; fetch the blob instead.
+    if (!content && json.size > 0) {
+      const large = await blob(json.sha);
+      if (large.status !== 200 || typeof large.json?.content !== "string") throw upstream(large.status);
+      content = large.json.content;
+    }
+    return { ...readTasks(Buffer.from(content, "base64").toString("utf8")), sha: json.sha };
   }
 
   function publish(tasks) {
@@ -394,8 +400,11 @@ export function createTakenService({ github, now = () => Date.now(), ttlMs = 60 
     if (!refresh && cache && cache.expiresAt > now() && cache.value.today === brusselsDate(now())) return cache.value;
     if (inFlight) return inFlight;
     inFlight = (async () => {
+      const started = writes;
       try {
-        return publish((await readFile()).tasks);
+        const { tasks } = await readFile();
+        // A write finished while this read was on its way: what was read may be older.
+        return writes !== started ? cache.value : publish(tasks);
       } catch (error) {
         if (cache) return { ...cache.value, stale: true };
         throw error;
@@ -420,10 +429,11 @@ export function createTakenService({ github, now = () => Date.now(), ttlMs = 60 
         if (!result.message) return publish(file.tasks);
         const { status } = await github("PUT", {
           message: result.message,
-          content: Buffer.from(serializeTasks(result.tasks), "utf8").toString("base64"),
+          content: Buffer.from(serializeTasks(result.tasks, file.unreadable), "utf8").toString("base64"),
           ...(file.sha ? { sha: file.sha } : {}),
         });
         if (status === 200 || status === 201) {
+          writes += 1;
           const value = publish(result.tasks);
           onChange(value);
           return value;
