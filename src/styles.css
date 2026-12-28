@@ -84,7 +84,7 @@
   --chrome: rgba(11, 13, 18, 0.92);
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 32px rgba(0, 0, 0, 0.25);
   --overlay: rgba(0, 0, 0, 0.55);
-  --chart-secondary: var(--chart-secondary);
+  --chart-secondary: rgba(120, 190, 255, 0.42);
 }
 
 /* Dark: Gletsjer (cool blue-slate, ice-blue accent) */
