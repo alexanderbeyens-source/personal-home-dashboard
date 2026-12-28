@@ -55,7 +55,7 @@ export function FitnessPage(props: PageProps) {
         ))}
       </nav>
       <SyncStatus state={state} />
-      <Panel title={title} icon="dumbbell" className="fit-panel" resource={resource} refreshable={false} keepContentOnError={Boolean(doc)}>
+      <Panel title={title} icon="dumbbell" className="fit-panel" resource={resource} refreshable={false} keepContentOnError={Boolean(doc)} fromDevice={state.fromDevice}>
         {!doc ? (
           resource.notConfigured ? (
             <p className="empty-state">Fitness is nog niet gekoppeld: Northstar heeft GITHUB_DATA_TOKEN en GITHUB_DATA_REPO nodig.</p>

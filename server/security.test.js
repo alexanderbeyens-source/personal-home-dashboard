@@ -118,6 +118,21 @@ describe("protected API routes", () => {
     expect(newsPage.headers.get("content-type")).toContain("text/html");
   });
 
+  it("answers 404 for a missing build file and lets browsers keep existing ones", async () => {
+    const server = await startServer();
+    child = server.child;
+    const missing = await fetch(`${server.baseUrl}/assets/index-oudeversie.js`);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
+    const html = await (await fetch(server.baseUrl)).text();
+    const script = html.match(/\/assets\/[^"]+\.js/)[0];
+    const existing = await fetch(`${server.baseUrl}${script}`);
+    expect(existing.status).toBe(200);
+    expect(existing.headers.get("content-type")).toContain("text/javascript");
+    expect(existing.headers.get("cache-control")).toContain("immutable");
+    expect((await fetch(`${server.baseUrl}/fitness/historiek`)).headers.get("cache-control")).toBe("no-cache");
+  });
+
   it("reports unconfigured integrations explicitly without exposing variable names", async () => {
     const server = await startServer({
       CALENDAR_ICS_URL: "",

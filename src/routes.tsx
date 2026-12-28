@@ -15,8 +15,8 @@ import { WeatherPage } from "./pages/WeatherPage";
  * The large pages that the Overview does not use (Recepten, Bakken, FPL, Fitness: together about 230 KB of the
  * former 630 KB) load as their own file, so the first screen downloads and parses less. The other
  * pages are a few KB each and mostly reuse the Overview's cards, so they stay in the main file. The file for the page in the address bar starts loading at once (in parallel with the
- * session check); Recepten is also fetched in the background on every visit, so the service worker
- * keeps it for opening the shopping list without network (BR-REC-73).
+ * session check); Recepten and Fitness are also fetched in the background on every visit, so the service
+ * worker keeps them for opening the shopping list and Fitness without network (BR-REC-73).
  */
 type Loader = () => Promise<ComponentType<PageProps>>;
 
@@ -75,12 +75,15 @@ export function pageKey(path: string): PageKey {
   return "dashboard";
 }
 
-/** Starts downloading the page for this address, and Recepten for offline use, without waiting. */
+/** Starts downloading the page for this address, and Recepten and Fitness for offline use, without waiting. */
 export function preloadPages(path: string) {
   const key = pageKey(path);
   const swallow = () => undefined; // a failure shows when the page renders, with a way to retry
   if (key in PAGES) PAGES[key as keyof typeof PAGES].preload().catch(swallow);
-  const later = () => { PAGES.recipes.preload().catch(swallow); };
+  const later = () => {
+    PAGES.recipes.preload().catch(swallow);
+    PAGES.fitness.preload().catch(swallow);
+  };
   if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(later, { timeout: 5000 });
   else window.setTimeout(later, 2000);
 }

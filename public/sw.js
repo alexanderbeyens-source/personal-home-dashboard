@@ -1,6 +1,6 @@
 // Northstar service worker (docs/recepten.md §15, BR-REC-73): the app itself opens without network
-// or while the free Render server is still waking up, so the shopping list on the device is there at
-// once in the shop.
+// or while the free Render server is still waking up, so the shopping list, Taken and Fitness on the
+// device are there at once in the shop or the gym.
 //
 // - /api/* is never touched: data and the session stay with the server and the page.
 // - /assets/* (file names with a content hash, so they never change): from the cache first.
@@ -17,10 +17,23 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
+const isHtml = (response) => (response.headers.get("content-type") ?? "").includes("text/html");
+
+/** Older versions could store the page under the name of a build file that no longer existed. */
+async function removeHtmlAssets() {
+  const cache = await caches.open(CACHE);
+  for (const request of await cache.keys()) {
+    if (!new URL(request.url).pathname.startsWith("/assets/")) continue;
+    const response = await cache.match(request);
+    if (response && isHtml(response)) await cache.delete(request);
+  }
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     await Promise.all(names.filter((name) => name.startsWith("northstar-app-") && name !== CACHE).map((name) => caches.delete(name)));
+    await removeHtmlAssets();
     await self.clients.claim();
   })());
 });
@@ -35,7 +48,7 @@ async function fromCacheFirst(request) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok) {
+  if (response.ok && !isHtml(response)) {
     await cache.put(request, response.clone());
     await trim(cache);
   }
@@ -45,7 +58,7 @@ async function fromCacheFirst(request) {
 async function page(request, event) {
   const cache = await caches.open(CACHE);
   const network = fetch(request).then(async (response) => {
-    if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) await cache.put(SHELL, response.clone());
+    if (response.ok && isHtml(response)) await cache.put(SHELL, response.clone());
     return response;
   });
   // The network keeps going in the background and refreshes the cached page.
