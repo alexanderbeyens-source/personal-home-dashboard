@@ -8,7 +8,6 @@ import { Auth } from "@auth/core";
 import GitHub from "@auth/core/providers/github";
 import Google from "@auth/core/providers/google";
 import { RECIPES_SESSION_SECONDS, allowSignIn, doorOf, googleConfigFromEnv, mayUse, minimalToken, sessionUser, userFromToken } from "./access.js";
-import { loadNbaData, loadNbaPlayers, mapSportsEvents } from "./data.js";
 import { createEconomicLoaders, createEconomicsService, isXetraTradingTime } from "./economics.js";
 import { createNewsService, isAllowedFeedContentType } from "./news.js";
 import { INTERVALS_API, createHealthService, healthConfigFromEnv } from "./health.js";
@@ -760,10 +759,6 @@ const sharedApiRouteTtl = new Map([
   ["/api/finance", 60 * 60 * 1000],
   ["/api/home-assistant", 5 * 60 * 1000],
   ["/api/projects", 30 * 60 * 1000],
-  ["/api/sports/nba", 60 * 1000],
-  ["/api/sports/nba/players", 5 * 60 * 1000],
-  ["/api/sports/premier-league", 60 * 1000],
-  ["/api/sports/belgian-football", 5 * 60 * 1000],
 ]);
 const imieHistoryService = createImieHistoryService({
   fetchJson,
@@ -904,45 +899,6 @@ async function routeApiUncached(url) {
           : undefined,
     });
     return isLegacyRequest ? result.articles.slice(0, 8) : result;
-  }
-
-  if (url.pathname === "/api/sports/nba") {
-    return loadNbaData(fetchJson, async () => {
-      const result = await newsService.loadSource("espn-nba-news");
-      return {
-        articles: result.articles,
-        warnings: result.warnings.map((warning) => warning.message),
-      };
-    });
-  }
-
-  if (url.pathname === "/api/sports/nba/players") return loadNbaPlayers(fetchJson);
-
-  if (url.pathname === "/api/sports/premier-league") {
-    const [scoreboardResult, newsResult] = await Promise.allSettled([
-      fetchJson("https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?limit=30"),
-      newsService.loadSource("bbc-premier-league"),
-    ]);
-    if (scoreboardResult.status === "rejected") throw scoreboardResult.reason;
-    const warnings = newsResult.status === "fulfilled" && newsResult.value.warnings.length
-      ? newsResult.value.warnings.map((warning) => warning.message)
-      : newsResult.status === "rejected"
-        ? ["Premier League headlines are temporarily unavailable."]
-        : [];
-    return {
-      events: mapSportsEvents(scoreboardResult.value),
-      news: newsResult.status === "fulfilled" ? newsResult.value.articles.slice(0, 5) : [],
-      warnings,
-    };
-  }
-
-  if (url.pathname === "/api/sports/belgian-football") {
-    const result = await newsService.loadSource("sporza-belgian-football");
-    return {
-      events: [],
-      news: result.articles.slice(0, 2),
-      warnings: result.warnings.map((warning) => warning.message),
-    };
   }
 
   if (url.pathname === "/api/fpl" || url.pathname === "/api/fpl/details") {

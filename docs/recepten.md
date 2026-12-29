@@ -1040,7 +1040,9 @@ Scenario: Zonder Google-instellingen
   Then biedt de aanmeldpagina alleen GitHub aan en werkt alles zoals vroeger
 ```
 
-## 18. UX-verbeteringen (na de UX-test, `docs/ux-rapport.md`)
+## 18. UX-verbeteringen (na de UX-test)
+
+De nummers (UC01–UC31) in de code verwijzen naar het rapport van die test, `docs/ux-rapport.md` (verwijderd bij het opruimen; terug te lezen in de geschiedenis op commit `45e0980`).
 
 Geen nieuwe dienst en geen nieuwe opslag. Wel twee optionele velden: `stappenNl` in het AI-antwoord en `basis` in een recept.
 
