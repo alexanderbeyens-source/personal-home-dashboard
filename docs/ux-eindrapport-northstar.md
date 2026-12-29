@@ -1,6 +1,6 @@
 # UX/UI-revisie Northstar: eindcontrole (fase 5)
 
-**Datum:** 17 december 2026 · **Getest op:** `main` b6e4ac2 (alle PR's tot en met 72) · **Vergeleken met:** `main` 49d3f90, de versie waarop de audit gebeurde (`docs/ux-audit-northstar.md`) · **Code aangepast:** nee. Dit verslag bevat alleen resultaten en open punten.
+**Datum:** 17 december 2026 · **Getest op:** `main` b6e4ac2 (alle PR's tot en met 72) · **Vergeleken met:** `main` 49d3f90, de versie waarop de audit gebeurde (`docs/ux-audit-northstar.md`, terug te lezen in de geschiedenis op commit `45e0980`) · **Code aangepast:** nee. Dit verslag bevat alleen resultaten en open punten.
 
 ---
 
